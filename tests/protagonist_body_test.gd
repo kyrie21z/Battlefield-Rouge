@@ -182,6 +182,33 @@ func _test_unarmed_pose() -> void:
 	body._tree.advance(0.2)
 	body.pose_arms()
 	_check("unarmed run swings arms naturally", not arm_before.is_equal_approx(skeleton.get_bone_pose_rotation(right_arm)))
+	body.set_fracture_level(4)
+	var shards := BodyFracture.SHARDS.instantiate()
+	for fragment in body.fracture.fragments:
+		if fragment.is_hand:
+			var orig_shard := shards.find_child((fragment.node as Node).name, true, false) as MeshInstance3D
+			_check("unarmed fractured %s keeps relaxed shard geometry" % fragment.part,
+				orig_shard != null and fragment.original_mesh == orig_shard.mesh)
+	shards.free()
+	body.set_fracture_level(0)
+	unarmed.velocity = Vector3.ZERO
+	body._process(0.2)
+	body.set_armed(true)
+	body.pose_arms()
+	var armed_grip := unarmed.weapon.grip_transform()
+	var armed_r_wrist := skeleton.to_global(skeleton.get_bone_global_pose(skeleton.find_bone("RightHand")).origin)
+	_check("re-arming restores the two-handed pistol grip and grip meshes",
+		armed_r_wrist.distance_to(armed_grip * ProtagonistBody.RIGHT_PISTOL_WRIST) < 0.065
+		and _left_wrist(skeleton).distance_to(armed_grip * ProtagonistBody.LEFT_PISTOL_WRIST) < 0.02
+		and (body.find_child("GEO_m_forearm_L", true, false) as MeshInstance3D).find_blend_shape_by_name(&"BladeGrip") >= 0)
+	_check_hand_meshes_at_grip(unarmed, body, "re-armed")
+	body.set_armed(false)
+	body.pose_arms()
+	var relaxed_r_wrist := skeleton.to_global(skeleton.get_bone_global_pose(skeleton.find_bone("RightHand")).origin)
+	_check("disarming again returns both hands to relaxed pose immediately",
+		relaxed_r_wrist.distance_to(armed_grip * ProtagonistBody.RIGHT_PISTOL_WRIST) > 0.25
+		and _left_wrist(skeleton).distance_to(armed_grip * ProtagonistBody.LEFT_PISTOL_WRIST) > 0.25
+		and (body.find_child("GEO_m_forearm_L", true, false) as MeshInstance3D).find_blend_shape_by_name(&"BladeGrip") < 0)
 	unarmed.queue_free()
 	await get_tree().process_frame
 

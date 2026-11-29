@@ -123,10 +123,67 @@ func _ready() -> void:
 	_check("the pistol grip shape returns after blade recovery", is_zero_approx(_blade_weight(left_arm)))
 	player.queue_free()
 	await get_tree().process_frame
+	await _test_unarmed_pose()
 	# The audio thread drains its stopped swing playback before engine exit.
 	await get_tree().create_timer(0.1, true, false, true).timeout
 	print("PROTAGONIST BODY: %s (%d failed)" % ["ALL PASSED" if _failures == 0 else "FAIL", _failures])
 	get_tree().quit(0 if _failures == 0 else 1)
+
+func _test_unarmed_pose() -> void:
+	var unarmed := PLAYER.instantiate() as Player
+	unarmed.combat_enabled = false
+	add_child(unarmed)
+	unarmed.set_physics_process(false)
+	unarmed.weapon.set_process(false)
+	unarmed.melee.set_process(false)
+	var body := unarmed.get_node("ShadowBody") as ProtagonistBody
+	var skeleton := body._skeleton as Skeleton3D
+	await get_tree().process_frame
+	var original := ORIGINAL.instantiate()
+	for side in ["R", "L"]:
+		var mesh := body.find_child("GEO_m_forearm_" + side, true, false) as MeshInstance3D
+		var source := original.find_child("GEO_m_forearm_" + side, true, false) as MeshInstance3D
+		_check("unarmed GEO_m_forearm_%s uses original relaxed hand mesh" % side,
+			mesh.mesh == source.mesh and mesh.skin == source.skin
+			and mesh.find_blend_shape_by_name(&"BladeGrip") < 0)
+	original.free()
+	var weapon_z := unarmed.weapon.position.z
+	for pitch in [0.0, -65.0, 55.0]:
+		unarmed._pitch = deg_to_rad(pitch)
+		unarmed._apply_look()
+		body.pose_arms()
+		var grip := unarmed.weapon.grip_transform()
+		var r_wrist := skeleton.to_global(skeleton.get_bone_global_pose(skeleton.find_bone("RightHand")).origin)
+		var l_wrist := _left_wrist(skeleton)
+		var r_shoulder := skeleton.to_global(skeleton.get_bone_global_pose(skeleton.find_bone("RightArm")).origin)
+		var l_shoulder := skeleton.to_global(skeleton.get_bone_global_pose(skeleton.find_bone("LeftArm")).origin)
+		_check("unarmed pitch %.0f keeps hands relaxed below shoulders and away from hidden pistol" % pitch,
+			r_wrist.distance_to(grip * ProtagonistBody.RIGHT_PISTOL_WRIST) > 0.25
+			and l_wrist.distance_to(grip * ProtagonistBody.LEFT_PISTOL_WRIST) > 0.25
+			and r_wrist.y < r_shoulder.y - 0.25 and l_wrist.y < l_shoulder.y - 0.25)
+		if pitch == 0.0:
+			_check("unarmed forward view keeps hands clear of eye level",
+				unarmed.eye_position().y - r_wrist.y > 0.45 and unarmed.eye_position().y - l_wrist.y > 0.45)
+		var eye := unarmed.eye_position()
+		body._tree.advance(0.15)
+		body.pose_arms()
+		_check("unarmed pitch %.0f keeps logical eye steady" % pitch,
+			eye.distance_to(unarmed.eye_position()) < 0.0001
+			and unarmed.eye_position().is_equal_approx(unarmed.view_camera.global_position))
+	_check("unarmed overhead look does not shift hidden pistol", is_equal_approx(unarmed.weapon.position.z, weapon_z))
+	unarmed._pitch = 0.0
+	unarmed._apply_look()
+	unarmed.velocity = Vector3(0, 0, -3)
+	body._process(0.2)
+	var right_arm := skeleton.find_bone("RightArm")
+	body._tree.advance(0.1)
+	body.pose_arms()
+	var arm_before := skeleton.get_bone_pose_rotation(right_arm)
+	body._tree.advance(0.2)
+	body.pose_arms()
+	_check("unarmed run swings arms naturally", not arm_before.is_equal_approx(skeleton.get_bone_pose_rotation(right_arm)))
+	unarmed.queue_free()
+	await get_tree().process_frame
 
 func _left_wrist(skeleton: Skeleton3D) -> Vector3:
 	return skeleton.to_global(skeleton.get_bone_global_pose(skeleton.find_bone("LeftHand")).origin)

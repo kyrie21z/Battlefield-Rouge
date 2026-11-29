@@ -64,6 +64,21 @@ func _run() -> void:
 	_check("Hub disables pistol, reload and blade with arms and body retained",
 		not player.weapon.visible and not player.melee.visible and not player.weapon.try_fire()
 		and not player.melee.swing_now() and player.get_node("ShadowBody").is_visible_in_tree())
+	var hub_body := player.get_node("ShadowBody") as ProtagonistBody
+	var hub_skeleton := hub_body._skeleton as Skeleton3D
+	hub_body.pose_arms()
+	var hub_grip := player.weapon.grip_transform()
+	var hub_r_wrist := hub_skeleton.to_global(hub_skeleton.get_bone_global_pose(hub_skeleton.find_bone("RightHand")).origin)
+	var hub_l_wrist := hub_skeleton.to_global(hub_skeleton.get_bone_global_pose(hub_skeleton.find_bone("LeftHand")).origin)
+	var hub_r_shoulder := hub_skeleton.to_global(hub_skeleton.get_bone_global_pose(hub_skeleton.find_bone("RightArm")).origin)
+	var hub_l_shoulder := hub_skeleton.to_global(hub_skeleton.get_bone_global_pose(hub_skeleton.find_bone("LeftArm")).origin)
+	var hub_left_forearm := hub_body.find_child("GEO_m_forearm_L", true, false) as MeshInstance3D
+	_check("Hub keeps both hands lowered in a relaxed unarmed pose",
+		hub_r_wrist.distance_to(hub_grip * ProtagonistBody.RIGHT_PISTOL_WRIST) > 0.25
+		and hub_l_wrist.distance_to(hub_grip * ProtagonistBody.LEFT_PISTOL_WRIST) > 0.25
+		and hub_r_wrist.y < hub_r_shoulder.y - 0.25 and hub_l_wrist.y < hub_l_shoulder.y - 0.25
+		and hub_left_forearm.find_blend_shape_by_name(&"BladeGrip") < 0
+		and player.view_camera.get_child_count() == 0)
 	var ammo := player.weapon.ammo
 	_send_action(&"fire")
 	player.weapon.try_reload()
@@ -118,6 +133,19 @@ func _run() -> void:
 		and RunDirector.active and RunDirector.run_count == 2 and departures.size() == 1):
 		tree.quit(1)
 		return
+	var combat_player := stage.player
+	var combat_body := combat_player.get_node("ShadowBody") as ProtagonistBody
+	var combat_skeleton := combat_body._skeleton as Skeleton3D
+	combat_body.pose_arms()
+	var combat_grip := combat_player.weapon.grip_transform()
+	var combat_r_wrist := combat_skeleton.to_global(combat_skeleton.get_bone_global_pose(combat_skeleton.find_bone("RightHand")).origin)
+	var combat_l_wrist := combat_skeleton.to_global(combat_skeleton.get_bone_global_pose(combat_skeleton.find_bone("LeftHand")).origin)
+	var combat_left_forearm := combat_body.find_child("GEO_m_forearm_L", true, false) as MeshInstance3D
+	_check("departing Hub into combat restores the two-handed pistol grip",
+		combat_player.combat_enabled and combat_player.weapon.visible
+		and combat_r_wrist.distance_to(combat_grip * ProtagonistBody.RIGHT_PISTOL_WRIST) < 0.065
+		and combat_l_wrist.distance_to(combat_grip * ProtagonistBody.LEFT_PISTOL_WRIST) < 0.02
+		and combat_left_forearm.find_blend_shape_by_name(&"BladeGrip") >= 0)
 	var cold := MetaProgressionStore.new()
 	cold.override_path = MetaProgression.save_path()
 	add_child(cold)

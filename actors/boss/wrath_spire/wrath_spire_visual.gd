@@ -136,12 +136,12 @@ func _build_waist(crystal_cut: Mesh) -> void:
 			var inlay := _piece(setting, crystal_cut, _crystal, Vector3(0, 0, -0.042))
 			inlay.scale = Vector3(0.138, 0.32, 0.075)
 		else:
-			# Thin shards sit flush against the angled outer edge of the neighboring plate.
+			# Each outer crystal spur grows from the seam between moving plates.
 			var seam := _pivot(plate, "OuterCrystalShards", Vector3(-0.60, 0.45, -0.465))
 			seam.rotation = Vector3(0.27, 0.323, 0)
-			var shard := _piece(seam, crystal_cut, _crystal, Vector3(0, 0, -0.015))
-			shard.scale = Vector3(0.086, 0.29, 0.051)
-			shard.rotation.z = -0.38
+			var spur := _piece(seam, crystal_cut, _crystal, Vector3(0, 0.14, -0.14))
+			spur.scale = Vector3(0.125, 0.52, 0.105)
+			spur.rotation = Vector3(-0.82, 0.09, -0.27)
 			var chip := _piece(seam, crystal_cut, _crystal, Vector3(-0.13, -0.038, -0.013))
 			chip.scale = Vector3(0.048, 0.16, 0.035)
 			chip.rotation.z = -0.66

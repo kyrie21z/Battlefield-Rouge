@@ -375,6 +375,8 @@ func _solid(label: String, point: Vector3, dimensions: Vector3, angles := Vector
 
 ## 只加碰撞、不再生成可见网格的方块。砌体墙本身是 _box() 批进一个合并网格里的，
 ## 再 _solid() 会把同一块石头画两遍，所以墙用这个补碰撞。
+## 挂在自己的节点下：combat 是 Boss 房"战斗台"的容器（测试要求 Boss 房为空），
+## scenery 则要求不含任何物理体，两边都不能放。
 func _wall_solid(label: String, point: Vector3, dimensions: Vector3, angles := Vector3.ZERO) -> void:
 	var body := StaticBody3D.new()
 	body.name = label
@@ -384,7 +386,7 @@ func _wall_solid(label: String, point: Vector3, dimensions: Vector3, angles := V
 	body.collision_mask = 0
 	body.add_to_group("navigation_geometry")
 	body.set_meta("walkable_surface", false)
-	combat.add_child(body, true)
+	add_child(body, true)
 	var collision := CollisionShape3D.new()
 	var shape := BoxShape3D.new()
 	shape.size = dimensions

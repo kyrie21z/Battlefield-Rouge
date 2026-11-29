@@ -93,30 +93,30 @@ func _test_watcher_and_player_controls() -> void:
 	Input.action_release(&"move_right")
 	check("panicked dash with move_right dashes left (-X)", dashed and (player.global_position.x - dash_start.x) < -1.0)
 
-	# 5. Mouse look stays non-inverted during Panic (real _unhandled_input when capture is supported)
+	# 5. Mouse look stays non-inverted during Panic (real _unhandled_input in windowed mode; headless fallback only)
 	_refresh_watcher_panic(player, watcher)
 	var prev_mouse_mode := Input.mouse_mode
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-	var captured := Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
+	var use_headless_fallback := DisplayServer.get_name() == "headless" and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED
 	player.rotation.y = 0.0
 	player._pitch = 0.0
-	if captured:
+	if use_headless_fallback:
+		player.apply_look_delta(Vector2(24.0, -10.0))
+	else:
 		var motion_panic := InputEventMouseMotion.new()
 		motion_panic.relative = Vector2(24.0, -10.0)
 		player._unhandled_input(motion_panic)
-	else:
-		player.apply_look_delta(Vector2(24.0, -10.0))
 	var yaw_panic := player.rotation.y
 	var pitch_panic := player._pitch
 	player.realm_effects.clear_all()
 	player.rotation.y = 0.0
 	player._pitch = 0.0
-	if captured:
+	if use_headless_fallback:
+		player.apply_look_delta(Vector2(24.0, -10.0))
+	else:
 		var motion_normal := InputEventMouseMotion.new()
 		motion_normal.relative = Vector2(24.0, -10.0)
 		player._unhandled_input(motion_normal)
-	else:
-		player.apply_look_delta(Vector2(24.0, -10.0))
 	var yaw_normal := player.rotation.y
 	var pitch_normal := player._pitch
 	Input.mouse_mode = prev_mouse_mode

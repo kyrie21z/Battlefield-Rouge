@@ -151,6 +151,18 @@ func _run() -> void:
 	_check("post-death Hub departure suppresses exactly the first room history",
 		(stage.player.get_node("CrownVoiceSystem") as CrownVoiceSystem).played_keys.is_empty()
 		and not RunDirector.suppress_entry_history_voice)
+	if is_instance_valid(stage.selection):
+		stage.selection._buttons[0].pressed.emit()
+	await _frames()
+	var first_skeleton := combat_body._skeleton as Skeleton3D
+	await first_skeleton.skeleton_updated
+	var first_grip := combat_player.weapon.grip_transform()
+	var first_r_wrist := first_skeleton.to_global(first_skeleton.get_bone_global_pose(first_skeleton.find_bone("RightHand")).origin)
+	var first_l_wrist := first_skeleton.to_global(first_skeleton.get_bone_global_pose(first_skeleton.find_bone("LeftHand")).origin)
+	var first_r_err := first_r_wrist.distance_to(first_grip * ProtagonistBody.RIGHT_PISTOL_WRIST)
+	var first_l_err := first_l_wrist.distance_to(first_grip * ProtagonistBody.LEFT_PISTOL_WRIST)
+	_check("first combat room after departing Hub restores the two-handed pistol grip via BodyPose (r=%.3fm l=%.3fm)" % [first_r_err, first_l_err],
+		first_r_err < 0.065 and first_l_err < 0.02)
 
 	var stage_id := stage.get_instance_id()
 	_fall_into_abyss(stage)

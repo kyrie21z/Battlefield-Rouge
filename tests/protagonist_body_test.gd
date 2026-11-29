@@ -193,7 +193,7 @@ func _test_unarmed_pose() -> void:
 			var piece := fragment.node as MeshInstance3D
 			var orig_shard := shards.find_child(piece.name, true, false) as MeshInstance3D
 			var delta_xform := skeleton.get_bone_global_pose(hand_bone) * skeleton.get_bone_global_rest(hand_bone).affine_inverse()
-			var expected_xform: Transform3D = skeleton.global_transform * delta_xform * fragment.rest
+			var expected_xform: Transform3D = skeleton.global_transform * delta_xform * orig_shard.transform
 			_check("unarmed fractured %s keeps relaxed shard following hand bone" % fragment.part,
 				piece.visible and orig_shard != null and fragment.original_mesh == orig_shard.mesh
 				and fragment.bone == hand_bone
@@ -233,7 +233,7 @@ func _test_unarmed_pose() -> void:
 	var orig_left_shard := shards.find_child(swing_left_shard.name, true, false) as MeshInstance3D
 	var left_frag: Dictionary = swing_body.fracture.fragments.filter(func(f): return f.node == swing_left_shard)[0]
 	var swing_left_hand := swing_skeleton.find_bone("LeftHand")
-	var swing_expected: Transform3D = swing_skeleton.global_transform * (swing_skeleton.get_bone_global_pose(swing_left_hand) * swing_skeleton.get_bone_global_rest(swing_left_hand).affine_inverse()) * left_frag.rest
+	var swing_expected: Transform3D = swing_skeleton.global_transform * (swing_skeleton.get_bone_global_pose(swing_left_hand) * swing_skeleton.get_bone_global_rest(swing_left_hand).affine_inverse()) * orig_left_shard.transform
 	_check("disarming mid-swing at fracture level 4 clears blade grip and restores relaxed hand shard",
 		swing_left_shard.visible and _blade_weight(swing_left_shard) < 0.0
 		and orig_left_shard != null and left_frag.original_mesh == orig_left_shard.mesh

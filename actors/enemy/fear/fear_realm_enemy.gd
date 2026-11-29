@@ -87,11 +87,17 @@ func begin_hunt() -> void:
 
 func begin_retreat(goal: Vector3, timeout: float) -> void:
 	attack_elapsed = -1.0
+	_reset_lock_line_visual()
 	_line.hide()
 	super.begin_retreat(goal, timeout)
 
 func _physics_process(delta: float) -> void:
-	if get_tree().paused or state == State.DEAD or boon_time_scale <= 0.0 or boon_stunned:
+	if get_tree().paused or state == State.DEAD:
+		return
+	if boon_time_scale <= 0.0 or boon_stunned:
+		if variant == Variant.WATCHER:
+			_reset_lock_line_visual()
+			_line.hide()
 		return
 	delta *= boon_time_scale
 	_elapsed += delta
@@ -197,6 +203,7 @@ func windup() -> float:
 func _finish_attack(cooldown: float) -> void:
 	attack_elapsed = -1.0
 	attack_cooldown = cooldown
+	_reset_lock_line_visual()
 	_line.hide()
 	visual.set_cast(0.0)
 
@@ -226,15 +233,23 @@ func _update_lock_line() -> bool:
 		_line.global_basis = Basis(right, up, right.cross(up).normalized())
 	var hits_target := is_instance_valid(target) and not hit.is_empty() \
 		and hit.collider is Hitbox and target.is_ancestor_of(hit.collider)
-	var radius := 0.015 if hits_target else 0.009
+	_set_lock_line_visual(hits_target)
+	return hits_target
+
+
+func _set_lock_line_visual(panicking: bool) -> void:
+	var radius := 0.015 if panicking else 0.009
 	_line_mesh.top_radius = radius
 	_line_mesh.bottom_radius = radius
 	if _line_material != null:
-		var tint := LOCK_COLOR_PANIC if hits_target else LOCK_COLOR_IDLE
+		var tint := LOCK_COLOR_PANIC if panicking else LOCK_COLOR_IDLE
 		_line_material.albedo_color = tint
 		_line_material.emission = tint
-		_line_material.emission_energy_multiplier = 3.6 if hits_target else 2.0
-	return hits_target
+		_line_material.emission_energy_multiplier = 3.6 if panicking else 2.0
+
+
+func _reset_lock_line_visual() -> void:
+	_set_lock_line_visual(false)
 
 
 func _apply_aim_panic() -> void:

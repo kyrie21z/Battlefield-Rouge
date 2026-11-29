@@ -134,12 +134,18 @@ func start_attack(kind: int) -> bool:
 	_damage_tick = 0.0
 	_started = true
 	_locked_direction = (target.global_position + Vector3.UP * 1.1 - eye_position()).normalized()
+	_set_beam_panic_visual(false)
 	if warnings_enabled:
 		_alarm.play()
 	return true
 
 func _physics_process(delta: float) -> void:
-	if get_tree().paused or not _started or health.is_dead() or boon_stunned or boon_time_scale <= 0.0:
+	if get_tree().paused or not _started or health.is_dead():
+		return
+	if boon_stunned or boon_time_scale <= 0.0:
+		if phase == 0 and attack_kind == 1:
+			_set_beam_panic_visual(false)
+			_beam.hide()
 		return
 	if not is_instance_valid(target) or (target.get_node("Health") as Health).is_dead():
 		_beam.hide()

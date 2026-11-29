@@ -93,20 +93,45 @@ func _test_watcher_and_player_controls() -> void:
 	Input.action_release(&"move_right")
 	check("panicked dash with move_right dashes left (-X)", dashed and (player.global_position.x - dash_start.x) < -1.0)
 
-	# 5. Mouse look stays non-inverted during Panic
+	# 5. Mouse look stays non-inverted during Panic (real _unhandled_input when capture is supported)
 	_refresh_watcher_panic(player, watcher)
+	var prev_mouse_mode := Input.mouse_mode
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	var captured := Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
 	player.rotation.y = 0.0
 	player._pitch = 0.0
-	player.apply_look_delta(Vector2(24.0, -10.0))
+	if captured:
+		var motion_panic := InputEventMouseMotion.new()
+		motion_panic.relative = Vector2(24.0, -10.0)
+		player._unhandled_input(motion_panic)
+	else:
+		player.apply_look_delta(Vector2(24.0, -10.0))
 	var yaw_panic := player.rotation.y
 	var pitch_panic := player._pitch
 	player.realm_effects.clear_all()
 	player.rotation.y = 0.0
 	player._pitch = 0.0
-	player.apply_look_delta(Vector2(24.0, -10.0))
+	if captured:
+		var motion_normal := InputEventMouseMotion.new()
+		motion_normal.relative = Vector2(24.0, -10.0)
+		player._unhandled_input(motion_normal)
+	else:
+		player.apply_look_delta(Vector2(24.0, -10.0))
 	var yaw_normal := player.rotation.y
 	var pitch_normal := player._pitch
+	Input.mouse_mode = prev_mouse_mode
 	check("mouse look yaw and pitch are unaffected by Panic", absf(yaw_normal) > 0.001 and absf(pitch_normal) > 0.001 and is_equal_approx(yaw_panic, yaw_normal) and is_equal_approx(pitch_panic, pitch_normal))
+
+	# 5b. Overlapping panic sources with different durations report fraction from the latest-expiring source
+	player.realm_effects.clear_all()
+	player.set_realm_effect(&"panic_long", {"duration": 2.0, "invert_controls": true})
+	await _frames(108) # ~1.8s elapsed, ~0.2s left on panic_long
+	player.set_realm_effect(&"panic_short", {"duration": 1.0, "invert_controls": true})
+	var frac_overlap := player.realm_effects.panic_fraction()
+	await _frames(18) # ~0.3s elapsed: panic_long expired, panic_short ~0.7s left
+	var frac_after := player.realm_effects.panic_fraction()
+	check("overlapping panic sources use dominant source duration without rebound", frac_overlap > 0.90 and frac_after < frac_overlap and frac_after > 0.55)
+	player.realm_effects.clear_all()
 
 	# 6. Continuous aim refreshes timer; leaving aim lets Panic expire and restores movement
 	_reset_player_at(player, Vector3(0.0, 0.02, 0.0))
@@ -138,6 +163,18 @@ func _test_watcher_and_player_controls() -> void:
 	check("solid cover blocks watcher aim laser panic", not player.is_controls_inverted())
 	wall.queue_free()
 	await _frames(3)
+
+	# 7b. Time-stop / stun hides Watcher aim line and resets panic tint
+	_reset_player_at(player, Vector3(0.0, 0.02, 0.0))
+	await _frames(2)
+	watcher.attack_elapsed = -1.0
+	watcher.attack_cooldown = 0.0
+	watcher.start_attack()
+	watcher.advance_attack(0.2)
+	watcher.boon_time_scale = 0.0
+	watcher._physics_process(0.05)
+	check("time-stopped watcher hides aim line and resets panic tint", not watcher._line.visible and watcher._line_material.albedo_color == FearRealmEnemy.LOCK_COLOR_IDLE)
+	watcher.boon_time_scale = 1.0
 
 	# 8. Watcher firing phase still deals normal damage
 	_reset_player_at(player, Vector3(0.0, 0.02, 0.0))
@@ -186,13 +223,23 @@ func _test_oculus_beam_and_death_clear() -> void:
 	wall.queue_free()
 	await _frames(3)
 
-	# 11. Boss beam firing phase (phase 1) deals normal damage
+	# 10b. Time-stop / stun hides Oculus aim beam and resets panic tint
+	boss.start_attack(1)
+	boss.advance_attack(0.2)
+	boss.boon_time_scale = 0.0
+	boss._physics_process(0.05)
+	check("time-stopped oculus hides aim beam and resets panic tint", not boss._beam.visible and boss._beam_material.albedo_color == FearOculus.BEAM_COLOR_DEFAULT)
+	boss.boon_time_scale = 1.0
+
+	# 11. Boss beam firing phase (phase 1) driven through advance_attack deals normal damage
 	boss.start_attack(1)
 	boss.advance_attack(boss.windup() + 0.02)
-	var direction := (player.global_position + Vector3.UP - boss.eye_position()).normalized()
 	hp_before = player.health.health
-	boss.beam_damage(direction)
-	check("oculus beam active firing phase deals normal damage", boss.phase == 1 and player.health.health < hp_before)
+	for _step in 75:
+		if boss.phase != 1:
+			break
+		boss.advance_attack(1.0 / 60.0)
+	check("oculus beam active firing phase deals normal damage via advance_attack", player.health.health < hp_before)
 
 	# 12. Player death clears Panic immediately
 	boss.start_attack(1)

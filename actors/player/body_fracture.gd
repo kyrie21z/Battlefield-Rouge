@@ -106,7 +106,6 @@ func set_armed(enabled: bool) -> void:
 		var variant: Dictionary = fragment.armed_variant if armed else fragment.relaxed_variant
 		if variant.seam_mesh == null:
 			variant.seam_mesh = SEAMS.with_seam_attributes(variant.mesh)
-		fragment.bone = variant.bone
 		fragment.rest = variant.rest
 		fragment.original_mesh = variant.mesh
 		(fragment.node as MeshInstance3D).mesh = variant.seam_mesh
@@ -224,16 +223,16 @@ func _build_fragments() -> void:
 			var hand := _skeleton.find_bone(side + "Hand")
 			var wrist := _skeleton.get_bone_global_rest(hand).origin
 			# The distal palm shard uses the Blender hand when armed, and keeps
-			# the original relaxed shard when unarmed.
+			# the original relaxed shard on the hand bone when unarmed.
 			if absf(source.position.x) > absf(wrist.x):
 				is_hand = true
+				bone = hand
 				if side == "Left":
 					_left_hand_shard = piece
-				relaxed_variant = {"bone": bone, "rest": rest, "mesh": mesh, "seam_mesh": null}
-				armed_variant = {"bone": hand, "rest": _skeleton.get_bone_global_rest(hand),
+				relaxed_variant = {"rest": rest, "mesh": mesh, "seam_mesh": null}
+				armed_variant = {"rest": _skeleton.get_bone_global_rest(hand),
 					"mesh": GRIP_MESHES.hand_mesh(side), "seam_mesh": null}
 				var active := armed_variant if armed else relaxed_variant
-				bone = active.bone
 				rest = active.rest
 				mesh = active.mesh
 		var seam := SEAMS.with_seam_attributes(mesh)

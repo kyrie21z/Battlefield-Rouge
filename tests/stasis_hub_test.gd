@@ -66,7 +66,7 @@ func _run() -> void:
 		and not player.melee.swing_now() and player.get_node("ShadowBody").is_visible_in_tree())
 	var hub_body := player.get_node("ShadowBody") as ProtagonistBody
 	var hub_skeleton := hub_body._skeleton as Skeleton3D
-	hub_body.pose_arms()
+	await hub_skeleton.skeleton_updated
 	var hub_grip := player.weapon.grip_transform()
 	var hub_r_wrist := hub_skeleton.to_global(hub_skeleton.get_bone_global_pose(hub_skeleton.find_bone("RightHand")).origin)
 	var hub_l_wrist := hub_skeleton.to_global(hub_skeleton.get_bone_global_pose(hub_skeleton.find_bone("LeftHand")).origin)
@@ -135,16 +135,9 @@ func _run() -> void:
 		return
 	var combat_player := stage.player
 	var combat_body := combat_player.get_node("ShadowBody") as ProtagonistBody
-	var combat_skeleton := combat_body._skeleton as Skeleton3D
-	combat_body.pose_arms()
-	var combat_grip := combat_player.weapon.grip_transform()
-	var combat_r_wrist := combat_skeleton.to_global(combat_skeleton.get_bone_global_pose(combat_skeleton.find_bone("RightHand")).origin)
-	var combat_l_wrist := combat_skeleton.to_global(combat_skeleton.get_bone_global_pose(combat_skeleton.find_bone("LeftHand")).origin)
 	var combat_left_forearm := combat_body.find_child("GEO_m_forearm_L", true, false) as MeshInstance3D
-	_check("departing Hub into combat restores the two-handed pistol grip",
-		combat_player.combat_enabled and combat_player.weapon.visible
-		and combat_r_wrist.distance_to(combat_grip * ProtagonistBody.RIGHT_PISTOL_WRIST) < 0.065
-		and combat_l_wrist.distance_to(combat_grip * ProtagonistBody.LEFT_PISTOL_WRIST) < 0.02
+	_check("departing Hub into combat re-enables weapon and authored grip meshes",
+		combat_player.combat_enabled and combat_player.weapon.visible and combat_body.armed
 		and combat_left_forearm.find_blend_shape_by_name(&"BladeGrip") >= 0)
 	var cold := MetaProgressionStore.new()
 	cold.override_path = MetaProgression.save_path()
@@ -176,6 +169,16 @@ func _run() -> void:
 	if is_instance_valid(stage.selection):
 		stage.selection._buttons[0].pressed.emit()
 	await _frames()
+	var live_body := stage.player.get_node("ShadowBody") as ProtagonistBody
+	var live_skeleton := live_body._skeleton as Skeleton3D
+	await live_skeleton.skeleton_updated
+	var live_grip := stage.player.weapon.grip_transform()
+	var live_r_wrist := live_skeleton.to_global(live_skeleton.get_bone_global_pose(live_skeleton.find_bone("RightHand")).origin)
+	var live_l_wrist := live_skeleton.to_global(live_skeleton.get_bone_global_pose(live_skeleton.find_bone("LeftHand")).origin)
+	var r_err := live_r_wrist.distance_to(live_grip * ProtagonistBody.RIGHT_PISTOL_WRIST)
+	var l_err := live_l_wrist.distance_to(live_grip * ProtagonistBody.LEFT_PISTOL_WRIST)
+	_check("live combat after departing Hub restores the two-handed pistol grip via BodyPose (r=%.3fm l=%.3fm)" % [r_err, l_err],
+		r_err < 0.065 and l_err < 0.02)
 	_send_key(KEY_ESCAPE)
 	stage.hud.pause_menu._title_exit.pressed.emit()
 	await _frames()

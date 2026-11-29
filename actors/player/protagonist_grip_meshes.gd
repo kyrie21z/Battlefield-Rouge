@@ -8,10 +8,6 @@ static var _relaxed: Dictionary = {}
 static var _hands: Dictionary = {}
 
 
-static func install_forearms(model: Node3D) -> void:
-	set_forearms(model, true)
-
-
 static func set_forearms(model: Node3D, armed: bool) -> void:
 	if _arms.is_empty():
 		var geometry := GRIPS.instantiate()

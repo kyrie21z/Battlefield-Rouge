@@ -135,6 +135,16 @@ func _build_waist(crystal_cut: Mesh) -> void:
 			bezel.scale = Vector3(0.176, 0.39, 0.065)
 			var inlay := _piece(setting, crystal_cut, _crystal, Vector3(0, 0, -0.042))
 			inlay.scale = Vector3(0.138, 0.32, 0.075)
+		else:
+			# Thin shards sit flush against the angled outer edge of the neighboring plate.
+			var seam := _pivot(plate, "OuterCrystalShards", Vector3(-0.60, 0.45, -0.465))
+			seam.rotation = Vector3(0.27, 0.323, 0)
+			var shard := _piece(seam, crystal_cut, _crystal, Vector3(0, 0, -0.015))
+			shard.scale = Vector3(0.086, 0.29, 0.051)
+			shard.rotation.z = -0.38
+			var chip := _piece(seam, crystal_cut, _crystal, Vector3(-0.13, -0.038, -0.013))
+			chip.scale = Vector3(0.048, 0.16, 0.035)
+			chip.rotation.z = -0.66
 		_plates.append(plate)
 		var tooth_node := _piece(socket, tooth, _edge_iron, Vector3.ZERO)
 		tooth_node.rotation = Vector3(-PI * 0.5, 0, PI * 0.25)

@@ -1,8 +1,7 @@
 ﻿class_name SorrowMonolith
 extends SorrowRealmEnemy
-## Grief does not stand and trade. The slab of black crystal sinks under the
-## mirror to reappear on your blind side, drags you back into the shallows it
-## keeps flooding, and wails until your hands forget how to reload.
+## The mourner sinks beneath the basin, returns on the flank and gathers
+## the rising water around the player.
 signal realm_defeated(realm_id: int)
 signal phase_changed(new_phase: int)
 enum Move { RAIN, TIDE, SLAP, CRY, VORTEX }
@@ -31,6 +30,8 @@ const VORTEX_DURATION := 9.0
 const VORTEX_RADIUS := SorrowRealm.WHIRLPOOL_RADIUS
 const VORTEX_FLANK_DISTANCE := 6.5
 const SUBMERGE_TIME := 0.85
+const EMERGE_TIME := 0.28
+const EMERGE_DEPTH := 3.55
 const AMBUSH_NEAR := 5.5
 const AMBUSH_FAR := 7.5
 const AMBUSH_PROWL := 13.0
@@ -53,6 +54,8 @@ var tell: MeshInstance3D
 var boss_phase := 1
 var submerged := false
 var submerge_left := 0.0
+var _emerge_left := 0.0
+var _surfaced_hitboxes: Array[Vector3] = []
 var _second_tide_left := -1.0
 var _cry_cooldown := 0.0
 var _vortex_cooldown := 0.0
@@ -77,7 +80,8 @@ func _ready() -> void:
 	_cry_cooldown = CRY_COOLDOWN
 	_vortex_cooldown = VORTEX_INITIAL_COOLDOWN
 	_undertow_key = StringName("%s_undertow" % effect_key)
-	(get_node("HeadHitbox") as Hitbox).position = to_local(visual.model.to_global(visual.skeleton.get_bone_global_pose(visual.skeleton.find_bone("Head")).origin))
+	for hitbox in _hitboxes:
+		_surfaced_hitboxes.append(hitbox.position)
 	health.after_damage.connect(_on_phase_damage)
 
 func _on_phase_damage(_context: Dictionary) -> void:
@@ -116,6 +120,7 @@ func _physics_process(delta: float) -> void:
 			_spawn_tide()
 	battle_elapsed += delta
 	_rise_water()
+	_tick_emergence(delta)
 	_cry_cooldown = maxf(0.0,_cry_cooldown-delta)
 	_vortex_cooldown = maxf(0.0,_vortex_cooldown-delta)
 	if action == 1 and move_kind == Move.VORTEX:
@@ -135,7 +140,6 @@ func _physics_process(delta: float) -> void:
 	_stop()
 	action_left -= delta*effective_attack_scale()
 	visual.set_cast(1.0 if warnings_enabled and action == 1 else 0.0)
-	(visual as SorrowMonolithVisual).slam = maxf(0.0,action_left/ACTIVE) if action == 2 and move_kind == Move.SLAP else 0.0
 	if move_kind == Move.SLAP:
 		_lunge(delta)
 	match action:
@@ -166,6 +170,7 @@ func begin_move(kind: int) -> void:
 	move_kind = kind
 	_moves_since_dive += 1
 	locked_point = target.global_position
+	_face(locked_point - global_position, 1.0)
 	action = 1
 	action_left = (VORTEX_WINDUP if kind == Move.VORTEX else WINDUP)*boon_windup_scale
 	_lunge_left = SLAP_LUNGE if kind == Move.SLAP else 0.0
@@ -448,7 +453,9 @@ func start_submerge() -> void:
 	action = 0
 	visual.set_cast(0.0)
 	visual.set_submerged(true)
+	collision_layer = CollisionLayers.NONE
 	_set_hitboxes_layer(CollisionLayers.NONE)
+	_emerge_left = 0.0
 	if warnings_enabled and is_instance_valid(arena):
 		arena.add_ripple(global_position,1.8)
 
@@ -458,8 +465,7 @@ func _tick_ambush(delta: float) -> void:
 	if submerge_left <= 0.0:
 		_resurface()
 
-## Breaks the surface 5.5-7.5m from the player and attacks out of the splash:
-## a slab that reappears at arm's length needs no second telegraph.
+## Breaks the surface 5.5-7.5m from the player and begins its next windup.
 func _resurface() -> void:
 	var spot := _ambush_spot()
 	submerged = false
@@ -467,6 +473,9 @@ func _resurface() -> void:
 	if spot != Vector3.INF:
 		global_position = spot
 	visual.set_submerged(false)
+	_emerge_left = EMERGE_TIME
+	_position_emerging_hitboxes()
+	collision_layer = CollisionLayers.ENEMIES
 	_set_hitboxes_layer(CollisionLayers.HITBOXES)
 	if warnings_enabled and is_instance_valid(arena):
 		arena.add_ripple(global_position,1.8)
@@ -478,6 +487,24 @@ func _resurface() -> void:
 		_cry_cooldown = CRY_COOLDOWN
 	begin_move(opener)
 	_moves_since_dive = 0
+
+func water_surface_y() -> float:
+	return arena.to_global(Vector3.UP * raised_water).y if is_instance_valid(arena) else raised_water
+
+func emergence_depth() -> float:
+	var above_floor := maxf(0.0, water_surface_y() - global_position.y)
+	return maxf(0.0, EMERGE_DEPTH - above_floor) * smoothstep(0.0, EMERGE_TIME, _emerge_left)
+
+func _tick_emergence(delta: float) -> void:
+	if _emerge_left <= 0.0:
+		return
+	_emerge_left = maxf(0.0, _emerge_left - delta)
+	_position_emerging_hitboxes()
+
+func _position_emerging_hitboxes() -> void:
+	var offset := Vector3.DOWN * emergence_depth()
+	for i in _hitboxes.size():
+		_hitboxes[i].position = _surfaced_hitboxes[i] + offset
 
 ## Flanks from the side the monolith already sits on, so the reappearance
 ## reads as a circle through the mirror rather than a teleport.

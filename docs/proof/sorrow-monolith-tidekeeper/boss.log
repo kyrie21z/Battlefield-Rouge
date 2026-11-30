@@ -1,0 +1,62 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+PASS giant keeps real Enemy/Health and original crystal skeleton
+PASS the mourner has a continuous crystal body, a split fin and two veil layers
+PASS the existing tide windup draws water around both wrists
+PASS wave remains telegraphed before release
+PASS undertow drags wading movement to 0.72x while the tide gathers
+PASS real full-room tide hits grounded player
+PASS tide pushes actual player with collision motion
+PASS rain fires two aimed slowing bolts at the player
+PASS locked rain launches 25 actual downward projectiles
+PASS center tear damages actual player hitbox
+PASS slap aim remains locked and can be dodged
+PASS slap punishes staying in marked area
+PASS phase 1 recovery tightens to 0.9s
+PASS local time stop freezes rising water and boss deadline
+PASS actual gun ray damages giant
+PASS weeping cry expands and lands on the open player
+PASS cry chokes reload to 0.55x and stretches cooldowns 1.6x for 2.2s
+PASS rain release drags the wading player back toward the mark
+PASS phase 1 vortex holds a swirling telegraph through its windup
+PASS the vortex telegraph actually rotates as the water gathers
+PASS phase 1 vortex release opens exactly one real whirlpool
+PASS vortex radius stays clear of every dry platform box
+PASS a boss-cast funnel pulls the player into its core
+PASS one real Shift dash escapes a boss-cast funnel
+PASS local time stop freezes vortex cooldown and windup
+PASS fear deprivation hides the vortex telegraph
+PASS a deprived vortex still opens its funnel
+PASS an expired vortex cooldown makes the next move a vortex
+PASS the monolith never casts vortex twice in a row
+PASS a vortex that outlives its nine seconds releases the player
+PASS half health opens phase 2 with a 15 percent non-regenerating shield
+PASS battle progression raises actual shader water plane
+PASS low platform is actually submerged while high platform remains usable
+PASS phase 2 vortex telegraphs two funnels at once
+PASS phase 2 releases two distinct non-overlapping funnels
+PASS phase 2 does not queue a twin vortex when only one slot remains
+PASS a full arena refuses new funnels instead of evicting live ones
+PASS basin-edge phase 2 cast never overlaps two funnel radii
+PASS phase 2 shortens the vortex cooldown to 7.5s
+PASS submerge leaves the mirror with no hitbox to shoot
+PASS the dive sinks the visible figure at the waterline and removes its blocking body
+PASS returning hitboxes rise with the visible figure
+PASS hidden monolith resurfaces 5.5-7.5m from the player
+PASS resurfaced monolith restores hitboxes and strikes at once
+PASS phase 2 ground cycle still includes tides and slaps after surfacing
+PASS fear deprivation hides dive ripple tell
+PASS the last vortex still holds the player before the kill
+PASS boss death clears every whirlpool and frees the trapped player
+PASS real giant death emits one Sorrow realm event
+PASS defeat dries mirror water and shuts off rain
+PASS death clears tell, waves, wails and unlanded rain projectiles
+PASS death releases the choking and undertow effects on the player
+PASS giant fractures into 56 physical cyan pieces
+PASS post-boss ordinary buffering stays deprived
+PASS physical Tenderness pickup enables independent 40 barrier
+PASS independent barrier absorbs 40 and actual overflow shatters HP
+PASS pickup never restores ordinary buffering and real HP loss sounds brittle
+PASS giant physical shards fully clean up
+PASS duplicate damage cannot duplicate Sorrow completion
+SORROW MONOLITH: 59 checks, 0 failed

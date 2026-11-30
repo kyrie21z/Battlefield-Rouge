@@ -32,8 +32,16 @@ func _run() -> void:
 	boss.realm_defeated.connect(func(id:int): defeats += 1 if id == 3 else 100)
 	await _frames(4)
 	_check("giant keeps real Enemy/Health and original crystal skeleton",boss.is_boss and is_equal_approx(boss.health.health,SorrowMonolith.BASE_HEALTH) and boss.visual.skeleton.get_bone_count() == 24)
+	var figure := boss.visual as SorrowMonolithVisual
+	var torso := boss.get_node("TorsoHitbox") as Hitbox
+	var torso_height := torso.position.y
+	_check("the mourner has a continuous crystal body, a split fin and two veil layers",
+		figure._form.visible and not figure.model.visible and figure._body.mesh.get_surface_count() == 1
+		and figure._tail_fan.get_child_count() == 4 and figure._veil.size() == 2)
 	boss.begin_move(SorrowMonolith.Move.TIDE)
 	await _frames(35)
+	_check("the existing tide windup draws water around both wrists",
+		figure._water_arcs.all(func(arc): return arc.visible) and figure._charge > 0.8)
 	_check("wave remains telegraphed before release",boss.tides_released == 0 and boss.action == 1)
 	_check("undertow drags wading movement to 0.72x while the tide gathers",is_equal_approx(player.realm_effects.move_multiplier,0.72))
 	var before := player.health.health
@@ -202,8 +210,15 @@ func _run() -> void:
 	boss.start_submerge()
 	await _frames(6)
 	_check("submerge leaves the mirror with no hitbox to shoot",boss.submerged and boss.visual.submerged and (boss.get_node("TorsoHitbox") as Hitbox).collision_layer == CollisionLayers.NONE)
+	_check("the dive sinks the visible figure at the waterline and removes its blocking body",
+		figure._form.position.y < -0.08 and figure._clipped and boss.collision_layer == CollisionLayers.NONE)
 	var surfacing := player.global_position
-	await _frames(60)
+	await _frames(48)
+	_check("returning hitboxes rise with the visible figure",
+		not boss.submerged and boss.emergence_depth() > 0.2
+		and is_equal_approx(torso.position.y, torso_height - boss.emergence_depth())
+		and boss.collision_layer == CollisionLayers.ENEMIES)
+	await _frames(12)
 	var flat := Vector2(boss.global_position.x-surfacing.x,boss.global_position.z-surfacing.z).length()
 	_check("hidden monolith resurfaces 5.5-7.5m from the player",not boss.submerged and flat >= SorrowMonolith.AMBUSH_NEAR-0.05 and flat <= SorrowMonolith.AMBUSH_FAR+0.05)
 	_check("resurfaced monolith restores hitboxes and strikes at once",(boss.get_node("TorsoHitbox") as Hitbox).collision_layer == CollisionLayers.HITBOXES and not boss.visual.submerged and boss.action == 1 and (boss.move_kind == SorrowMonolith.Move.SLAP or boss.move_kind == SorrowMonolith.Move.CRY))

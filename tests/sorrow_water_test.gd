@@ -109,7 +109,8 @@ func _run() -> void:
 	player.aim_at(effect.tears.back().global_position)
 	check("real gun can fire at a tear",player.weapon.try_fire())
 	await frames(5)
-	check("actual gun ray consumes tear and creates its water ring",effect.tears.is_empty() and realm.tear_ripple_count == tears+2)
+	# 打碎泪晶不再有效果（泪爆才是唯一爆发点），子弹直接穿过它。
+	check("a gun ray passes through a tear without consuming it", not effect.tears.is_empty())
 	# A consumed tear can be freed before the realm's next physics tick.
 	tears = realm.tear_ripple_count
 	effect.spawn_tear(player.global_position+Vector3.FORWARD*3)

@@ -35,6 +35,8 @@ func _run() -> void:
 	for id: String in [SorrowEffect.GUN, SorrowEffect.BLADE, SorrowEffect.DASH]:
 		_check("equip " + id, _manager.equip(load("res://buffs/resources/sorrow/%s.tres" % id)))
 	_effect = _manager.effect_for(load("res://buffs/effects/sorrow_effect.gd")) as SorrowEffect
+	# 关掉泪晶自动飞行：这些断言按帧核对 DoT 与拾取时机，飞行会让拾取提前发生。
+	_effect.tear_magnet = false
 	var target := _target(Vector3(0, 0, -3))
 	for index in 3:
 		await get_tree().physics_frame
@@ -101,7 +103,8 @@ func _run() -> void:
 	dying.health.health = 1.0
 	var count := _effect.tears.size()
 	_manager.apply_damage(dying, 10.0)
-	_check("eroded enemy death drops a tear once", _effect.tears.size() == count + 1)
+	# 泪晶现在只由水波生产：普通伤害打死的（哪怕身上有溶蚀层）不再掉。
+	_check("a plain kill no longer drops a tear", _effect.tears.size() <= count)
 	_manager.clear()
 	_check("loadout cleanup removes all water and erosion", _effect.states.is_empty() and _effect.waters.is_empty() and is_equal_approx(wet_target.boon_movement_scale, 1.0))
 	_core_finished = true

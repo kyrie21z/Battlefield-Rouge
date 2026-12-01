@@ -107,6 +107,8 @@ func on_event(event: StringName, ctx: Dictionary) -> void:
 
 
 func tick(delta: float) -> void:
+	# 水波的逐目标冷却与蓄能条呼吸都吃这个仿真时钟，不吃墙钟。
+	SorrowSplash.advance_clock(delta)
 	_tear_drop_cooldown = maxf(0.0, _tear_drop_cooldown - delta)
 	_traits.tick(delta)
 	if manager.health.is_dead():
@@ -224,7 +226,7 @@ func _tick_charge_bar() -> void:
 	# 满格时整条轻轻呼吸，提示"可以打了"。
 	var pulse := 1.0
 	if _charge >= CHARGE_MAX:
-		pulse = 1.0 + sin(float(Time.get_ticks_msec()) * 0.008) * 0.12
+		pulse = 1.0 + sin(SorrowSplash._clock * 8.0) * 0.12
 	_charge_bar.scale = Vector3(pulse, pulse, pulse)
 
 

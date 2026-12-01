@@ -13,6 +13,14 @@ const COOLDOWN := 0.18
 const RING_SCALE := 0.72
 
 static var _last_fire := {}
+## 本帧的仿真时钟，由 SorrowEffect.tick 推进。
+## 冷却不能读墙钟：暂停或慢放时墙钟照走，会让"0.18 秒"在实战里变成不可控的值。
+static var _clock := 0.0
+
+
+## 每帧由 SorrowEffect.tick 调用，推进冷却用的仿真时间。
+static func advance_clock(delta: float) -> void:
+	_clock += delta
 
 
 ## 返回这次水波打到的敌人（空数组 = 没触发或范围内没人）。
@@ -31,7 +39,7 @@ static func burst(manager: BoonManager, ctx: Dictionary, radius: float, ratio: f
 		return hit_list
 	# 冷却只作用于第一层，连锁层不该被它挡掉。
 	if chain_depth == 0:
-		var now := float(Time.get_ticks_msec()) * 0.001
+		var now := _clock
 		var key := source.get_instance_id()
 		if now - float(_last_fire.get(key, -99.0)) < COOLDOWN:
 			return hit_list

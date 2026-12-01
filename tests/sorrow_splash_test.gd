@@ -65,6 +65,10 @@ func _run() -> void:
 	SorrowSplash.burst(_manager, ctx, 3.0, 0.35, &"sorrow_splash")
 	var second_hits := SorrowSplash.burst(_manager, ctx, 3.0, 0.35, &"sorrow_splash").size()
 	_check("splash has a short cooldown per target", second_hits == 0)
+	# 冷却吃仿真时钟：推进 0.2 秒（> 0.18）之后同一个目标应该还能再炸一次。
+	SorrowSplash.advance_clock(0.2)
+	var third_hits := SorrowSplash.burst(_manager, ctx, 3.0, 0.35, &"sorrow_splash").size()
+	_check("the cooldown releases once the simulated clock advances", third_hits > 0)
 
 	# 水波自身的伤害不能再次触发水波（proc_depth 挡住递归）。
 	var recurse: float = neighbour.health.health

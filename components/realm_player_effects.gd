@@ -91,6 +91,9 @@ func clear_effect(source: StringName) -> void:
 
 func clear_all() -> void:
 	effects.clear()
+	# 清场时免疫也要一起清：否则换房/重开后玩家还带着上一场的 8 秒免疫，
+	# 新房间里所有凝视者都不会发起反向操作，看起来像技能坏了。
+	panic_immunity = 0.0
 	_refresh()
 
 

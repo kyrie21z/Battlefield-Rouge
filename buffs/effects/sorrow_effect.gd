@@ -72,18 +72,14 @@ func on_event(event: StringName, ctx: Dictionary) -> void:
 		&"blade_struck":
 			if manager.has(BLADE):
 				_clear_front_projectiles(ctx)
-				for tear: TearCrystal in tears.duplicate():
-					if is_instance_valid(tear) and not tear.consumed and _in_fan(tear.global_position, ctx.position, ctx.direction, manager.blade.strike_reach()):
-						_strike_tear(tear, {"kind": &"blade", "direction": ctx.direction, "source": manager.player})
 		&"dash_started":
 			if manager.has(DASH):
 				_dashing = true
 				_last_dash = ctx.position
-				_add_water(_last_dash)
 		&"dash_finished":
 			if _dashing:
-				_trace_water(ctx.position)
 				_dashing = false
+				_cast_dash_splash(ctx)
 		&"enemy_killed":
 			var enemy := ctx.get("enemy") as Node3D
 			if is_instance_valid(enemy):
@@ -122,7 +118,7 @@ func tick(delta: float) -> void:
 		var time_scale := float(status.target.get("boon_time_scale")) if "boon_time_scale" in status.target else 1.0
 		status.advance(delta * time_scale)
 	if _dashing:
-		_trace_water(manager.player.global_position)
+		_last_dash = manager.player.global_position
 	_tick_water(delta)
 	_tick_pools(delta)
 	_tick_charge_bar()
@@ -428,7 +424,6 @@ func spawn_tear(pos: Vector3, count := 1, context: Dictionary = {}) -> void:
 		var tear := (load("res://objects/tear_crystal.tscn") as PackedScene).instantiate() as TearCrystal
 		manager.player.get_parent().add_child(tear)
 		tear.global_position = _tear_ground(pos + Vector3(float(index) * 0.25, 0, 0))
-		tear.struck.connect(_strike_tear)
 		tears.append(tear)
 
 
@@ -439,14 +434,13 @@ func _pickup(tear: TearCrystal) -> void:
 	var origin := manager.player.global_position + Vector3.UP
 	manager.dispatch(&"sorrow_tear_collected", {"position": origin})
 	_traits.pickup(origin)
-	manager.aoe(origin, parameter(GUN, "pickup_radius", 3.0), parameter(GUN, "pickup_damage", 10.0), {"tag": &"sorrow_pickup", "proc_depth": 1})
 	manager.feedback(origin, ErosionStatus.CYAN, 1.0)
 	# 06 泪滴：每捡一颗，脚下立刻炸开一圈 4 米水波。
 	if manager.has("sorrow_echo") and parameter("sorrow_echo", "splash_on_pickup", 0.0) > 0.0:
 		SorrowSplash.burst(manager, {
 			"kind": &"tear",
 			"target": manager.player,
-			"dealt": parameter(GUN, "splash_damage", 40.0),
+			"dealt": parameter("sorrow_echo", "splash_damage", 40.0),
 			"proc_depth": 0,
 		}, parameter("sorrow_echo", "splash_on_pickup", 4.0),
 			parameter("sorrow_echo", "splash_ratio", 0.2), &"sorrow_tear_pop")
@@ -462,20 +456,6 @@ func _pickup(tear: TearCrystal) -> void:
 	else:
 		manager.feedback(origin, ErosionStatus.CYAN, 0.5)
 
-
-func _strike_tear(tear: TearCrystal, ctx: Dictionary) -> void:
-	if _traits.break_tear(tear, ctx):
-		return
-	if ctx.get("kind") != &"blade" or not manager.has(BLADE):
-		return
-	var position := tear.global_position
-	if not tear.consume():
-		return
-	var direction: Vector3 = ctx.get("direction", -manager.player.global_basis.z)
-	for angle in [-0.14, 0.0, 0.14]:
-		var shot := Projectile.spawn(manager.player.get_parent(), position + Vector3.UP * parameter(BLADE, "tear_launch_height", 0.35), direction.rotated(Vector3.UP, angle), manager.player, parameter(BLADE, "tear_damage", 18.0), parameter(BLADE, "tear_speed", 24.0), [], ErosionStatus.CYAN)
-		shot.max_distance = 18.0
-	manager.dispatch(&"sorrow_tear_broken", {"position": position, "proc_depth": 1, "tag": &"sorrow_tear"})
 
 
 func _clear_front_projectiles(ctx: Dictionary) -> void:
@@ -495,6 +475,25 @@ func _in_fan(point: Vector3, origin: Vector3, direction: Vector3, reach: float) 
 	offset.y = 0.0
 	direction.y = 0.0
 	return offset.length_squared() < 0.001 or offset.normalized().dot(direction.normalized()) >= cos(deg_to_rad(40.0))
+
+
+## 03 冲刺·苍蓝水带：落地那一刻在落点炸一圈水波。
+## 水迹（_trace_water / _add_water）已经不再由冲刺产生，只留给 07 的水潭与旧接口。
+func _cast_dash_splash(ctx: Dictionary) -> void:
+	if not manager.has(DASH):
+		return
+	var radius := parameter(DASH, "splash_radius", 0.0)
+	var ratio := parameter(DASH, "splash_ratio", 0.0)
+	if radius <= 0.0 or ratio <= 0.0:
+		return
+	var landing: Vector3 = ctx.get("position", manager.player.global_position)
+	SorrowSplash.burst(manager, {
+		"kind": &"dash",
+		"origin": landing,
+		"position": landing,
+		"dealt": parameter(DASH, "splash_damage", 40.0),
+		"proc_depth": 0,
+	}, radius, ratio, &"sorrow_splash")
 
 
 func _trace_water(end: Vector3) -> void:

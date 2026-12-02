@@ -19,6 +19,11 @@ static var _clock := 0.0
 
 
 ## 每帧由 SorrowEffect.tick 调用，推进冷却用的仿真时间。
+## 没有源敌人时（冲刺落地）用落点位置代表这条冷却键。
+static func _origin_key(point: Vector3) -> int:
+	return int(point.x * 10.0) * 73856093 ^ int(point.z * 10.0) * 19349663
+
+
 static func advance_clock(delta: float) -> void:
 	_clock += delta
 
@@ -35,18 +40,27 @@ static func burst(manager: BoonManager, ctx: Dictionary, radius: float, ratio: f
 		return hit_list
 	var source := ctx.get("target") as Node3D
 	var dealt := float(ctx.get("dealt", 0.0))
-	if not is_instance_valid(source) or dealt <= 0.0 or radius <= 0.0 or ratio <= 0.0:
+	if dealt <= 0.0 or radius <= 0.0 or ratio <= 0.0:
+		return hit_list
+	# 中心点：优先用 ctx.origin（冲刺落地这种"没有源敌人"的水波），
+	# 否则取被打中的那个敌人的位置。
+	var origin: Vector3
+	var has_origin := ctx.has("origin")
+	if has_origin:
+		origin = ctx.get("origin")
+	elif is_instance_valid(source):
+		origin = source.global_position
+	else:
 		return hit_list
 	# 冷却只作用于第一层，连锁层不该被它挡掉。
 	if chain_depth == 0:
 		var now := _clock
-		var key := source.get_instance_id()
+		var key := source.get_instance_id() if is_instance_valid(source) else _origin_key(origin)
 		if now - float(_last_fire.get(key, -99.0)) < COOLDOWN:
 			return hit_list
 		if _last_fire.size() > 512:
 			_last_fire.clear()
 		_last_fire[key] = now
-	var origin := source.global_position
 	var centre := origin + Vector3.UP * 0.9
 	var parent := manager.player.get_parent()
 	if parent != null:
@@ -55,7 +69,7 @@ static func burst(manager: BoonManager, ctx: Dictionary, radius: float, ratio: f
 			radius * RING_SCALE, 0.5)
 	var amount := dealt * ratio
 	for enemy: Node3D in manager.enemies():
-		if not is_instance_valid(enemy) or enemy == source or already.has(enemy):
+		if not is_instance_valid(enemy) or (is_instance_valid(source) and enemy == source) or already.has(enemy):
 			continue
 		if enemy.global_position.distance_to(centre) > radius:
 			continue
@@ -94,7 +108,7 @@ static func _spawn_ring(parent: Node, origin: Vector3, radius: float, seconds: f
 
 static func _spawn_ring_tinted(parent: Node, origin: Vector3, radius: float, seconds: float,
 		tint: Color) -> void:
-	if parent == null or not parent.is_inside_tree():
+	if not is_instance_valid(parent) or not parent.is_inside_tree():
 		return
 	var ring := MeshInstance3D.new()
 	ring.name = "SorrowSplashRing"

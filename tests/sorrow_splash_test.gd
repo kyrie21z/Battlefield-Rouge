@@ -70,6 +70,20 @@ func _run() -> void:
 	var third_hits := SorrowSplash.burst(_manager, ctx, 3.0, 0.35, &"sorrow_splash").size()
 	_check("the cooldown releases once the simulated clock advances", third_hits > 0)
 
+	# 连锁层不吃冷却，首层（即使 chain_depth > 0）必须吃冷却。
+	var chain_hop := _target(Vector3(3.6, 0, -3))
+	var chain_tail := _target(Vector3(6.6, 0, -3))
+	await get_tree().physics_frame
+	SorrowSplash.advance_clock(0.2)
+	SorrowSplash.burst(_manager, {"target": chain_hop, "dealt": 20.0, "proc_depth": 0},
+		2.0, 0.35, &"sorrow_splash")
+	var tail_before: float = chain_tail.health.health
+	var first_chain := SorrowSplash.burst(_manager, ctx, 3.0, 0.35, &"sorrow_splash", 3.5, 2)
+	_check("chain layers ignore target cooldown when chaining",
+		first_chain.size() > 0 and chain_tail.health.health < tail_before)
+	var second_chain := SorrowSplash.burst(_manager, ctx, 3.0, 0.35, &"sorrow_splash", 3.5, 2)
+	_check("initial burst still respects cooldown when chain_depth > 0", second_chain.is_empty())
+
 	# 水波自身的伤害不能再次触发水波（proc_depth 挡住递归）。
 	var recurse: float = neighbour.health.health
 	SorrowSplash.burst(_manager, {

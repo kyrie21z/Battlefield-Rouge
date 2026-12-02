@@ -148,14 +148,6 @@ var _charge_pips: Array[MeshInstance3D] = []
 
 
 ## 蓄能条挂在枪身上——第一人称下枪是唯一一直看得见的东西。
-## 进度条的世界坐标：相机变换 × 局部偏移。因为 top_level 了，必须每帧自己算。
-func _bar_world_origin() -> Vector3:
-	var camera := manager.player.get_node_or_null("Head/Camera3D") as Node3D
-	if camera == null:
-		return manager.player.global_position
-	return camera.global_transform * CHARGE_BAR_LOCAL
-
-
 func _mount_node() -> Node3D:
 	if manager.player == null:
 		return null
@@ -205,8 +197,7 @@ func _refresh_charge_bar() -> void:
 		var mat := _charge_pips[index].material_override as StandardMaterial3D
 		if mat != null:
 			mat.albedo_color = CHARGE_LIT if index < _charge else CHARGE_DIM
-		var target_scale := Vector3.ONE if index < _charge else Vector3(1, 1, 1)
-		_charge_pips[index].scale = target_scale
+		_charge_pips[index].scale = Vector3.ONE
 
 
 func _tick_charge_bar() -> void:

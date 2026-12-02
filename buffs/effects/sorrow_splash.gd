@@ -34,7 +34,7 @@ static func advance_clock(delta: float) -> void:
 ## （半径 chain_radius、伤害按 chain_ratio 衰减），最多 chain_depth 层。
 static func burst(manager: BoonManager, ctx: Dictionary, radius: float, ratio: float,
 		tag: StringName, chain_radius := 0.0, chain_depth := 0,
-		chain_ratio := 0.55, already: Array[Node3D] = []) -> Array[Node3D]:
+		chain_ratio := 0.55, already: Array[Node3D] = [], is_chain := false) -> Array[Node3D]:
 	var hit_list: Array[Node3D] = []
 	if manager == null or manager.player == null:
 		return hit_list
@@ -53,7 +53,7 @@ static func burst(manager: BoonManager, ctx: Dictionary, radius: float, ratio: f
 	else:
 		return hit_list
 	# 冷却只作用于第一层，连锁层不该被它挡掉。
-	if chain_depth == 0:
+	if not is_chain:
 		var now := _clock
 		var key := source.get_instance_id() if is_instance_valid(source) else _origin_key(origin)
 		if now - float(_last_fire.get(key, -99.0)) < COOLDOWN:
@@ -91,7 +91,7 @@ static func burst(manager: BoonManager, ctx: Dictionary, radius: float, ratio: f
 				continue
 			burst(manager, {"target": enemy, "dealt": dealt, "proc_depth": 0},
 				chain_radius, ratio * chain_ratio, tag,
-				chain_radius, chain_depth - 1, chain_ratio, seen)
+				chain_radius, chain_depth - 1, chain_ratio, seen, true)
 	return hit_list
 
 

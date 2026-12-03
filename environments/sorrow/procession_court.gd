@@ -288,7 +288,7 @@ func _solid(center: Vector3, size: Vector3, axis := Basis.IDENTITY) -> void:
 	var body := StaticBody3D.new()
 	body.name = "ProcessionMasonry"
 	body.collision_layer = CollisionLayers.WORLD
-	body.collision_mask = 0
+	body.collision_mask = CollisionLayers.NONE
 	body.transform = Transform3D(axis,center)
 	body.add_to_group("navigation_geometry")
 	var shape := BoxShape3D.new()

@@ -10,6 +10,6 @@
 position = Vector3(0.000000, 0.080000, -0.456000)
 
 [node name="LeftGrip" type="Marker3D" parent="."]
-transform = Transform3D(0.697162, -0.695803, 0.172697, 0.715399, 0.690853, -0.104529, -0.046577, 0.196421, 0.979413, -0.022000, 0.056000, -0.268000)
-metadata/grip_tightness = 0.500000
-metadata/elbow_pole = Vector3(-0.600000, -0.450000, 0.050000)
+transform = Transform3D(0.718717, -0.663845, 0.206773, 0.690853, 0.715399, -0.104529, -0.078534, 0.217976, 0.972789, -0.024000, 0.054000, -0.158000)
+metadata/grip_tightness = 0.540000
+metadata/elbow_pole = Vector3(-0.650000, -0.450000, 0.050000)

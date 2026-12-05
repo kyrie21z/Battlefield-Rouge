@@ -67,35 +67,37 @@ WEAPONS = {
     "rifle": Weapon(
         f"{TOON_KIT}/AK.gltf", TOON_LICENSE,
         (-1, 0, 0), (-0.015, 0.0, 0.035), (-1.02739, 0.00233, 0.24548),
-        0.70, (1.0, 0.40, 0.055),
-        left_grip_godot=(-0.012, 0.088, -0.280),
-        left_grip_euler_deg=(6.0, 6.0, 48.0),
-        left_grip_tightness=0.45,
+        0.66, (1.0, 0.40, 0.055),
+        left_grip_godot=(-0.022, 0.058, -0.176),
+        left_grip_euler_deg=(6.0, 10.0, 42.0),
+        left_grip_tightness=0.52,
+        left_grip_elbow_pole=(-0.55, -0.45, 0.05),
     ),
     "shotgun": Weapon(
         f"{TOON_KIT}/Shotgun.gltf", TOON_LICENSE,
         (-1, 0, 0), (-0.068, 0.0, -0.018), (-1.24991, 0.00048, 0.097),
-        0.66, (1.0, 0.21, 0.065),
-        left_grip_godot=(-0.022, 0.056, -0.268),
-        left_grip_euler_deg=(6.0, 10.0, 46.0),
-        left_grip_tightness=0.50,
-        left_grip_elbow_pole=(-0.60, -0.45, 0.05),
+        0.65, (1.0, 0.21, 0.065),
+        left_grip_godot=(-0.024, 0.054, -0.158),
+        left_grip_euler_deg=(6.0, 12.0, 44.0),
+        left_grip_tightness=0.54,
+        left_grip_elbow_pole=(-0.65, -0.45, 0.05),
     ),
     "gatling": Weapon(
         "Mini gun.blend", "https://opengameart.org/content/gatlingmini-gun",
         (0, -1, 0), (0.0, 3.48, -1.14), (0.0, -5.34708, 0.0),
         0.74, (1.0, 0.54, 0.10),
-        left_grip_godot=(-0.014, 0.024, -0.238),
-        left_grip_euler_deg=(6.0, 10.0, 46.0),
-        left_grip_tightness=0.55,
+        left_grip_godot=(-0.024, 0.026, -0.124),
+        left_grip_euler_deg=(8.0, 14.0, 42.0),
+        left_grip_tightness=0.58,
+        left_grip_elbow_pole=(-0.60, -0.45, 0.05),
     ),
     "laser": Weapon(
         "ak-rifle_version_2_.blend", "https://opengameart.org/content/akira-laser-rifle-st-001",
         (0, -1, 0), (-1.19986, 1.84, -0.69), (-1.19986, -3.99837, 0.0),
         0.60, (0.055, 0.77, 1.0), mesh_name="rifle1",
-        left_grip_godot=(-0.008, 0.036, -0.235),
-        left_grip_euler_deg=(5.0, 8.0, 46.0),
-        left_grip_tightness=0.48,
+        left_grip_godot=(-0.016, 0.038, -0.174),
+        left_grip_euler_deg=(5.0, 10.0, 44.0),
+        left_grip_tightness=0.50,
     ),
 }
 
@@ -629,10 +631,10 @@ def build_laser_variant(root, weapon_col, materials):
         (0.320 + dy, 0, 0.032, 0.030, 0.013),
         (0.398 + dy, 0, 0.068, 0.030, 0.020),
     ], facet)
-    # Grip-to-underframe gold heat-sink collar.
+    # Grip-to-underframe foregrip pad aligned directly above LeftGrip at y~0.174.
     crystal_box(
         root, weapon_col, "Foregrip_Pad",
-        (0.0, 0.162 + dy, 0.016), (0.028, 0.058, 0.009),
+        (0.0, 0.130 + dy, 0.018), (0.029, 0.072, 0.009),
         matte, bevel_w=0.0025,
     )
     # Exposed suspended cyan crystal prism core.
@@ -704,24 +706,24 @@ def build_shotgun_variant(root, weapon_col, materials):
     add_ergonomic_pistol_grip(
         root, weapon_col, materials,
         top_z=0.042, bottom_z=-0.072, width_x=0.036, depth_y=0.046,
-        y_shift=0.000, sweep=0.28, guard_front_y=0.068, guard_bottom_z=-0.015,
+        y_shift=0.000, sweep=0.28, guard_front_y=0.062, guard_bottom_z=-0.015,
     )
 
     # 2. Compact chunky tactical receiver (短厚机匣).
     crystal_box(
         root, weapon_col, "Upper_Receiver",
-        (0.0, 0.072, 0.078), (0.031, 0.112, 0.036),
+        (0.0, 0.052, 0.078), (0.031, 0.094, 0.036),
         matte, bevel_w=0.0055,
     )
     crystal_box(
         root, weapon_col, "Lower_Receiver",
-        (0.0, 0.065, 0.040), (0.027, 0.098, 0.018),
+        (0.0, 0.050, 0.040), (0.027, 0.086, 0.018),
         facet, bevel_w=0.004,
     )
     # Brushed dark-gold receiver collar & top picatinny spine.
     crystal_box(
         root, weapon_col, "Receiver_Gold_Collar",
-        (0.0, 0.172, 0.078), (0.0335, 0.012, 0.037),
+        (0.0, 0.138, 0.078), (0.0335, 0.011, 0.037),
         gold, bevel_w=0.003,
     )
     crystal_box(
@@ -782,63 +784,63 @@ def build_shotgun_variant(root, weapon_col, materials):
     )
 
     # 4. Tightly-tucked Crystal Drum Magazine (紧贴机匣的晶弹鼓, axis parallel to barrel Y).
-    drum_y = 0.106
+    drum_y = 0.092
     drum_z = -0.002
     # Short beefy magwell collar bridging drum directly into Lower_Receiver (zero floating gap).
     crystal_box(
         root, weapon_col, "Drum_Magwell_Collar",
-        (0.0, drum_y, 0.032), (0.031, 0.034, 0.016),
+        (0.0, drum_y, 0.032), (0.030, 0.028, 0.016),
         facet, bevel_w=0.003,
     )
     crystal_cylinder(
         root, weapon_col, "Crystal_Drum_Shell",
-        (0.0, drum_y, drum_z), radius=0.049, length=0.062,
-        material=matte, sides=12, axis="Y", bevel_w=0.005,
+        (0.0, drum_y, drum_z), radius=0.047, length=0.052,
+        material=matte, sides=12, axis="Y", bevel_w=0.0045,
     )
     # Brushed dark-gold outer drum rim rings (front & back faces + center band).
     crystal_cylinder(
         root, weapon_col, "Drum_Gold_Band",
-        (0.0, drum_y, drum_z), radius=0.0515, length=0.013,
+        (0.0, drum_y, drum_z), radius=0.0495, length=0.012,
         material=gold, sides=12, axis="Y", bevel_w=0.002,
     )
-    for dy_face, tag in [(-0.031, "Rear"), (0.031, "Front")]:
+    for dy_face, tag in [(-0.026, "Rear"), (0.026, "Front")]:
         crystal_cylinder(
             root, weapon_col, f"Drum_Gold_Ring_{tag}",
-            (0.0, drum_y + dy_face, drum_z), radius=0.037, length=0.007,
+            (0.0, drum_y + dy_face, drum_z), radius=0.035, length=0.007,
             material=gold, sides=12, axis="Y", bevel_w=0.0015,
         )
         crystal_cylinder(
             root, weapon_col, f"Drum_Amber_Core_{tag}",
             (0.0, drum_y + dy_face + (0.003 if dy_face > 0 else -0.003), drum_z),
-            radius=0.022, length=0.0055,
+            radius=0.021, length=0.0055,
             material=amber, sides=8, axis="Y", bevel_w=0.001,
         )
     # Side glowing shell-window strips on drum perimeter so it gleams in FP & side views.
     for side, label in [(-1, "Left"), (1, "Right")]:
         crystal_box(
             root, weapon_col, f"Drum_Side_Vein_{label}",
-            (side * 0.0495, drum_y, drum_z + 0.006), (0.0028, 0.022, 0.009),
+            (side * 0.0475, drum_y, drum_z + 0.006), (0.0026, 0.018, 0.0085),
             amber, bevel_w=0.0008,
         )
 
-    # 5. Wide tactical handguard (宽护木) starting cleanly ahead of drum for LeftGrip.
+    # 5. Wide tactical handguard (宽护木) starting right ahead of drum (y=0.135..0.355) for LeftGrip.
     crystal_box(
         root, weapon_col, "Wide_Handguard",
-        (0.0, 0.272, 0.074), (0.036, 0.094, 0.034),
+        (0.0, 0.248, 0.074), (0.036, 0.112, 0.034),
         facet, bevel_w=0.0065,
     )
     crystal_box(
         root, weapon_col, "Handguard_Underrail",
-        (0.0, 0.258, 0.038), (0.026, 0.078, 0.008),
+        (0.0, 0.236, 0.036), (0.028, 0.098, 0.008),
         matte, bevel_w=0.0025,
     )
     crystal_box(
         root, weapon_col, "Handguard_Front_Collar",
-        (0.0, 0.362, 0.076), (0.035, 0.011, 0.033),
+        (0.0, 0.358, 0.076), (0.035, 0.011, 0.033),
         gold, bevel_w=0.003,
     )
     for side, label in [(-1, "Left"), (1, "Right")]:
-        for idx, vy in enumerate((0.215, 0.262, 0.309)):
+        for idx, vy in enumerate((0.192, 0.244, 0.296)):
             crystal_box(
                 root, weapon_col, f"Handguard_Vent_{label}_{idx + 1}",
                 (side * 0.0362, vy, 0.078), (0.0025, 0.014, 0.007),
@@ -993,21 +995,21 @@ def build_gatling_variant(root, weapon_col, materials):
         y_shift=0.000, sweep=0.25, guard_front_y=0.066, guard_bottom_z=-0.016,
     )
 
-    # Left-hand forward under-barrel support rail & angled cradle bar (y ~ 0.238, z ~ 0.008)
-    # so the left hand clearly grips underneath the rotating barrels without obstructing them.
+    # Left-hand forward under-chassis support rail & side cradle bar spanning y=0.085..0.245
+    # so LeftGrip at y=0.124 seats flush inside arm reach at M4 hip_position without blocking barrels.
     crystal_box(
         root, weapon_col, "Front_Support_Rail",
-        (0.0, 0.222, 0.008), (0.026, 0.076, 0.011),
+        (0.0, 0.168, 0.008), (0.028, 0.088, 0.011),
         facet, bevel_w=0.003,
     )
     crystal_box(
         root, weapon_col, "Front_Support_Collar",
-        (0.0, 0.285, 0.020), (0.028, 0.013, 0.020),
+        (0.0, 0.252, 0.020), (0.028, 0.013, 0.020),
         gold, bevel_w=0.0025,
     )
     crystal_box(
         root, weapon_col, "Front_Left_Handle_Bar",
-        (-0.020, 0.232, 0.005), (0.012, 0.050, 0.010),
+        (-0.024, 0.132, 0.008), (0.014, 0.052, 0.011),
         matte, bevel_w=0.003,
     )
 

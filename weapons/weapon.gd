@@ -537,7 +537,7 @@ func try_fire() -> bool:
 func try_fan_hammer() -> bool:
 	if get_tree().paused or data == null or camera == null or not trigger_enabled \
 			or data.secondary_mode != WeaponData.SecondaryMode.FAN_HAMMER \
-			or is_reloading() or is_fan_hammering() or is_overheated() \
+			or _state != ActionState.IDLE \
 			or _cooldown > COOLDOWN_EPSILON:
 		return false
 	if ammo <= 0:

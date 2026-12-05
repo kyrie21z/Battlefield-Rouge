@@ -80,7 +80,11 @@ var boon_hook: Callable
 var _state: ActionState = ActionState.IDLE
 var _cooldown := 0.0
 var _spread := 0.0
-var _reload_left := 0.0
+var _reload_left := 0.0:
+	set(value):
+		_reload_left = maxf(value, 0.0)
+		if _reload_left <= 0.0 and _state == ActionState.RELOADING:
+			_state = ActionState.IDLE
 var _reload_total := 0.85
 var _reload_empty := false
 var _reload_start_speed := 1.0

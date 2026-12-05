@@ -167,8 +167,8 @@ func _test_procedural_audio_differentiation() -> void:
 	ProceduralAudio._cache.clear()
 	seed(20261205)
 	var expected_rand := randi()
-	ProceduralAudio.prepare_arsenal()
 	seed(20261205)
+	ProceduralAudio.prepare_arsenal()
 	_check("prepare_arsenal() leaves global RNG completely untouched", randi() == expected_rand)
 
 	var kinds := ["gun_pistol", "gun_pistol_fan", "gun_rifle", "gun_shotgun", "gun_gatling", "gun_laser"]

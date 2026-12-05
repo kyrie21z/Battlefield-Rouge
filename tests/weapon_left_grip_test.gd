@@ -102,7 +102,14 @@ func _ready() -> void:
 		is_equal_approx(_blade_weight(forearm_l), 0.65)
 	)
 
-	# 5. Same-frame view swap to a view without LeftGrip: old view queued_for_deletion must be ignored.
+	# 5a. Queue-freeing a view with nested LeftGrip before any replacement view is added
+	# must immediately drop the dying nested anchor instead of scanning into the dying subtree.
+	custom_view.queue_free()
+	_pose(player, body, 0.0)
+	_check("dying view with nested LeftGrip yields null active_left_grip", body.active_left_grip() == null)
+	_check("dying view resets BladeGrip weight to 0", is_zero_approx(_blade_weight(forearm_l)))
+
+	# 5b. Same-frame view swap to a view without LeftGrip: old view queued_for_deletion must be ignored.
 	var fallback_view := Node3D.new()
 	fallback_view.name = "FallbackSingleAnchorView"
 	_swap_view(player, fallback_view, player.weapon.data.hip_position)

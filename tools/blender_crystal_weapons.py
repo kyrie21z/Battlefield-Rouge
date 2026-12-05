@@ -26,7 +26,7 @@ import sys
 from tempfile import TemporaryDirectory
 
 import bpy
-from mathutils import Euler, Matrix, Vector
+from mathutils import Matrix, Vector
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -115,9 +115,27 @@ def blender_from_godot_rot(rot3):
 
 
 def godot_euler_deg_to_rot3(euler_deg):
-    """Build Godot YXZ rotation basis from (rx, ry, rz) degrees."""
+    """Build Godot default YXZ rotation basis (R_y @ R_x @ R_z) from (rx, ry, rz) degrees."""
     rx, ry, rz = (math.radians(a) for a in euler_deg)
-    return Euler((rx, ry, rz), "YXZ").to_matrix()
+    return (
+        Matrix.Rotation(ry, 3, "Y")
+        @ Matrix.Rotation(rx, 3, "X")
+        @ Matrix.Rotation(rz, 3, "Z")
+    )
+
+
+def rot3_to_godot_euler_deg(rot3):
+    """Extract Godot default YXZ Euler angles (rx, ry, rz) in degrees from R_y @ R_x @ R_z."""
+    # R = R_y(ry) * R_x(rx) * R_z(rz) => R[1][2] = -sin(rx)
+    sin_x = max(-1.0, min(1.0, -rot3[1][2]))
+    rx = math.asin(sin_x)
+    if abs(math.cos(rx)) > 1e-6:
+        ry = math.atan2(rot3[0][2], rot3[2][2])
+        rz = math.atan2(rot3[1][0], rot3[1][1])
+    else:
+        ry = math.atan2(-rot3[2][0], rot3[0][0])
+        rz = 0.0
+    return [round(math.degrees(a), 3) for a in (rx, ry, rz)]
 
 
 def rot3_is_identity(rot3, eps=1e-5):
@@ -386,10 +404,27 @@ def move_to_collection(obj, target_col):
     target_col.objects.link(obj)
 
 
-def is_reference_object(obj):
+def reference_collections():
+    ref_root = bpy.data.collections.get("Reference")
+    if ref_root is None:
+        return set()
+    cols = {ref_root}
+    stack = [ref_root]
+    while stack:
+        current = stack.pop()
+        for child in current.children:
+            if child not in cols:
+                cols.add(child)
+                stack.append(child)
+    return cols
+
+
+def is_reference_object(obj, ref_cols=None):
     if obj.get("ref_only"):
         return True
-    if any(col.name == "Reference" for col in obj.users_collection):
+    if ref_cols is None:
+        ref_cols = reference_collections()
+    if any(col in ref_cols for col in obj.users_collection):
         return True
     if obj.name.endswith("Ref") or obj.name.startswith("FP_Preview"):
         return True
@@ -493,9 +528,9 @@ def extract_left_grip_metadata(obj):
     if obj is None:
         return extras
     if "grip_tightness" in obj:
-        val = float(obj["grip_tightness"])
-        if abs(val) > 1e-6:
-            extras["grip_tightness"] = max(0.0, min(1.0, val))
+        val = max(0.0, min(1.0, float(obj["grip_tightness"])))
+        if abs(val) > 1e-6 or "grip_pose" in obj:
+            extras["grip_tightness"] = val
     if "grip_pose" in obj:
         pose = str(obj["grip_pose"]).strip()
         if pose:
@@ -509,13 +544,14 @@ def extract_left_grip_metadata(obj):
 
 def collect_weapon_export_objects(root):
     """Return weapon objects under root, strictly excluding any Reference objects."""
+    ref_cols = reference_collections()
     export_objs = []
     muzzle = None
     left_grip = None
 
     def walk(node):
         nonlocal muzzle, left_grip
-        if is_reference_object(node):
+        if is_reference_object(node, ref_cols):
             return
         export_objs.append(node)
         if node is not root:
@@ -559,10 +595,11 @@ def export_glb_and_view(name, root, output_root, *, mode="source"):
 
     # Temporarily detach any Reference children parented to weapon anchors (e.g. LeftHandRef -> LeftGrip)
     # and zero root.matrix_world in memory so the exported .glb is cleanly rooted at (0, 0, 0).
+    ref_cols = reference_collections()
     detached = []
     saved_root_matrix = root.matrix_world.copy()
     for obj in list(bpy.data.objects):
-        if is_reference_object(obj) and obj.parent in export_objs:
+        if is_reference_object(obj, ref_cols) and obj.parent in export_objs:
             detached.append((obj, obj.parent, obj.matrix_parent_inverse.copy(), obj.matrix_basis.copy()))
             obj.parent = None
 
@@ -628,8 +665,7 @@ def export_glb_and_view(name, root, output_root, *, mode="source"):
     }
     if left_grip_origin is not None:
         summary["left_grip_godot_m"] = list(left_grip_origin)
-        euler_yxz = left_grip_rot3.to_euler("YXZ")
-        summary["left_grip_euler_deg"] = [round(math.degrees(a), 3) for a in (euler_yxz.x, euler_yxz.y, euler_yxz.z)]
+        summary["left_grip_euler_deg"] = rot3_to_godot_euler_deg(left_grip_rot3)
         if left_grip_meta:
             summary["left_grip_meta"] = left_grip_meta
     return summary

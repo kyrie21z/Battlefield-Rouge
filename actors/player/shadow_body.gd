@@ -250,6 +250,16 @@ func pose_arms() -> void:
 func active_left_grip() -> Node3D:
 	return _find_left_grip()
 
+func _is_live_under(node: Node, stop_at: Node) -> bool:
+	var cursor: Node = node
+	while cursor != null:
+		if not is_instance_valid(cursor) or not cursor.is_inside_tree() or cursor.is_queued_for_deletion():
+			return false
+		if cursor == stop_at:
+			return true
+		cursor = cursor.get_parent()
+	return false
+
 func _active_weapon_view() -> Node3D:
 	if not is_instance_valid(_weapon) or not _weapon.is_inside_tree():
 		return null
@@ -269,18 +279,18 @@ func _active_weapon_view() -> Node3D:
 			fallback = node
 		elif fallback == null:
 			fallback = node
-	return fallback if fallback != null else _weapon
+	return fallback
 
 func _find_left_grip() -> Node3D:
 	var root := _active_weapon_view()
 	if root == null:
 		return null
 	var direct := root.get_node_or_null(LEFT_GRIP_NODE) as Node3D
-	if is_instance_valid(direct) and direct.is_inside_tree() and not direct.is_queued_for_deletion():
+	if direct != null and _is_live_under(direct, root):
 		return direct
 	for candidate in root.find_children(LEFT_GRIP_NODE, "Node3D", true, false):
 		var marker := candidate as Node3D
-		if is_instance_valid(marker) and marker.is_inside_tree() and not marker.is_queued_for_deletion():
+		if marker != null and _is_live_under(marker, root):
 			return marker
 	return null
 

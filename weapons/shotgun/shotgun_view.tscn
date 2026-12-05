@@ -7,4 +7,9 @@
 [node name="Model" parent="." instance=ExtResource("1")]
 
 [node name="Muzzle" type="Marker3D" parent="."]
-position = Vector3(0.000239, 0.057145, -0.587303)
+position = Vector3(0.000000, 0.080000, -0.456000)
+
+[node name="LeftGrip" type="Marker3D" parent="."]
+transform = Transform3D(0.697162, -0.695803, 0.172697, 0.715399, 0.690853, -0.104529, -0.046577, 0.196421, 0.979413, -0.022000, 0.056000, -0.268000)
+metadata/grip_tightness = 0.500000
+metadata/elbow_pole = Vector3(-0.600000, -0.450000, 0.050000)

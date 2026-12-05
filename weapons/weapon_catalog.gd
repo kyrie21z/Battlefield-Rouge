@@ -35,6 +35,17 @@ class WeaponLevelSpec extends RefCounted:
 		special_stat_value = p_special_stat_value
 		affix = p_affix
 
+	func duplicate_spec() -> WeaponLevelSpec:
+		return WeaponLevelSpec.new(
+			level,
+			damage_mul,
+			fire_rate_mul,
+			magazine_mul,
+			special_stat_key,
+			special_stat_value,
+			affix
+		)
+
 
 class WeaponSpec extends RefCounted:
 	var id: String = ""
@@ -65,13 +76,28 @@ class WeaponSpec extends RefCounted:
 		levels = p_levels.duplicate()
 		data_path = p_data_path
 
+	func duplicate_spec() -> WeaponSpec:
+		var cloned_levels: Array[WeaponLevelSpec] = []
+		for item in levels:
+			cloned_levels.append(item.duplicate_spec())
+		return WeaponSpec.new(
+			id,
+			display_name,
+			summary,
+			default_unlocked,
+			unlock_will_cost,
+			upgrade_anchor_costs,
+			cloned_levels,
+			data_path
+		)
+
 	func level_spec(level: int) -> WeaponLevelSpec:
 		if level < MIN_LEVEL or level > MAX_LEVEL:
 			return null
 		var idx := level - MIN_LEVEL
 		if idx < 0 or idx >= levels.size():
 			return null
-		return levels[idx]
+		return levels[idx].duplicate_spec()
 
 	func anchor_cost_for_next_level(current_level: int) -> int:
 		if current_level < MIN_LEVEL or current_level >= MAX_LEVEL:
@@ -183,26 +209,33 @@ static func is_valid(id: String) -> bool:
 
 static func all() -> Array[WeaponSpec]:
 	_ensure_loaded()
-	return _ordered_specs.duplicate()
+	var copy: Array[WeaponSpec] = []
+	for spec in _ordered_specs:
+		copy.append(spec.duplicate_spec())
+	return copy
 
 
 static func get_spec(id: String) -> WeaponSpec:
 	_ensure_loaded()
-	return _specs_by_id.get(id, null) as WeaponSpec
+	var spec := _specs_by_id.get(id, null) as WeaponSpec
+	return null if spec == null else spec.duplicate_spec()
 
 
 static func unlock_cost(id: String) -> int:
-	var spec := get_spec(id)
+	_ensure_loaded()
+	var spec := _specs_by_id.get(id, null) as WeaponSpec
 	return -1 if spec == null else spec.unlock_will_cost
 
 
 static func upgrade_anchor_cost(id: String, current_level: int) -> int:
-	var spec := get_spec(id)
+	_ensure_loaded()
+	var spec := _specs_by_id.get(id, null) as WeaponSpec
 	return -1 if spec == null else spec.anchor_cost_for_next_level(current_level)
 
 
 static func level_spec(id: String, level: int) -> WeaponLevelSpec:
-	var spec := get_spec(id)
+	_ensure_loaded()
+	var spec := _specs_by_id.get(id, null) as WeaponSpec
 	return null if spec == null else spec.level_spec(level)
 
 

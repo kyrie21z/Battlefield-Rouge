@@ -127,6 +127,27 @@ func _test_weapon_catalog() -> void:
 		and WeaponCatalog.level_multipliers("obsidian_pistol", 0).is_empty()
 		and WeaponCatalog.level_multipliers("obsidian_pistol", 6).is_empty())
 
+	var original_cost := WeaponCatalog.unlock_cost("rifle")
+	var original_anchor := WeaponCatalog.upgrade_anchor_cost("rifle", 1)
+	var original_dmg := WeaponCatalog.level_spec("rifle", 2).damage_mul
+	var all_copy := WeaponCatalog.all()
+	all_copy[1].unlock_will_cost = -1
+	all_copy[1].upgrade_anchor_costs[0] = 0
+	all_copy[1].levels[1].damage_mul = 999.0
+	var spec_copy := WeaponCatalog.get_spec("rifle")
+	spec_copy.unlock_will_cost = -5
+	spec_copy.upgrade_anchor_costs[0] = 0
+	var lvl_copy := WeaponCatalog.level_spec("rifle", 2)
+	lvl_copy.damage_mul = 888.0
+	var zero_store := _make_store(base_profile + "_immutable_guard.json")
+	_check("mutating returned catalog specs cannot poison global costs or zero-balance unlocks",
+		WeaponCatalog.unlock_cost("rifle") == original_cost
+		and WeaponCatalog.upgrade_anchor_cost("rifle", 1) == original_anchor
+		and is_equal_approx(WeaponCatalog.level_spec("rifle", 2).damage_mul, original_dmg)
+		and not zero_store.unlock_weapon("rifle")
+		and zero_store.will_shards == 0
+		and not zero_store.is_weapon_unlocked("rifle"))
+
 
 func _test_weapon_data_compat() -> void:
 	var pistol := load("res://weapons/obsidian_pistol/obsidian_pistol.tres") as WeaponData
@@ -418,6 +439,25 @@ func _test_disk_failure_rollback() -> void:
 	var store := _make_store(good_path)
 	store.settle_run("rb-run", 200, 5)
 	store.unlock_weapon("rifle")
+	store.begin_run("live-run")
+	store.active_run = {
+		"run_id": "live-run",
+		"room_schema": MetaProgressionStore.ACTIVE_RUN_ROOM_SCHEMA,
+		"order": [0, 1, 2, 3],
+		"floor_index": 0,
+		"room_index": 0,
+		"defeated": [],
+		"deprivations": [],
+		"shards": [],
+		"boon_ids": [],
+		"hp": 100.0,
+		"rerolls": 1,
+		"earned_will": 0,
+		"earned_anchors": 0,
+		"entry_reward_claimed": false,
+		"defiance_consumed": false,
+	}
+	store.defiance_consumed = true
 	var shards_before := store.will_shards
 	var anchors_before := store.reality_anchors
 	var unlocked_before := store.unlocked_weapons.duplicate()
@@ -425,18 +465,31 @@ func _test_disk_failure_rollback() -> void:
 	var rifle_lvl_before := store.get_weapon_level("rifle")
 
 	store.override_path = barrier + "/cannot-save.json"
-	_check("disk failure rolls back unlock_weapon atomically",
+	_check("disk failure rolls back unlock_weapon atomically without altering live run state",
 		not store.unlock_weapon("shotgun")
 		and store.will_shards == shards_before
 		and store.unlocked_weapons == unlocked_before
-		and not store.is_weapon_unlocked("shotgun"))
-	_check("disk failure rolls back upgrade_weapon atomically",
+		and not store.is_weapon_unlocked("shotgun")
+		and store.active_run_id == "live-run"
+		and store.defiance_consumed)
+	_check("disk failure rolls back upgrade_weapon atomically without altering live run state",
 		not store.upgrade_weapon("rifle")
 		and store.reality_anchors == anchors_before
-		and store.get_weapon_level("rifle") == rifle_lvl_before)
-	_check("disk failure rolls back equip_weapon atomically",
+		and store.get_weapon_level("rifle") == rifle_lvl_before
+		and store.active_run_id == "live-run"
+		and store.defiance_consumed)
+	_check("disk failure rolls back equip_weapon atomically without altering live run state",
 		not store.equip_weapon("rifle")
-		and store.equipped_weapon == equipped_before)
+		and store.equipped_weapon == equipped_before
+		and store.active_run_id == "live-run"
+		and store.defiance_consumed)
+
+	# Also verify active_run empty + live begin_run preserves active_run_id on failed tx.
+	store.active_run = {}
+	_check("disk failure with empty checkpoint still preserves active_run_id",
+		not store.equip_weapon("rifle")
+		and store.active_run_id == "live-run"
+		and store.defiance_consumed)
 
 
 func _valid_weapon_payload() -> Dictionary:

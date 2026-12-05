@@ -181,16 +181,32 @@ func equip_weapon_blocker(id: String) -> String:
 		return "武器未解锁"
 	return ""
 
+func _snapshot_weapon_tx() -> Dictionary:
+	return {
+		"will_shards": will_shards,
+		"reality_anchors": reality_anchors,
+		"unlocked_weapons": unlocked_weapons.duplicate(),
+		"equipped_weapon": equipped_weapon,
+		"weapon_levels": weapon_levels.duplicate(),
+	}
+
+func _restore_weapon_tx(snap: Dictionary) -> void:
+	will_shards = int(snap.will_shards)
+	reality_anchors = int(snap.reality_anchors)
+	unlocked_weapons.assign(snap.unlocked_weapons)
+	equipped_weapon = str(snap.equipped_weapon)
+	weapon_levels = (snap.weapon_levels as Dictionary).duplicate()
+
 func unlock_weapon(id: String) -> bool:
 	last_error = unlock_weapon_blocker(id)
 	if not last_error.is_empty():
 		return false
-	var old := _payload()
+	var old := _snapshot_weapon_tx()
 	will_shards -= WeaponCatalog.unlock_cost(id)
 	unlocked_weapons.append(id)
 	weapon_levels[id] = WeaponCatalog.MIN_LEVEL
 	if not save():
-		_restore(old)
+		_restore_weapon_tx(old)
 		return false
 	changed.emit()
 	return true
@@ -199,12 +215,12 @@ func upgrade_weapon(id: String) -> bool:
 	last_error = upgrade_weapon_blocker(id)
 	if not last_error.is_empty():
 		return false
-	var old := _payload()
+	var old := _snapshot_weapon_tx()
 	var current_level := get_weapon_level(id)
 	reality_anchors -= WeaponCatalog.upgrade_anchor_cost(id, current_level)
 	weapon_levels[id] = current_level + 1
 	if not save():
-		_restore(old)
+		_restore_weapon_tx(old)
 		return false
 	changed.emit()
 	return true
@@ -215,10 +231,10 @@ func equip_weapon(id: String) -> bool:
 		return false
 	if equipped_weapon == id:
 		return true
-	var old := _payload()
+	var old := _snapshot_weapon_tx()
 	equipped_weapon = id
 	if not save():
-		_restore(old)
+		_restore_weapon_tx(old)
 		return false
 	changed.emit()
 	return true

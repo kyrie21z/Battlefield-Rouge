@@ -1012,8 +1012,12 @@ func _effective_fire_rate() -> float:
 
 ## Where a tracer or beam starts: the model's muzzle, or the eye when the model has none.
 func _muzzle_position(fallback: Vector3) -> Vector3:
-	if is_instance_valid(_muzzle):
+	if is_instance_valid(_muzzle) and _muzzle.is_inside_tree():
 		return _muzzle.global_position
+	if is_instance_valid(_view):
+		_muzzle = _view.get_node_or_null("Muzzle") as Node3D
+		if _muzzle != null:
+			return _muzzle.global_position
 	if is_instance_valid(_flash):
 		var parent := _flash.get_parent() as Node3D
 		if parent != null:

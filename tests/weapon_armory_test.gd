@@ -22,6 +22,7 @@ func _run() -> void:
 	await _test_hub_armory_flow()
 	await _test_combat_persistence_and_no_in_run_switch()
 	await _test_all_five_weapon_views()
+	await _test_recovered_backup_write_failure_notice()
 
 	tree.paused = false
 	for child in get_children():
@@ -133,7 +134,8 @@ func _test_hub_armory_flow() -> void:
 
 	# Equip rifle while in Hub: refreshes hub.player weapon & 3D ArmoryDisplay while keeping hub holstered.
 	(armory._cards["rifle"].equip_button as Button).pressed.emit()
-	_check("equipping rifle updates MetaProgression, hub player weapon view/stats, and keeps Hub holstered",
+	var base_rifle := WeaponData.new()
+	_check("equipping rifle updates MetaProgression, hub player weapon view/data, and keeps Hub holstered",
 		MetaProgression.equipped_weapon == "rifle"
 		and hub.player.equipped_weapon_id == "rifle"
 		and hub.player.equipped_weapon_level == 3
@@ -141,22 +143,26 @@ func _test_hub_armory_flow() -> void:
 		and hub.player.weapon._view.name == "RifleView"
 		and not hub.player.weapon.visible
 		and not hub.player.weapon.trigger_enabled
-		and is_equal_approx(hub.player.stats.get_value(Stats.DAMAGE), rifle_lv3.damage_mul)
-		and is_equal_approx(hub.player.stats.get_value(Stats.FIRE_RATE), rifle_lv3.fire_rate_mul)
-		and is_equal_approx(hub.player.stats.get_value(Stats.MAGAZINE_SIZE), rifle_lv3.magazine_mul))
+		and is_equal_approx(hub.player.weapon.data.damage, base_rifle.damage * rifle_lv3.damage_mul)
+		and is_equal_approx(hub.player.weapon.data.fire_interval, base_rifle.fire_interval / rifle_lv3.fire_rate_mul)
+		and hub.player.weapon.data.magazine_size == ceili(float(base_rifle.magazine_size) * rifle_lv3.magazine_mul)
+		and is_equal_approx(hub.player.stats.get_value(Stats.DAMAGE), 1.0)
+		and is_equal_approx(hub.player.stats.get_value(Stats.FIRE_RATE), 1.0))
 	_check("Hub ArmoryDisplay immediately switches to equipped RifleView model",
 		display.get_child_count() == 1 and display.get_child(0).name == "RifleView")
 
 	# Upgrade currently equipped rifle Lv.3 -> Lv.4 (costs 3 anchors -> 0 left).
 	(armory._cards["rifle"].upgrade_button as Button).pressed.emit()
 	var rifle_lv4 := WeaponCatalog.level_spec("rifle", 4)
-	_check("upgrading equipped weapon immediately refreshes player level multipliers",
+	_check("upgrading equipped weapon immediately refreshes weapon data without polluting global Stats",
 		MetaProgression.reality_anchors == 0
 		and MetaProgression.get_weapon_level("rifle") == 4
 		and hub.player.equipped_weapon_level == 4
-		and is_equal_approx(hub.player.stats.get_value(Stats.DAMAGE), rifle_lv4.damage_mul)
-		and is_equal_approx(hub.player.stats.get_value(Stats.FIRE_RATE), rifle_lv4.fire_rate_mul)
-		and is_equal_approx(hub.player.stats.get_value(Stats.MAGAZINE_SIZE), rifle_lv4.magazine_mul))
+		and is_equal_approx(hub.player.weapon.data.damage, base_rifle.damage * rifle_lv4.damage_mul)
+		and is_equal_approx(hub.player.weapon.data.fire_interval, base_rifle.fire_interval / rifle_lv4.fire_rate_mul)
+		and hub.player.weapon.data.magazine_size == ceili(float(base_rifle.magazine_size) * rifle_lv4.magazine_mul)
+		and is_equal_approx(hub.player.stats.get_value(Stats.DAMAGE), 1.0)
+		and is_equal_approx(hub.player.stats.get_value(Stats.FIRE_RATE), 1.0))
 
 	# Close modal with ESC and verify cold save reload.
 	var close_count := [0]
@@ -205,6 +211,7 @@ func _test_combat_persistence_and_no_in_run_switch() -> void:
 
 	await _physics_frames(3)
 	var rifle_lv4 := WeaponCatalog.level_spec("rifle", 4)
+	var base_rifle := WeaponData.new()
 	_check("combat player loads persisted rifle Lv.4 visible and ready to fire",
 		combat_player.combat_enabled
 		and combat_player.weapon.visible
@@ -213,15 +220,23 @@ func _test_combat_persistence_and_no_in_run_switch() -> void:
 		and combat_player.equipped_weapon_level == 4
 		and combat_player.weapon.data.weapon_id == "rifle"
 		and combat_player.weapon._view.name == "RifleView"
-		and is_equal_approx(combat_player.stats.get_value(Stats.DAMAGE), rifle_lv4.damage_mul))
+		and is_equal_approx(combat_player.weapon.data.damage, base_rifle.damage * rifle_lv4.damage_mul))
 
 	combat_player.aim_at(target.global_position)
 	combat_player.weapon.data.hip_spread = 0.0
 	var hp_before := health.health
 	var fired := combat_player.weapon.try_fire()
-	var expected_damage := combat_player.weapon.data.damage * rifle_lv4.damage_mul
+	var expected_damage := base_rifle.damage * rifle_lv4.damage_mul
 	_check("combat shot deals Lv.4 multiplier-scaled damage to real Hitbox",
 		fired and is_equal_approx(hp_before - health.health, expected_damage))
+
+	# Firearm upgrades must never leak into MeleeWeapon damage or swing speed.
+	var hp_before_melee := health.health
+	combat_player.melee._strike_one(combat_player.melee.blade_data, hitbox, combat_player.eye_position(), Vector3.FORWARD)
+	_check("firearm level upgrade does not buff MeleeWeapon damage or global Stats",
+		is_equal_approx(hp_before_melee - health.health, combat_player.melee.blade_data.damage)
+		and is_equal_approx(combat_player.stats.get_value(Stats.DAMAGE), 1.0)
+		and is_equal_approx(combat_player.stats.get_value(Stats.FIRE_RATE), 1.0))
 
 	# Pressing weapon-slot number keys in combat must not switch weapons.
 	for keycode in [KEY_1, KEY_2, KEY_3, KEY_4, KEY_5]:
@@ -264,8 +279,62 @@ func _test_all_five_weapon_views() -> void:
 			push_error("Failed equipping %s: ok=%s view=%s" % [id, str(ok), str(player.weapon._view)])
 	_check("all 5 catalog weapons load their matching Crystal *_view.tscn cleanly", all_ok)
 
+	# Upgrading default pistol Lv.1 -> Lv.2 must not mutate shared obsidian_pistol.tres or MeleeWeapon.
+	var pistol_tres := load("res://weapons/obsidian_pistol/obsidian_pistol.tres") as WeaponData
+	var original_pistol_damage := pistol_tres.damage
+	player.equip_weapon(WeaponCatalog.DEFAULT_WEAPON_ID, 2)
+	var pistol_lv2 := WeaponCatalog.level_spec(WeaponCatalog.DEFAULT_WEAPON_ID, 2)
+	_check("upgrading obsidian_pistol Lv.2 scales per-player WeaponData without mutating shared .tres or global Stats",
+		is_equal_approx(player.weapon.data.damage, original_pistol_damage * pistol_lv2.damage_mul)
+		and is_equal_approx(pistol_tres.damage, original_pistol_damage)
+		and is_equal_approx(player.stats.get_value(Stats.DAMAGE), 1.0))
+
 	player.queue_free()
 	await _frames(2)
+
+
+func _test_recovered_backup_write_failure_notice() -> void:
+	var profile := "user://meta_test_armory_p2_%d.json" % OS.get_process_id()
+	var seed_store := MetaProgressionStore.new()
+	seed_store.override_path = profile
+	add_child(seed_store)
+	seed_store.settle_run("p2-fund", 100, 0)
+	# Trigger a second write so .bak holds a verified snapshot with 100 will_shards.
+	seed_store.save()
+	seed_store.queue_free()
+	await _frames(1)
+
+	var corrupt := FileAccess.open(profile, FileAccess.WRITE)
+	corrupt.store_string('{"payload":{"will_shards":999999},"checksum":"bad"}')
+	corrupt.close()
+
+	var recovered := MetaProgressionStore.new()
+	recovered.override_path = profile
+	add_child(recovered)
+	var armory := preload("res://ui/weapon_armory/weapon_armory.tscn").instantiate() as WeaponArmory
+	add_child(armory)
+	armory.setup(recovered)
+	var initial_notice := armory._notice.text
+
+	var tmp_dir := ProjectSettings.globalize_path(profile + ".tmp")
+	DirAccess.make_dir_recursive_absolute(tmp_dir)
+	(armory._cards["rifle"].unlock_button as Button).pressed.emit()
+	_check("recovered-backup store surfaces write-failure reason instead of overwriting notice",
+		recovered.load_status == "recovered_backup"
+		and initial_notice.contains("备份")
+		and not recovered.is_weapon_unlocked("rifle")
+		and recovered.will_shards == 100
+		and not recovered.last_error.is_empty()
+		and armory._notice.text == recovered.last_error)
+
+	armory.close()
+	recovered.queue_free()
+	await _frames(2)
+	DirAccess.remove_absolute(tmp_dir)
+	for suffix in ["", ".bak"]:
+		var path := ProjectSettings.globalize_path(profile + suffix)
+		if FileAccess.file_exists(path):
+			DirAccess.remove_absolute(path)
 
 
 func _place_player(player: Player, point: Vector3, look_target: Vector3) -> void:

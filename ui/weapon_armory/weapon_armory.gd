@@ -10,6 +10,7 @@ var player: Player
 var _wallet: Label
 var _equipped_summary: Label
 var _notice: Label
+var _status_notice := ""
 var _cards: Dictionary = {}
 var _was_paused := false
 var _previous_mouse := Input.MOUSE_MODE_VISIBLE
@@ -295,7 +296,9 @@ func _refresh() -> void:
 				upgrade_btn.text = "升级 Lv.%d · %d 锚点" % [lvl + 1, anchor_cost] if up_blocker.is_empty() else "%s · %d 锚点" % [up_blocker, anchor_cost]
 				upgrade_btn.tooltip_text = "消耗 %d 现实锚点强化至 Lv.%d" % [anchor_cost, lvl + 1]
 
-	if store.load_status == "recovered_backup":
+	if not _status_notice.is_empty():
+		_notice.text = _status_notice
+	elif store.load_status == "recovered_backup":
 		_notice.text = "主存档校验失败，已读取上次有效备份。"
 	elif store.load_status == "invalid":
 		_notice.text = "存档校验失败；原文件已保留，军械操作已锁定。"
@@ -307,9 +310,9 @@ func _unlock(id: String) -> void:
 	var spec := WeaponCatalog.get_spec(id)
 	var label := spec.display_name if spec != null else id
 	if store.unlock_weapon(id):
-		_notice.text = "已解锁「%s」· 本地存档已保存" % label
+		_status_notice = "已解锁「%s」· 本地存档已保存" % label
 	else:
-		_notice.text = store.last_error
+		_status_notice = store.last_error
 	_refresh()
 
 
@@ -321,9 +324,9 @@ func _upgrade(id: String) -> void:
 	if store.upgrade_weapon(id):
 		if id == store.equipped_weapon and is_instance_valid(player):
 			player.equip_weapon(id, store.get_weapon_level(id))
-		_notice.text = "已强化「%s」至 Lv.%d · 本地存档已保存" % [label, store.get_weapon_level(id)]
+		_status_notice = "已强化「%s」至 Lv.%d · 本地存档已保存" % [label, store.get_weapon_level(id)]
 	else:
-		_notice.text = store.last_error
+		_status_notice = store.last_error
 	_refresh()
 
 
@@ -335,9 +338,9 @@ func _equip(id: String) -> void:
 	if store.equip_weapon(id):
 		if is_instance_valid(player):
 			player.equip_weapon(id, store.get_weapon_level(id))
-		_notice.text = "已装备「%s」· 枢纽持枪已刷新，下次出征生效" % label
+		_status_notice = "已装备「%s」· 枢纽持枪已刷新，下次出征生效" % label
 	else:
-		_notice.text = store.last_error
+		_status_notice = store.last_error
 	_refresh()
 
 

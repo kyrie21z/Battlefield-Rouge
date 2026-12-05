@@ -50,6 +50,7 @@ var _was_panicked := false
 var equipped_weapon_id: String = WeaponCatalog.DEFAULT_WEAPON_ID
 var equipped_weapon_level: int = WeaponCatalog.MIN_LEVEL
 var equipped_weapon_multipliers: Dictionary = {}
+var _base_weapon_data: WeaponData
 var _weapon_initialized := false
 
 ## Independent sources take the strongest field, never multiply. Weak handles
@@ -196,29 +197,35 @@ func equip_weapon(weapon_id: String, weapon_level: int = -1) -> bool:
 
 	var swapped_view := false
 	if not same_weapon and not initial_default_view:
-		var resolved_data := _resolve_weapon_data(spec)
+		_base_weapon_data = _resolve_weapon_data(spec)
+		var scaled_data := _apply_weapon_level_to_data(_base_weapon_data, mults)
 		weapon._reload_left = 0.0
 		weapon._cooldown = 0.0
 		weapon._spread = 0.0
 		weapon.aiming = false
 		weapon._flash_left = 0.0
-		weapon.data = resolved_data
+		weapon.data = scaled_data
 		if is_instance_valid(weapon._view):
 			weapon.remove_child(weapon._view)
 			weapon._view.queue_free()
-		var new_view: Node3D = resolved_data.view_scene.instantiate() if resolved_data.view_scene != null else weapon._placeholder_view()
+		var new_view: Node3D = scaled_data.view_scene.instantiate() if scaled_data.view_scene != null else weapon._placeholder_view()
 		weapon.add_child(new_view)
 		weapon._view = new_view
-		weapon._spring.stiffness = resolved_data.view_spring_stiffness
-		weapon._spring.damping = resolved_data.view_spring_damping
+		weapon._spring.stiffness = scaled_data.view_spring_stiffness
+		weapon._spring.damping = scaled_data.view_spring_damping
 		weapon._spring.reset()
-		weapon._view_base = resolved_data.hip_position
+		weapon._view_base = scaled_data.hip_position
 		weapon._view.position = weapon._view_base
 		weapon._flash = weapon._view.get_node_or_null("Muzzle/Flash")
 		if weapon._flash != null:
 			weapon._flash.visible = false
-		weapon._gunshot = ProceduralAudio.generate(resolved_data.gunshot_sound)
+		weapon._gunshot = ProceduralAudio.generate(scaled_data.gunshot_sound)
 		swapped_view = true
+	else:
+		if _base_weapon_data == null or _base_weapon_data.weapon_id != weapon_id:
+			_base_weapon_data = weapon.data.duplicate() as WeaponData
+		if not initial_default_view or resolved_level != WeaponCatalog.MIN_LEVEL:
+			weapon.data = _apply_weapon_level_to_data(_base_weapon_data, mults)
 
 	var level_changed := not _weapon_initialized or equipped_weapon_level != resolved_level
 	equipped_weapon_id = weapon_id
@@ -226,11 +233,6 @@ func equip_weapon(weapon_id: String, weapon_level: int = -1) -> bool:
 	equipped_weapon_multipliers = mults.duplicate()
 	_weapon_initialized = true
 
-	stats.set_modifier(&"weapon_level", {
-		Stats.DAMAGE: {"mul": float(mults.get("damage_mul", 1.0))},
-		Stats.FIRE_RATE: {"mul": float(mults.get("fire_rate_mul", 1.0))},
-		Stats.MAGAZINE_SIZE: {"mul": float(mults.get("magazine_mul", 1.0))},
-	})
 	weapon.set_meta(&"weapon_id", weapon_id)
 	weapon.set_meta(&"weapon_level", resolved_level)
 	weapon.set_meta(&"weapon_level_multipliers", equipped_weapon_multipliers.duplicate())
@@ -241,6 +243,32 @@ func equip_weapon(weapon_id: String, weapon_level: int = -1) -> bool:
 		weapon.ammo_changed.emit(weapon.ammo, weapon.reserve)
 	_sync_weapon_boon_accent()
 	return true
+
+
+func _apply_weapon_level_to_data(base_data: WeaponData, mults: Dictionary) -> WeaponData:
+	var scaled := base_data.duplicate() as WeaponData
+	var damage_mul := float(mults.get("damage_mul", 1.0))
+	var fire_rate_mul := maxf(float(mults.get("fire_rate_mul", 1.0)), 0.001)
+	var magazine_mul := float(mults.get("magazine_mul", 1.0))
+	scaled.damage = base_data.damage * damage_mul
+	scaled.beam_dps = base_data.beam_dps * damage_mul
+	scaled.fire_interval = base_data.fire_interval / fire_rate_mul
+	scaled.fan_fire_interval = base_data.fan_fire_interval / fire_rate_mul
+	scaled.magazine_size = maxi(1, ceili(float(base_data.magazine_size) * magazine_mul))
+	var special_key := str(mults.get("special_stat_key", ""))
+	var special_val := float(mults.get("special_stat_value", 1.0))
+	match special_key:
+		"fan_spread_mul":
+			scaled.fan_spread_per_shot = base_data.fan_spread_per_shot * special_val
+			scaled.fan_max_spread = base_data.fan_max_spread * special_val
+		"pellet_spread_mul":
+			scaled.hip_spread = base_data.hip_spread * special_val
+			scaled.ads_spread = base_data.ads_spread * special_val
+		"spin_up_mul":
+			scaled.spin_up_time = base_data.spin_up_time * special_val
+		"beam_heat_mul":
+			scaled.beam_heat_rate = base_data.beam_heat_rate * special_val
+	return scaled
 
 
 func _resolve_weapon_data(spec: WeaponCatalog.WeaponSpec) -> WeaponData:

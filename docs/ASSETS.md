@@ -1,5 +1,9 @@
 # 素材登记
 
+## 怠惰草帽蓄能法师
+
+`sloth_charge_mage.gd` 生成分圈草编帽、长袍、杖身、发光核心及六段倒计时。身体局部复用项目晶体材质，出手复用敲钟音效。程序几何、材质和原生截图沿用仓库许可。[原生画面与验证](proof/sloth-charge-mage/README.md)
+
 ## 愤怒 Boss 战台的熔窑光影（2026-12-06）
 
 `WrathRealm` 与 `BossValley` 共用前两关的石材表面、地面嵌纹、天光和熔窑照明。复用已登记的程序化材质与光学配置，沿用仓库许可。[同机位截图与验证](proof/wrath-boss-kiln-look/README.md)

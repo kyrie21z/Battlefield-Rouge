@@ -5,7 +5,6 @@ extends Enemy
 const CHARGE_SECONDS := 6.0
 const IMPACT_DAMAGE := 50.0
 const BASE_HEALTH := 60.0
-const STAFF_FOCUS := Vector3(-0.74, 2.10, 0.06)
 const CONTACT_RADIUS := 0.76
 const LAUNCH_SPEED := 12.0
 const ACCELERATION := 12.0
@@ -21,6 +20,8 @@ var _core: MeshInstance3D
 var _dial: Node3D
 var _countdown: Label3D
 var _assembly: Node3D
+@onready var visual := $Model as SlothChargeMageVisual
+@onready var _head: Hitbox = $HeadHitbox
 
 class HomingOrb extends Node3D:
 	var opponent: Player
@@ -51,10 +52,10 @@ func _ready() -> void:
 		_enable_charge())
 	health.died.connect(_on_died)
 	run_speed = 0.0
+	_head.global_position = visual.head_center.global_position
 	_audio.stream = ProceduralAudio.generate("clock_hit")
 	_audio.volume_db = -10.0
-	_audio.position = STAFF_FOCUS
-	_build_mage()
+	_audio.global_position = visual.staff_tip.global_position
 	_build_visual()
 	Events.enemy_registered.emit(self)
 
@@ -65,6 +66,9 @@ func _enable_charge() -> void:
 
 
 func _physics_process(delta: float) -> void:
+	if released:
+		_head.global_position = visual.head_center.global_position
+		return
 	var opponent := target as Player
 	if state == State.DEAD or not is_instance_valid(opponent) or opponent.health.is_dead():
 		return
@@ -76,6 +80,8 @@ func _physics_process(delta: float) -> void:
 		if not get_world_3d().direct_space_state.intersect_ray(ray).is_empty():
 			return
 		_enable_charge()
+	_face(opponent.global_position - global_position, delta)
+	_head.global_position = visual.head_center.global_position
 	charge_elapsed = minf(CHARGE_SECONDS, charge_elapsed + delta)
 	_show_charge()
 	if is_equal_approx(charge_elapsed, CHARGE_SECONDS):
@@ -87,8 +93,8 @@ func _launch(opponent: Player) -> void:
 	_core_material.emission = HOT
 	_core_material.emission_energy_multiplier = 3.4
 	_countdown.text = "锁定"
+	_audio.global_position = visual.staff_tip.global_position
 	_audio.play()
-	set_physics_process(false)
 	var orb := HomingOrb.new()
 	orb.name = "SlothHomingOrb"
 	orb.opponent = opponent
@@ -97,21 +103,24 @@ func _launch(opponent: Player) -> void:
 	orb.position = get_parent_node_3d().to_local(_assembly.global_position)
 	get_parent().add_child(orb, true)
 	_assembly.reparent(orb)
+	visual.play_release()
 
 
 func _on_died(source: Node) -> void:
 	state = State.DEAD
 	$TorsoHitbox.collision_layer = CollisionLayers.NONE
-	$HeadHitbox.collision_layer = CollisionLayers.NONE
-	$Model.hide()
+	_head.collision_layer = CollisionLayers.NONE
+	visual.die()
+	if not released:
+		_assembly.hide()
 	set_physics_process(false)
-	CrystalBurst.spawn(get_parent(), global_position + Vector3.UP, 0, &"hit")
 	if is_instance_valid(source):
 		Events.enemy_killed.emit(self)
 
 
 func _show_charge() -> void:
 	var progress := charge_elapsed / CHARGE_SECONDS
+	visual.set_cast(progress)
 	_core_material.emission_energy_multiplier = lerpf(0.36, 2.45, progress)
 	_core.scale = Vector3.ONE * lerpf(0.88, 1.16, progress)
 	_core.rotation.y = progress * TAU
@@ -138,8 +147,8 @@ func _build_visual() -> void:
 
 	_assembly = Node3D.new()
 	_assembly.name = "ChargeAssembly"
-	_assembly.position = STAFF_FOCUS
-	$Model.add_child(_assembly)
+	_assembly.scale = Vector3.ONE * 0.90
+	visual.staff_tip.add_child(_assembly)
 	var central := SphereMesh.new()
 	central.radius = 0.34
 	central.height = 0.68
@@ -173,73 +182,6 @@ func _build_visual() -> void:
 	_countdown.modulate = Color("ffe2a0")
 	_countdown.text = "6.0"
 	_assembly.add_child(_countdown)
-
-
-func _build_mage() -> void:
-	var body := $Model as Node3D
-	var coat := _finish(Color("534334"), 0.89)
-	var fold := _finish(Color("312b23"), 0.94)
-	var straw := _finish(Color("c5a46a"), 0.95)
-	var weave := _finish(Color("805f38"), 0.94)
-	var band := _finish(Color("302720"), 0.82)
-	var brass := _finish(Color("b38845"), 0.46)
-	brass.metallic = 0.47
-	var amber := SlothVisual.CRYSTAL.duplicate() as ShaderMaterial
-	amber.set_shader_parameter("base_color", Color("835023"))
-	amber.set_shader_parameter("emission_color", Color("b57a32"))
-	amber.set_shader_parameter("rim_color", GOLD)
-	_taper(body, Vector3(0, 0.69, 0), 0.18, 0.43, 1.25, coat)
-	_taper(body, Vector3(0, 0.18, 0), 0.41, 0.46, 0.12, fold)
-	_taper(body, Vector3(0, 1.23, 0), 0.20, 0.36, 0.30, fold)
-	_taper(body, Vector3(0, 0.98, 0), 0.27, 0.29, 0.092, band)
-	for side: float in [-1.0, 1.0]:
-		var sleeve := _taper(body, Vector3(side * 0.40, 1.10, 0.04), 0.16, 0.105, 0.54, coat)
-		sleeve.rotation.z = side * 0.73
-		_taper(body, Vector3(side * 0.59, 0.94, 0.05), 0.102, 0.113, 0.10, brass)
-		_taper(body, Vector3(side * 0.62, 0.92, 0.053), 0.071, 0.080, 0.13, amber)
-		_taper(body, Vector3(side * 0.185, 0.06, 0.074), 0.115, 0.145, 0.15, fold)
-		var seam := _taper(body, Vector3(side * 0.13, 0.66, 0.305), 0.017, 0.024, 0.84, brass)
-		seam.rotation = Vector3(-0.20, 0, side * 0.14)
-	_taper(body, Vector3(0, 1.52, 0), 0.16, 0.14, 0.27, amber)
-	var hat := Node3D.new()
-	hat.name = "WovenStrawHat"
-	hat.position = Vector3(0, 1.70, 0)
-	hat.rotation = Vector3(0.11, 0.10, -0.085)
-	body.add_child(hat)
-	_taper(hat, Vector3.ZERO, 0.47, 0.49, 0.056, straw, 26)
-	_taper(hat, Vector3.UP * 0.12, 0.17, 0.275, 0.23, straw, 26)
-	_taper(hat, Vector3.UP * 0.049, 0.255, 0.276, 0.057, band, 26)
-	for row in 4:
-		var radius := 0.30 + row * 0.047
-		var braid := TorusMesh.new()
-		braid.inner_radius = radius - 0.007
-		braid.outer_radius = radius + 0.007
-		braid.rings = 26
-		braid.ring_segments = 4
-		_mount(hat, braid, weave if row % 2 == 0 else straw).position.y = 0.033
-	_taper(body, Vector3(-0.74, 0.85, 0.06), 0.041, 0.051, 1.70, fold)
-	for joint: float in [0.22, 0.94, 1.51, 1.66]:
-		_taper(body, Vector3(-0.74, joint, 0.06), 0.062, 0.067, 0.055, brass)
-	_taper(body, STAFF_FOCUS - Vector3.UP * 0.37, 0.16, 0.048, 0.22, brass)
-
-
-func _taper(parent: Node3D, center: Vector3, top: float, bottom: float, height: float,
-		material: Material, sides := 10) -> MeshInstance3D:
-	var mesh := CylinderMesh.new()
-	mesh.top_radius = top
-	mesh.bottom_radius = bottom
-	mesh.height = height
-	mesh.radial_segments = sides
-	var part := _mount(parent, mesh, material)
-	part.position = center
-	return part
-
-
-func _finish(color: Color, roughness: float) -> StandardMaterial3D:
-	var material := StandardMaterial3D.new()
-	material.albedo_color = color
-	material.roughness = roughness
-	return material
 
 
 func _mount(parent: Node3D, mesh: Mesh, material: Material) -> MeshInstance3D:

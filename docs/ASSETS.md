@@ -2,7 +2,7 @@
 
 ## 怠惰草帽蓄能法师
 
-`sloth_charge_mage.gd` 生成分圈草编帽、长袍、杖身、发光核心及六段倒计时。身体局部复用项目晶体材质，出手复用敲钟音效。程序几何、材质和原生截图沿用仓库许可。[原生画面与验证](proof/sloth-charge-mage/README.md)
+`sloth_charge_mage_visual.gd` 复用怠惰小兵的晶体人体、骨骼、金黄色材质与碎裂效果。草编帽、短披肩、腰带和法杖为项目原创程序化几何，随骨骼动作。`sloth_charge_mage.gd` 生成发光核心和六段倒计时，出手复用敲钟音效。程序几何、材质和原生截图沿用仓库许可。[原生画面与验证](proof/sloth-charge-mage/README.md)
 
 ## 愤怒 Boss 战台的熔窑光影（2026-12-06）
 

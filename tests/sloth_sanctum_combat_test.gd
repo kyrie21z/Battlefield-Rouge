@@ -141,15 +141,24 @@ func capture_second_yard(before: bool) -> void:
 
 func verify_charge_mage(mage: SlothChargeMage) -> void:
 	player.position = Vector3(3.5, 0.08, 15.1)
-	player.aim_at(mage.global_position + Vector3(0.0, 1.56, 0.0))
+	player.aim_at(mage.global_position + Vector3(0.0, 1.65, 0.0))
 	var hp := player.health.health
 	mage.set_physics_process(true)
 	await frames(144)
+	var hat := mage.visual.find_child("WovenStrawHat", true, false) as Node3D
+	check("the mage wears a straw hat on the existing skinned yellow-crystal body",
+		is_instance_valid(hat) and mage.visual.skeleton.get_bone_count() == 24
+		and mage.visual.crystal_material().get_shader_parameter("base_color") == Color("9a5e21")
+		and hat.get_parent().name == "HatFollow")
 	check("the straw-hat mage gathers the orb over the staff without attacking",
 		mage.charge_elapsed > 2.2 and mage.charge_elapsed < 2.6 and not mage.released
-		and mage.has_node("Model/WovenStrawHat") and mage.has_node("Model/ChargeAssembly")
+		and mage.visual.staff_tip.has_node("ChargeAssembly")
 		and is_equal_approx(player.health.health, hp))
 	await capture("charge-countdown", true)
+	player.position = Vector3(4.45, 0.08, 13.52)
+	player.aim_at(mage.global_position + Vector3.UP * 1.53)
+	await capture("charge-mantle-profile", true)
+	player.position = Vector3(3.5, 0.08, 15.1)
 	var elapsed := mage.charge_elapsed
 	get_tree().paused = true
 	await frames(15)
@@ -169,7 +178,7 @@ func verify_charge_mage(mage: SlothChargeMage) -> void:
 	caster.position = Vector3(1.0, 0.08, 9.0)
 	room.add_child(caster)
 	caster.setup(player, [])
-	player.aim_at(caster.position + Vector3.UP * 1.56)
+	player.aim_at(caster.position + Vector3.UP * 1.61)
 	await frames(344)
 	check("the mage stays harmless until six seconds of charge",
 		caster.charge_elapsed > 5.6 and not caster.released and is_equal_approx(player.health.health, hp))
@@ -177,7 +186,7 @@ func verify_charge_mage(mage: SlothChargeMage) -> void:
 	var launched := room.get_node_or_null("SlothHomingOrb") as Node3D
 	check("the orb leaves the staff while the caster remains alive and shootable",
 		caster.released and is_instance_valid(launched) and not caster.health.is_dead()
-		and not caster.has_node("Model/ChargeAssembly"))
+		and not caster.visual.staff_tip.has_node("ChargeAssembly"))
 	await capture("charge-locked", true)
 	caster.health.apply_damage(1000.0, Hitbox.BodyPart.BODY, player)
 	var wall := SlothRealm.box(room, Vector3(1.5, 1.2, 12), Vector3(8, 2.4, 0.6),

@@ -182,7 +182,7 @@ func verify_charge_mage(mage: SlothChargeMage) -> void:
 	caster.health.apply_damage(1000.0, Hitbox.BodyPart.BODY, player)
 	var wall := SlothRealm.box(room, Vector3(1.5, 1.2, 12), Vector3(8, 2.4, 0.6),
 		SlothRealm.material(Color.WHITE, 0, 1), true)
-	player.position = Vector3(3.5, 0.08, 15.4)
+	player.position = Vector3(5.1, 0.08, 16.4)
 	player.health.dash_invulnerable = true
 	await frames(70)
 	player.health.dash_invulnerable = false

@@ -256,9 +256,18 @@ func _ready() -> void:
 		cleared = true
 		_unlock_gate("首领门扉\n靠近后按 %s 进入" % KeyHint.of("interact"))
 	elif shop_room:
-		# M2-1 placeholder shop sanctuary: zero waves, exits immediately open.
+		# M2-1 placeholder shop sanctuary: fire SHOP hook (M2-2 mounts supply
+		# pedestals here), spawn no waves, and open next-room exits immediately.
 		cleared = true
 		_build_shop_placeholder_notice()
+		special_reward_requested.emit(self, int(DoorRewardMarker.Reward.SHOP), {
+			"realm": realm,
+			"depth": depth,
+			"room_index": room_index,
+			"shop_room": true,
+		})
+		if special_reward_handler.is_valid():
+			special_reward_handler.call(self, int(DoorRewardMarker.Reward.SHOP))
 		_unlock_gate()
 	hud = RealmHUD.new()
 	hud.name = "RealmHUD"

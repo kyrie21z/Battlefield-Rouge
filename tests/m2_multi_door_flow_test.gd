@@ -409,11 +409,44 @@ func _test_snapshot_branch_persistence() -> void:
 	]
 	check("schema rejects post-Sloth pending_doors pointing to rest sanctuary", not MetaProgression.save_active_run(post_sloth_door))
 
-	# Save-failure retry notice dismisses cleanly when pending checkpoint is empty
-	RunDirector._show_checkpoint_save_failure()
-	check("checkpoint retry overlay dismisses cleanly on flush",
-		is_instance_valid(RunDirector._save_notice) and RunDirector._flush_pending_checkpoint()
-		and not is_instance_valid(RunDirector._save_notice))
+	# Real shop_room entry fires SHOP placeholder hook & handler while unlocking exits
+	var shop_stage := preload("res://maps/realms/sloth_rest.tscn").instantiate() as RealmStage
+	shop_stage.campaign = true
+	shop_stage.room_index = RunDirector.ROOM_BRANCH
+	shop_stage.room_type = RunDirector.ROOM_TYPE_SHOP
+	shop_stage.shop_room = true
+	shop_stage.rest_room = false
+	shop_stage.configure_run(0, [], [], 100.0, [])
+	var shop_signals: Array[Dictionary] = []
+	var shop_handler_calls: Array[int] = []
+	shop_stage.special_reward_requested.connect(func(_s: RealmStage, rt: int, ctx: Dictionary) -> void:
+		shop_signals.append({"reward": rt, "shop_room": bool(ctx.get("shop_room", false))}))
+	shop_stage.special_reward_handler = func(_s: RealmStage, rt: int) -> void:
+		shop_handler_calls.append(rt)
+	add_child(shop_stage)
+	await frames(3)
+	check("real shop_room entry fires SHOP special_reward_requested and handler with open exits",
+		shop_stage.enemies.is_empty() and shop_stage.cleared and shop_stage.exit_ready
+		and shop_signals.size() == 1
+		and int(shop_signals[0]["reward"]) == int(DoorRewardMarker.Reward.SHOP)
+		and bool(shop_signals[0]["shop_room"])
+		and shop_handler_calls == [int(DoorRewardMarker.Reward.SHOP)])
+	shop_stage.queue_free()
+	await frames(2)
+
+	# Save-failure retry must NOT dismiss while disk writes remain blocked, and must persist once disk recovers
+	var tmp_blocker := ProjectSettings.globalize_path(MetaProgression.save_path() + ".tmp")
+	DirAccess.make_dir_recursive_absolute(tmp_blocker)
+	RunDirector.earned_will += 45
+	check("advance_room rolls back and opens retry overlay when disk write fails",
+		not RunDirector.advance_room() and is_instance_valid(RunDirector._save_notice))
+	check("checkpoint retry refuses to dismiss while disk is still blocked",
+		not RunDirector._flush_pending_checkpoint() and is_instance_valid(RunDirector._save_notice))
+	DirAccess.remove_absolute(tmp_blocker)
+	check("checkpoint retry persists to disk and dismisses overlay once disk recovers",
+		RunDirector._flush_pending_checkpoint()
+		and not is_instance_valid(RunDirector._save_notice)
+		and int(MetaProgression.active_run.get("earned_will", -1)) == RunDirector.earned_will)
 
 
 func _collect_floor_doors(f: int) -> Array:

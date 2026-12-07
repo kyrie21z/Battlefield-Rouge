@@ -319,23 +319,27 @@ func _revived_for_checkpoint(_player: Player) -> void:
 		_pending_checkpoint = updated
 
 func _flush_pending_checkpoint() -> bool:
-	var ok := true
-	if not _pending_checkpoint.is_empty():
-		ok = MetaProgression.save_active_run(_pending_checkpoint)
-	if ok:
-		_pending_checkpoint.clear()
-		settlement_error = ""
-		if is_instance_valid(_save_notice):
-			_save_notice.queue_free()
-			_save_notice = null
-			_save_retry = null
-		if is_instance_valid(current_stage) and current_stage is RealmStage \
-				and not bool(current_stage.get("fallen")) and not is_instance_valid(current_stage.get("selection")):
-			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-		return true
-	settlement_error = MetaProgression.last_error if not MetaProgression.last_error.is_empty() else "无法保存当前进度"
-	_show_checkpoint_save_failure()
-	return false
+	if _pending_checkpoint.is_empty():
+		if not is_instance_valid(_save_notice):
+			return true
+		if not _checkpoint_active_run():
+			settlement_error = MetaProgression.last_error if not MetaProgression.last_error.is_empty() else "无法保存当前进度"
+			_show_checkpoint_save_failure()
+			return false
+	elif not MetaProgression.save_active_run(_pending_checkpoint):
+		settlement_error = MetaProgression.last_error if not MetaProgression.last_error.is_empty() else "无法保存当前进度"
+		_show_checkpoint_save_failure()
+		return false
+	_pending_checkpoint.clear()
+	settlement_error = ""
+	if is_instance_valid(_save_notice):
+		_save_notice.queue_free()
+		_save_notice = null
+		_save_retry = null
+	if is_instance_valid(current_stage) and current_stage is RealmStage \
+			and not bool(current_stage.get("fallen")) and not is_instance_valid(current_stage.get("selection")):
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	return true
 
 func _show_checkpoint_save_failure() -> void:
 	if is_instance_valid(_save_notice):

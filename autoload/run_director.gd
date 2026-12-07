@@ -1436,7 +1436,18 @@ func _door_rerolled(stage: Node, door_index: int, new_door: Dictionary) -> void:
 		pending_doors[door_index] = new_door.duplicate(true)
 	elif stage.get("exit_door_options") is Array:
 		pending_doors = _copy_doors(stage.get("exit_door_options"))
-	_checkpoint_active_run()
+	# Patch only door-reroll fields onto the existing room-start checkpoint
+	# (never snapshot mid-room earned_will/boons/mind_dust from a cleared combat room).
+	var base: Dictionary = _pending_checkpoint if not _pending_checkpoint.is_empty() else MetaProgression.active_run
+	if not run_id.is_empty() and not base.is_empty() and str(base.get("run_id", "")) == run_id:
+		var updated: Dictionary = base.duplicate(true)
+		updated["door_rerolls"] = door_rerolls
+		updated["room_door_reroll_count"] = room_door_reroll_count
+		updated["pending_doors"] = _copy_doors(pending_doors)
+		if MetaProgression.save_active_run(updated):
+			_pending_checkpoint.clear()
+		else:
+			_pending_checkpoint = updated
 	changed.emit()
 
 

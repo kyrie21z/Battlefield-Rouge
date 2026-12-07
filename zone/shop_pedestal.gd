@@ -185,27 +185,28 @@ static func build_shop_offers(run_seed: int, depth: int, realm: int, room_index:
 		if not custom.is_empty():
 			return custom
 
-	var rng := RandomNumberGenerator.new()
 	var reroll_count := maxi(0, int(options.get("reroll_count", 0)))
-	var seed_val := run_seed + 42719 + realm * 131 + depth * 1009 + room_index * 17
-	if reroll_count > 0:
-		seed_val += reroll_count * 65537
-	rng.seed = seed_val
-	var prev_kinds: Array = options.get("previous_kinds", [])
-
 	var slot1_pool: Array[int] = [ItemKind.BOON]
 	var pride_ok: bool = bool(options["pride_pool_available"]) if options.has("pride_pool_available") else has_pride_pool(manager)
 	if pride_ok:
 		slot1_pool.append(ItemKind.PRIDE_EDICT)
 	if bool(options.get("allow_hammer", false)):
 		slot1_pool.append(ItemKind.HAMMER)
-	var slot1_kind: int = _pick_slot_kind(rng, slot1_pool, int(prev_kinds[0]) if prev_kinds.size() > 0 else -1)
-
 	var slot2_pool: Array[int] = [ItemKind.RESONANCE, ItemKind.VITALITY]
-	var slot2_kind: int = _pick_slot_kind(rng, slot2_pool, int(prev_kinds[1]) if prev_kinds.size() > 1 else -1)
-
 	var slot3_pool: Array[int] = [ItemKind.HEAL, ItemKind.REROLL]
-	var slot3_kind: int = _pick_slot_kind(rng, slot3_pool, int(prev_kinds[2]) if prev_kinds.size() > 2 else -1)
+
+	var slot1_kind := -1
+	var slot2_kind := -1
+	var slot3_kind := -1
+	for step in reroll_count + 1:
+		var rng := RandomNumberGenerator.new()
+		var seed_val := run_seed + 42719 + realm * 131 + depth * 1009 + room_index * 17
+		if step > 0:
+			seed_val += step * 65537
+		rng.seed = seed_val
+		slot1_kind = _pick_slot_kind(rng, slot1_pool, slot1_kind)
+		slot2_kind = _pick_slot_kind(rng, slot2_pool, slot2_kind)
+		slot3_kind = _pick_slot_kind(rng, slot3_pool, slot3_kind)
 
 	return [
 		make_offer(0, slot1_kind),

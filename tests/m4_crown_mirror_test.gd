@@ -73,9 +73,9 @@ func _test_v1_to_v2_migration_and_refund() -> void:
 	_check("v1 save loads cleanly and migrates lossless into v2",
 		migrated.load_status == "loaded"
 		and migrated.last_migrated_from_version == 1
-		and migrated.last_migration_anchor_refund == 6)
-	_check("v1 migration refunds 3 reality anchors per keepsake_slots level (5 + 6 = 11)",
-		migrated.reality_anchors == 11 and migrated.will_shards == 430)
+		and migrated.last_migration_anchor_refund == 9)
+	_check("v1 migration refunds full spent keepsake_slots anchors (Lv1=3 + Lv2=6 -> 5 + 9 = 14)",
+		migrated.reality_anchors == 14 and migrated.will_shards == 430)
 	_check("v1 migration moves all 6 legacy talents into their A-side mirror ranks",
 		migrated.mirror_rank("resolve") == 4
 		and migrated.mirror_rank("reflex") == 2
@@ -95,10 +95,10 @@ func _test_v1_to_v2_migration_and_refund() -> void:
 	_check("saving migrated v2 store persists version=2 without keepsake_slots and never double-refunds",
 		migrated.save() and not migrated._payload().has("levels"))
 	var reloaded := _make_store(v1_path)
-	_check("reloading persisted v2 save keeps refunded 11 anchors without second refund",
+	_check("reloading persisted v2 save keeps refunded 14 anchors without second refund",
 		reloaded.load_status == "loaded"
 		and reloaded.last_migrated_from_version == 0
-		and reloaded.reality_anchors == 11
+		and reloaded.reality_anchors == 14
 		and reloaded.mirror_rank("resolve") == 4
 		and reloaded.mirror_rank("first_edge") == 1)
 
@@ -488,8 +488,10 @@ func _test_r6_r7_r8_economy_rarity_and_reroll() -> void:
 	var before_kinds := [shop_stage.shop_pedestals[0].item_kind, shop_stage.shop_pedestals[1].item_kind, shop_stage.shop_pedestals[2].item_kind]
 	var shop_rerolled := shop_stage.request_shop_reroll()
 	var after_kinds := [shop_stage.shop_pedestals[0].item_kind, shop_stage.shop_pedestals[1].item_kind, shop_stage.shop_pedestals[2].item_kind]
-	_check("R8-A shop shelf reroll consumes 1 dice, increments shop_reroll_count, and refreshes items",
-		shop_rerolled and shop_stage.rerolls_remaining == 1 and shop_stage.shop_reroll_count == 1 and after_kinds != before_kinds)
+	var rebuilt := ShopPedestal.build_shop_offers(shop_stage.run_seed, shop_stage.depth, shop_stage.realm, shop_stage.room_index, shop_stage.player.boons, {"reroll_count": shop_stage.shop_reroll_count})
+	var rebuilt_kinds := [int(rebuilt[0].item_kind), int(rebuilt[1].item_kind), int(rebuilt[2].item_kind)]
+	_check("R8-A shop shelf reroll consumes 1 dice, increments shop_reroll_count, refreshes items, and rebuilds identically on resume",
+		shop_rerolled and shop_stage.rerolls_remaining == 1 and shop_stage.shop_reroll_count == 1 and after_kinds != before_kinds and rebuilt_kinds == after_kinds)
 	shop_stage.queue_free()
 	await _frames(3)
 
@@ -514,6 +516,10 @@ func _test_r6_r7_r8_economy_rarity_and_reroll() -> void:
 	await _frames(2)
 	var door0_before := int(live_stage.exit_door_entries[0]["data"]["reward_type"])
 	var door1_reward := int(live_stage.exit_door_entries[1]["data"]["reward_type"])
+	# Simulate mid-room earned income after clearing combat before rerouting the door:
+	# door reroll checkpoint patch MUST NOT leak mid-room earned_will into the room-start snapshot.
+	var start_will_on_disk := int(MetaProgression.active_run.get("earned_will", 0))
+	RunDirector.earned_will = start_will_on_disk + 45
 	var rerouted := live_stage.request_reroll_exit_door(0)
 	var door0_after := int(live_stage.exit_door_entries[0]["data"]["reward_type"])
 	var marker0: DoorRewardMarker = live_stage.exit_door_entries[0]["marker"]
@@ -525,10 +531,11 @@ func _test_r6_r7_r8_economy_rarity_and_reroll() -> void:
 		and door0_after != door1_reward
 		and marker0 != null and int(marker0.reward) == door0_after)
 	var snap := MetaProgression.active_run
-	_check("R8-B door reroll persists updated door_rerolls, room_door_reroll_count, and pending_doors in snapshot",
+	_check("R8-B door reroll persists updated door_rerolls, room_door_reroll_count, and pending_doors without leaking mid-room earned_will",
 		int(snap.get("door_rerolls", -1)) == 2
 		and int(snap.get("room_door_reroll_count", -1)) == 1
-		and int(snap.pending_doors[0].get("reward_type", -1)) == door0_after)
+		and int(snap.pending_doors[0].get("reward_type", -1)) == door0_after
+		and int(snap.get("earned_will", -1)) == start_will_on_disk)
 	RunDirector.reset_run()
 	if is_instance_valid(live_stage):
 		live_stage.queue_free()

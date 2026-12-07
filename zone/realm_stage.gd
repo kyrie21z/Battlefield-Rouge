@@ -1009,15 +1009,11 @@ func can_reroll_shop() -> bool:
 func request_shop_reroll() -> bool:
 	if not can_reroll_shop():
 		return false
-	var prev_kinds: Array = []
-	for pedestal in shop_pedestals:
-		prev_kinds.append(pedestal.item_kind if is_instance_valid(pedestal) else -1)
 	rerolls_remaining -= 1
 	shop_reroll_count += 1
 	var manager := player.boons if is_instance_valid(player) else null
 	var build_opts := shop_offer_options.duplicate(true)
 	build_opts["reroll_count"] = shop_reroll_count
-	build_opts["previous_kinds"] = prev_kinds
 	var fresh_offers := ShopPedestal.build_shop_offers(run_seed, depth, realm, room_index, manager, build_opts)
 	for i in mini(shop_pedestals.size(), fresh_offers.size()):
 		var pedestal := shop_pedestals[i]
@@ -2096,7 +2092,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			if near_door >= 0 and can_reroll_exit_door(near_door):
 				if request_reroll_exit_door(near_door):
 					get_viewport().set_input_as_handled()
-			elif shop_room and can_reroll_shop():
+			elif shop_room and can_reroll_shop() and nearest_shop_pedestal() != null:
 				if request_shop_reroll():
 					get_viewport().set_input_as_handled()
 

@@ -953,11 +953,6 @@ func _check_unbalanced_dash_graze() -> void:
 		if proj.global_position.distance_squared_to(center) <= radius_sq:
 			trigger_unbalanced_counter_graze()
 			return
-	var enemy_radius_sq := (MIRROR_UNBALANCED_GRAZE_RADIUS + 0.3) * (MIRROR_UNBALANCED_GRAZE_RADIUS + 0.3)
-	for enemy in enemies():
-		if enemy.global_position.distance_squared_to(player.global_position) <= enemy_radius_sq:
-			trigger_unbalanced_counter_graze()
-			return
 
 func dispatch(event: StringName, context: Dictionary) -> void:
 	if not _active:
@@ -1056,10 +1051,11 @@ func _enemy_before_damage(context: Dictionary) -> void:
 			context["rift_crit_checked"] = true
 			var depth := int(context.get("proc_depth", 0))
 			var aftershock_bonus := rift.aftershock_crit_bonus() if rift != null else 0.0
+			var mirror_crit_add := float(context.get("crit_chance_add", 0.0))
 			var chance := 0.0
-			if depth == 0:
-				chance = stats.get_value(Stats.CRIT_CHANCE) + float(context.get("crit_chance_add", 0.0))
-			elif aftershock_bonus > 0.0:
+			if depth == 0 and (aftershock_bonus > 0.0 or mirror_crit_add > 0.0):
+				chance = stats.get_value(Stats.CRIT_CHANCE) + mirror_crit_add
+			elif depth > 0 and aftershock_bonus > 0.0:
 				chance = aftershock_bonus
 			if chance > 0.0 and rng.randf() < chance:
 				context.critical = true

@@ -1142,7 +1142,8 @@ func _migrate_v1_payload(legacy: Dictionary) -> Dictionary:
 		var spec: Dictionary = MIRROR_NODES[legacy_id]
 		new_ranks[legacy_id] = clampi(int(old_levels.get(legacy_id, 0)), 0, int(spec["max_rank"]))
 	var old_keepsakes := clampi(int(old_levels.get("keepsake_slots", 0)), 0, LEGACY_MAX_LEVEL["keepsake_slots"])
-	var anchor_refund := old_keepsakes * LEGACY_KEEPSAKE_ANCHOR_REFUND
+	# v1 pricing was ANCHOR_COST["keepsake_slots"] * (level + 1): Lv1=3, Lv2=6 (total 9).
+	var anchor_refund := LEGACY_KEEPSAKE_ANCHOR_REFUND * old_keepsakes * (old_keepsakes + 1) / 2
 	migrated["version"] = VERSION
 	migrated["reality_anchors"] = mini(1000000000, int(legacy.get("reality_anchors", 0)) + anchor_refund)
 	migrated["mirror_sides"] = new_sides

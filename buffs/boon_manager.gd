@@ -8,6 +8,7 @@ signal replacement_requested(previous: BoonData, replacement: BoonData)
 signal event_dispatched(event: StringName, context: Dictionary)
 signal pulse_casted(card: BoonData, context: Dictionary)
 signal boon_upgraded(card: BoonData, from_level: int, to_level: int)
+signal pride_reward_granted(card_id: String, payload: Dictionary)
 
 const BOSS_HARD_CC_WINDOW := 12.0
 const BOSS_HARD_CC_CAP := 2.0
@@ -83,6 +84,13 @@ const POM_FORBIDDEN_KEYS := {
 	"skill_unlocked": true,
 	"pool_cap": true,
 	"splash_chain_depth": true,
+	"pulse_cooldown_scale": true,
+	"pulse_cooldown_reduction": true,
+	"flow_duration": true,
+	"rally_window": true,
+	"recoil_reduction": true,
+	"extra_dash_charges": true,
+	"dash_charges": true,
 }
 
 ## Safe BoonData.parameters scaling specs:
@@ -163,6 +171,13 @@ const SAFE_PARAM_SCALING := {
 	"slam_multiplier": {"mode": &"mul", "label": "撞墙倍率", "format": &"mul_x"},
 	"damage_multiplier": {"mode": &"mul", "label": "伤害倍率", "format": &"mul_x"},
 	"shield_break_multiplier": {"mode": &"mul", "label": "破盾真伤倍率", "format": &"mul_x"},
+	"speed_to_damage_ratio": {"mode": &"flat", "label": "移速转全伤", "format": &"pct"},
+	"kill_speed_bonus": {"mode": &"flat", "label": "击杀移速", "format": &"pct"},
+	"ammo_refill_ratio": {"mode": &"flat", "label": "弹匣回复", "format": &"pct", "cap": 1.0},
+	"flawless_dust": {"mode": &"int_flat", "label": "无伤思绪尘", "format": &"int"},
+	"flawless_max_health": {"mode": &"int_flat", "label": "无伤生命上限", "format": &"int"},
+	"room_enter_dust": {"mode": &"int_flat", "label": "进房思绪尘", "format": &"int"},
+	"rally_ratio": {"mode": &"flat", "label": "夺回损血比例", "format": &"pct", "cap": 0.75},
 }
 
 var player: CharacterBody3D
@@ -176,6 +191,7 @@ var slots: Array[BoonSlot] = []
 var traits: Array[BoonData] = []
 ## Runtime Pom upgrade levels (boon_id -> int >= 1). BoonData Resources remain immutable.
 var boon_levels: Dictionary = {}
+var boon_rarities: Dictionary = {}
 var shield_amount := 0.0
 var pulse_cooldown_remaining := 0.0
 var pulse_cooldown_duration := 0.0
@@ -248,7 +264,7 @@ func has_sin_core(sin: int) -> bool:
 func can_equip(card: BoonData) -> bool:
 	if card == null or card.id.is_empty() or has(card.id):
 		return false
-	if not card.core and card.rarity != BoonData.Rarity.DUAL and not has_sin_core(card.sin):
+	if not card.core and card.rarity != BoonData.Rarity.DUAL and BoonData.is_core_sin(card.sin) and not has_sin_core(card.sin):
 		return false
 	for id in card.prerequisites:
 		if not has(id):
@@ -267,7 +283,7 @@ func can_equip(card: BoonData) -> bool:
 			return false
 	var count := 0
 	for trait_card in traits:
-		if trait_card.rarity != BoonData.Rarity.DUAL and (card.required_trait_sin < 0 or trait_card.sin == card.required_trait_sin):
+		if trait_card.rarity != BoonData.Rarity.DUAL and BoonData.is_core_sin(trait_card.sin) and (card.required_trait_sin < 0 or trait_card.sin == card.required_trait_sin):
 			count += 1
 	return count >= card.required_trait_count
 
@@ -295,6 +311,7 @@ func equip(card: BoonData) -> bool:
 			if card.slot == BoonData.Slot.PULSE:
 				_reset_pulse_state(previous)
 			boon_levels.erase(previous.id)
+			boon_rarities.erase(previous.id)
 			stats.remove_modifier(StringName("boon:" + previous.id))
 		slots[card.slot].data = card
 		if card.slot == BoonData.Slot.PULSE:
@@ -303,8 +320,10 @@ func equip(card: BoonData) -> bool:
 	else:
 		traits.append(card)
 	boon_levels[card.id] = 1
+	boon_rarities[card.id] = int(card.rarity)
 	stats.set_modifier(StringName("boon:" + card.id), scaled_stat_modifiers(card, 1))
 	_sync_effects()
+	dispatch(&"boon_equipped", {"card": card, "card_id": card.id})
 	_changed()
 	return true
 
@@ -319,8 +338,10 @@ func remove(id: String) -> bool:
 	else:
 		traits.erase(card)
 	boon_levels.erase(card.id)
+	boon_rarities.erase(card.id)
 	stats.remove_modifier(StringName("boon:" + card.id))
 	_sync_effects()
+	dispatch(&"boon_removed", {"card": card, "card_id": card.id})
 	_changed()
 	return true
 
@@ -408,6 +429,14 @@ func export_levels() -> Dictionary:
 	var out: Dictionary = {}
 	for card in all_equipped():
 		out[card.id] = get_boon_level(card.id)
+	return out
+
+
+func export_rarities() -> Dictionary:
+	var out: Dictionary = {}
+	for card in all_equipped():
+		if card.sin == BoonData.Sin.PRIDE:
+			out[card.id] = int(card.rarity)
 	return out
 
 
@@ -600,7 +629,9 @@ func pulse_cooldown_max() -> float:
 	var card := pulse_card()
 	if card == null:
 		return 0.0
-	return maxf(0.1, float(card.parameters.get("cooldown", 8.0)))
+	var base_cd := float(card.parameters.get("cooldown", 8.0))
+	var scale := clampf(stats.get_value(Stats.PULSE_COOLDOWN_SCALE), 0.25, 2.0) if stats != null else 1.0
+	return maxf(0.1, base_cd * scale)
 
 func can_cast_pulse() -> bool:
 	if not _active or not has_pulse_boon() or pulse_cooldown_remaining > 0.0:
@@ -668,12 +699,23 @@ func _reset_pulse_state(previous: BoonData) -> void:
 		for effect: BoonEffect in _effects.values():
 			effect.on_event(&"pulse_unequipped", {"card": previous, "card_id": previous.id})
 
-func restore(cards: Array, levels: Dictionary = {}) -> void:
+func notify_room_entered(room_key: String = "") -> void:
+	dispatch(&"room_entered", {"room_key": room_key, "source": player})
+
+
+func notify_room_cleared(room_key: String = "") -> void:
+	dispatch(&"room_cleared", {"room_key": room_key, "source": player})
+
+
+func restore(cards: Array, levels: Dictionary = {}, rarities: Dictionary = {}) -> void:
 	clear()
 	_active = true
 	for card in cards:
 		if card is BoonData:
-			equip(card)
+			var resolved := card as BoonData
+			if resolved.sin == BoonData.Sin.PRIDE and rarities.has(resolved.id) and int(resolved.rarity) != int(rarities[resolved.id]):
+				resolved = PrideEffect.with_rarity(resolved, int(rarities[resolved.id]))
+			equip(resolved)
 	var applied_level := false
 	for raw_id in levels:
 		var bid := String(raw_id)
@@ -1127,6 +1169,7 @@ func clear(notify: bool = true) -> void:
 		slot.data = null
 	traits.clear()
 	boon_levels.clear()
+	boon_rarities.clear()
 	_pending = null
 	shield_amount = 0.0
 	pulse_cooldown_remaining = 0.0

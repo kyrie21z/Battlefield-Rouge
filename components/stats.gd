@@ -36,6 +36,9 @@ const PARRY_CAPACITY := &"parry_capacity"
 const SHIELD_PULSE_DAMAGE := &"shield_pulse_damage"
 const SHIELD_CAPACITY := &"shield_capacity"
 const SHIELD_REFLECT_MULTIPLIER := &"shield_reflect_multiplier"
+const DASH_CHARGES := &"dash_charges"
+const PULSE_COOLDOWN_SCALE := &"pulse_cooldown_scale"
+const RECOIL_SCALE := &"recoil_scale"
 
 @export var base := {
 	DASH_RECHARGE: 1.0, DAMAGE_TAKEN: 1.0, CRIT_CHANCE: 0.0,
@@ -58,6 +61,9 @@ const SHIELD_REFLECT_MULTIPLIER := &"shield_reflect_multiplier"
 	SHIELD_PULSE_DAMAGE: 0.0,
 	SHIELD_CAPACITY: 100.0,
 	SHIELD_REFLECT_MULTIPLIER: 0.0,
+	DASH_CHARGES: 0.0,
+	PULSE_COOLDOWN_SCALE: 1.0,
+	RECOIL_SCALE: 1.0,
 }
 
 var _adds := {}

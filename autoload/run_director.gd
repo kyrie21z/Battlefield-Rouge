@@ -81,6 +81,7 @@ var _reward_bound_room: int = -1
 var current_is_miniboss := false
 var bonus_max_health := 0.0
 var floor_shop_visited := false
+var shop_purchased_slots: Array[int] = []
 var floor_pride_offered := false
 var floors_since_pride_offer := 0
 var pending_doors: Array[Dictionary] = []
@@ -168,6 +169,7 @@ func begin_run(value_seed: int = -1, persist_history := true) -> bool:
 	current_is_miniboss = false
 	bonus_max_health = 0.0
 	floor_shop_visited = false
+	shop_purchased_slots.clear()
 	floor_pride_offered = false
 	floors_since_pride_offer = 0
 	pending_doors.clear()
@@ -284,6 +286,7 @@ func _active_run_snapshot() -> Dictionary:
 		"is_miniboss":current_is_miniboss,
 		"bonus_max_health":bonus_max_health,
 		"floor_shop_visited":floor_shop_visited,
+		"shop_purchased_slots":shop_purchased_slots.duplicate(),
 		"floor_pride_offered":floor_pride_offered,
 		"floors_since_pride_offer":floors_since_pride_offer,
 		"pending_doors":_copy_doors(pending_doors),
@@ -427,6 +430,12 @@ func restore_snapshot(data: Dictionary) -> bool:
 	current_is_miniboss = bool(data.get("is_miniboss", current_room_type == ROOM_TYPE_MINIBOSS))
 	bonus_max_health = maxf(0.0, float(data.get("bonus_max_health", 0.0)))
 	floor_shop_visited = bool(data.get("floor_shop_visited", current_room_type == ROOM_TYPE_SHOP))
+	shop_purchased_slots.clear()
+	if data.has("shop_purchased_slots") and data.get("shop_purchased_slots") is Array:
+		for raw_slot in data.get("shop_purchased_slots"):
+			var slot_i := int(raw_slot)
+			if slot_i >= 0 and slot_i <= 2 and not shop_purchased_slots.has(slot_i):
+				shop_purchased_slots.append(slot_i)
 	floor_pride_offered = bool(data.get("floor_pride_offered", false))
 	floors_since_pride_offer = maxi(0, int(data.get("floors_since_pride_offer", 0)))
 	pending_doors.clear()
@@ -529,6 +538,7 @@ func reset_run() -> void:
 	current_is_miniboss = false
 	bonus_max_health = 0.0
 	floor_shop_visited = false
+	shop_purchased_slots.clear()
 	floor_pride_offered = false
 	floors_since_pride_offer = 0
 	pending_doors.clear()
@@ -993,6 +1003,8 @@ func install_stage(packed: PackedScene) -> Error:
 			next.set("shop_room",is_shop)
 			if is_shop:
 				next.set("rest_room",false)
+				if "shop_purchased_slots" in next:
+					next.set("shop_purchased_slots", shop_purchased_slots.duplicate())
 		if "is_miniboss" in next:
 			next.set("is_miniboss",current_is_miniboss)
 		next.set("hp_multiplier",hp_scale())
@@ -1026,6 +1038,8 @@ func install_stage(packed: PackedScene) -> Error:
 			next.connect("resonance_fallback_granted", _resonance_fallback_granted)
 		if next.has_signal("room_reward_granted"):
 			next.connect("room_reward_granted", _room_reward_granted)
+		if next.has_signal("shop_item_purchased"):
+			next.connect("shop_item_purchased", _shop_item_purchased)
 	elif next.has_signal("title_requested"):
 		next.connect("title_requested", _stage_title, CONNECT_DEFERRED)
 	var previous := get_tree().current_scene
@@ -1066,6 +1080,8 @@ func _reward_selected(stage: Node, card: BoonData) -> void:
 	if floor_index == 0 and room_index == 0 and not entry_reward_claimed and stage.get("cleared") != true:
 		entry_reward_claimed = true
 		_checkpoint_active_run()
+	elif bool(stage.get("shop_room")) and active:
+		_checkpoint_active_run()
 	changed.emit()
 
 func _reroll_spent(stage: Node) -> void:
@@ -1077,6 +1093,23 @@ func _resonance_upgraded(stage: Node, _card: BoonData, _from_lv: int, _to_lv: in
 	if stage != current_stage or _dead:
 		return
 	capture_player(stage.player)
+	if bool(stage.get("shop_room")) and active:
+		_checkpoint_active_run()
+	changed.emit()
+
+func _shop_item_purchased(stage: Node, slot_index: int, _item_kind: int, _price: int, payload: Dictionary) -> void:
+	if stage != current_stage or not active or _dead:
+		return
+	if slot_index >= 0 and slot_index <= 2 and not shop_purchased_slots.has(slot_index):
+		shop_purchased_slots.append(slot_index)
+	var hp_add := float(payload.get("max_health_add", 0.0))
+	if hp_add > 0.0:
+		bonus_max_health += hp_add
+	if int(payload.get("reroll_add", 0)) > 0 and "rerolls_remaining" in stage:
+		rerolls = maxi(0, int(stage.get("rerolls_remaining")))
+	if "player" in stage and stage.get("player") is Player:
+		capture_player(stage.get("player"))
+	_checkpoint_active_run()
 	changed.emit()
 
 func _resonance_fallback_granted(stage: Node, reward_kind: StringName, amount: int, _message: String) -> void:
@@ -1135,6 +1168,7 @@ func advance_room(chosen_door: Dictionary = {}) -> bool:
 	var old_reward_room := _reward_bound_room
 	var old_miniboss := current_is_miniboss
 	var old_shop_visited := floor_shop_visited
+	var old_shop_purchased := shop_purchased_slots.duplicate()
 	var old_pride_offered := floor_pride_offered
 	var old_since_pride := floors_since_pride_offer
 	var old_doors := _copy_doors(pending_doors)
@@ -1185,6 +1219,7 @@ func advance_room(chosen_door: Dictionary = {}) -> bool:
 				floor_shop_visited = true
 		_reward_bound_floor = floor_index
 		_reward_bound_room = room_index
+	shop_purchased_slots.clear()
 	if not fragment_state.is_empty():
 		fragment_state["room_healed"] = 0.0
 	_refresh_pending_doors()
@@ -1197,6 +1232,7 @@ func advance_room(chosen_door: Dictionary = {}) -> bool:
 		_reward_bound_room = old_reward_room
 		current_is_miniboss = old_miniboss
 		floor_shop_visited = old_shop_visited
+		shop_purchased_slots = old_shop_purchased
 		floor_pride_offered = old_pride_offered
 		floors_since_pride_offer = old_since_pride
 		pending_doors = old_doors

@@ -141,7 +141,7 @@ func _shot_rift_room_and_picker() -> void:
 	await _save_shot("m2_rift_picker_dual_cards.png")
 
 	if is_instance_valid(stage.rift_selection):
-		stage.rift_selection.close()
+		stage.rift_selection.call("close")
 	stage.queue_free()
 	await _frames(3)
 

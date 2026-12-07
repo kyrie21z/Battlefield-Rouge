@@ -24,6 +24,7 @@ signal shop_purchase_failed(stage: RealmStage, slot_index: int, title: String, p
 signal shop_transaction_settled(stage: RealmStage)
 signal rift_portal_entered(stage: RealmStage)
 signal rift_entry_rejected(stage: RealmStage, message: String)
+signal rift_picker_requested(stage: RealmStage, offers: Array[Dictionary], rerolls: int, title: String)
 signal rift_offer_accepted(stage: RealmStage, entry: Dictionary)
 @export_range(0,3) var realm: int = 0
 @export var room_index: int = 0
@@ -61,7 +62,6 @@ const ESCORT_SCENES := [
 const SHARD := preload("res://zone/psyche_shard_pickup.tscn")
 const PLAYER := preload("res://actors/player/player.tscn")
 const PICKER := preload("res://ui/boon_picker/boon_picker.tscn")
-const RIFT_PICKER := preload("res://ui/boon_picker/rift_picker.tscn")
 const DOOR_MARKER := preload("res://zone/door/door_reward_marker.tscn")
 const RESONANCE_FALLBACK_DUST := 60
 const RESONANCE_FALLBACK_HEALTH := 25.0
@@ -88,9 +88,11 @@ var boss_defeated := false
 var hud: RealmHUD
 var selection: RewardPicker
 var resonance_selection: RewardPicker
-var rift_selection: RiftPicker
+var rift_selection: Node
 var rift_portal: RiftPortal
 var rift_reward_claimed := false
+var rift_reroll_count := 0
+var _rift_entry_rollback_hp := -1.0
 var reward_marker: DoorRewardMarker
 var _fallback_vitality_bonus := 0.0
 var _vitality_bonus := 0.0
@@ -2138,10 +2140,12 @@ func request_rift_interact() -> bool:
 	if rift_room:
 		open_rift_picker()
 		return true
+	var pre_hp := player.health.health if is_instance_valid(player) and player.health != null else -1.0
 	var res := rift_portal.try_enter(player)
 	if not bool(res.get("ok", false)):
 		notify_rift_rejected(String(res.get("message", RiftPortal.REJECT_MESSAGE)))
 		return true
+	_rift_entry_rollback_hp = pre_hp
 	if campaign:
 		transitioning = true
 		rift_portal_entered.emit(self)
@@ -2151,7 +2155,24 @@ func request_rift_interact() -> bool:
 	return true
 
 
-func open_rift_picker(custom_offers: Array[Dictionary] = []) -> RiftPicker:
+func rollback_rift_portal_entry() -> void:
+	transitioning = false
+	if _rift_entry_rollback_hp > 0.0 and is_instance_valid(player) and player.health != null:
+		player.health.health = clampf(_rift_entry_rollback_hp, 1.0, player.health.max_health)
+	_rift_entry_rollback_hp = -1.0
+	if is_instance_valid(rift_portal):
+		rift_portal.mark_consumed(false)
+		if is_instance_valid(player):
+			rift_portal.refresh_for_player(player)
+
+
+func _roll_deterministic_rift_offers() -> Array[Dictionary]:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = int(abs(run_seed * 131 + (depth + 1) * 7919 + (room_index + 1) * 104729 + rift_reroll_count * 65537 + 0x51F7))
+	return player.boons.rift.roll_offers(rng, 3)
+
+
+func open_rift_picker(custom_offers: Array[Dictionary] = []) -> Node:
 	if fallen or not is_instance_valid(player) or is_instance_valid(rift_selection):
 		return rift_selection
 	var offers: Array[Dictionary] = []
@@ -2159,14 +2180,19 @@ func open_rift_picker(custom_offers: Array[Dictionary] = []) -> RiftPicker:
 		for entry in custom_offers:
 			offers.append(entry.duplicate(true))
 	else:
-		offers = player.boons.rift.roll_offers(_offer_rng, 3)
-	rift_selection = RIFT_PICKER.instantiate() as RiftPicker
-	rift_selection.name = "RiftPicker"
-	rift_selection.chosen.connect(_on_rift_offer_chosen)
-	rift_selection.reroll_requested.connect(_reroll_rift_offers)
-	add_child(rift_selection)
-	rift_selection.setup(offers, rerolls_remaining, "潜意识裂隙  //  混沌契约")
+		offers = _roll_deterministic_rift_offers()
+	rift_picker_requested.emit(self, offers, rerolls_remaining, "潜意识裂隙  //  混沌契约")
 	return rift_selection
+
+
+func attach_rift_picker(picker: Node) -> void:
+	if not is_instance_valid(picker):
+		return
+	rift_selection = picker
+	if picker.has_signal("chosen") and not picker.is_connected("chosen", _on_rift_offer_chosen):
+		picker.connect("chosen", _on_rift_offer_chosen)
+	if picker.has_signal("reroll_requested") and not picker.is_connected("reroll_requested", _reroll_rift_offers):
+		picker.connect("reroll_requested", _reroll_rift_offers)
 
 
 func _on_rift_offer_chosen(offer: Dictionary) -> void:
@@ -2189,9 +2215,11 @@ func _reroll_rift_offers() -> void:
 	if rerolls_remaining <= 0 or not is_instance_valid(rift_selection) or not is_instance_valid(player):
 		return
 	rerolls_remaining -= 1
+	rift_reroll_count += 1
 	reroll_spent.emit(self)
-	var fresh := player.boons.rift.roll_offers(_offer_rng, 3)
-	rift_selection.update_offers(fresh, rerolls_remaining)
+	var fresh := _roll_deterministic_rift_offers()
+	if rift_selection.has_method("update_offers"):
+		rift_selection.call("update_offers", fresh, rerolls_remaining)
 
 
 func notify_rift_rejected(message: String) -> void:

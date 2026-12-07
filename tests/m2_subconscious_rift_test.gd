@@ -46,6 +46,7 @@ func _ready() -> void:
 	await _test_all_eight_blessings()
 	await _test_snapshot_save_restore_and_reset()
 	await _test_picker_hud_and_inspector_ui()
+	await _test_codex_r1_regressions()
 
 	RunDirector.reset_run()
 	print("M2 SUBCONSCIOUS RIFT SUMMARY: %d passed, %d failed" % [_passed, _failed])
@@ -160,7 +161,7 @@ func _test_floor_spawn_and_boss_countdown_invariance() -> void:
 	await _frames(4)
 	_check("Rift transition room spawns 0 enemies", rift_stage.enemies.is_empty())
 	_check("Rift transition room exit door is sealed before choosing contract", not rift_stage.exit_ready)
-	var picker := rift_stage.open_rift_picker()
+	var picker := rift_stage.open_rift_picker() as RiftPicker
 	await _frames(2)
 	_check("Rift transition room opens RiftPicker with 3 offers", is_instance_valid(picker) and picker.offers_snapshot().size() == 3)
 	picker.choose_index(0)
@@ -501,7 +502,7 @@ func _test_picker_hud_and_inspector_ui() -> void:
 	stage.rerolls_remaining = 2
 
 	# Test RiftPicker + reroll.
-	var picker := stage.open_rift_picker()
+	var picker := stage.open_rift_picker() as RiftPicker
 	await _frames(2)
 	var before_offers := picker.offers_snapshot()
 	_check("RiftPicker presents 3 distinct curse-blessing offers", before_offers.size() == 3)
@@ -548,3 +549,181 @@ func _test_picker_hud_and_inspector_ui() -> void:
 
 	stage.queue_free()
 	await _frames(2)
+
+
+func _test_codex_r1_regressions() -> void:
+	var prev_path := MetaProgression.override_path
+	var tmp := ProjectSettings.globalize_path("user://test_m2_4_codex_r1.json")
+	if FileAccess.file_exists(tmp):
+		DirAccess.remove_absolute(tmp)
+	MetaProgression.override_path = tmp
+	MetaProgression.load_save()
+
+	# R1 #2 & #4: RIFT as first exit door never loops back into RIFT; early floor entry returns to next main-line room.
+	RunDirector.reset_run()
+	RunDirector.active = true
+	RunDirector.run_id = "codex_r1_loop"
+	RunDirector.run_seed = 1
+	RunDirector.order = [0, 1, 2, 3]
+	RunDirector.floor_index = 0
+	RunDirector.room_index = 0
+	RunDirector.current_room_type = RunDirector.ROOM_TYPE_COMBAT
+	RunDirector.hp = 90.0
+	RunDirector.pending_doors = [
+		{"index": 0, "room_index": 1, "room_type": "rift", "reward_type": int(DoorRewardMarker.Reward.RIFT), "is_miniboss": false, "label": "潜意识裂隙"},
+	]
+	RunDirector._doors_bound_floor = 0
+	RunDirector._doors_bound_room = 0
+	RunDirector._doors_bound_has_rest = true
+	RunDirector._doors_bound_room_type = RunDirector.ROOM_TYPE_COMBAT
+	var ok_loop := RunDirector.enter_rift_transition(false)
+	var ret_doors := RunDirector.exit_doors_for_current_room()
+	_check("R1 #2/#4: Rift return door strips RIFT type and points to scheduled next room (slot 1)",
+		ok_loop and ret_doors.size() == 1
+		and int(ret_doors[0].room_index) == 1
+		and str(ret_doors[0].room_type) != RunDirector.ROOM_TYPE_RIFT
+		and int(ret_doors[0].reward_type) != int(DoorRewardMarker.Reward.RIFT),
+		"ret=%s" % [ret_doors])
+
+	# R1 #5: Rift reroll persists rerolls + rift_reroll_count on disk so reload preserves rerolled offers.
+	var rift_stage := preload("res://maps/realms/sloth_rest.tscn").instantiate() as RealmStage
+	rift_stage.campaign = true
+	rift_stage.rest_room = false
+	rift_stage.shop_room = false
+	rift_stage.rift_room = true
+	rift_stage.room_type = RunDirector.ROOM_TYPE_RIFT
+	rift_stage.room_index = 0
+	rift_stage.run_seed = RunDirector.run_seed
+	rift_stage.rerolls_remaining = 2
+	rift_stage.skip_entry_reward = true
+	rift_stage.configure_exit_doors(ret_doors)
+	rift_stage.configure_run(0, [], [], 70.0, [])
+	add_child(rift_stage)
+	await _frames(4)
+	RunDirector.current_stage = rift_stage
+	rift_stage.reroll_spent.connect(RunDirector._reroll_spent)
+	var picker := rift_stage.open_rift_picker() as RiftPicker as RiftPicker
+	await _frames(2)
+	picker._request_reroll()
+	await _frames(2)
+	var rerolled_offers := picker.offers_snapshot()
+	picker.close()
+	rift_stage.queue_free()
+	await _frames(2)
+	RunDirector.reset_run()
+	RunDirector.restore_snapshot(MetaProgression.active_run)
+	_check("R1 #5: Reload after Rift reroll preserves rerolls == 1 and rift_reroll_count == 1",
+		RunDirector.rerolls == 1 and RunDirector.rift_reroll_count == 1)
+	var rift_stage_2 := preload("res://maps/realms/sloth_rest.tscn").instantiate() as RealmStage
+	rift_stage_2.campaign = true
+	rift_stage_2.rest_room = false
+	rift_stage_2.shop_room = false
+	rift_stage_2.rift_room = true
+	rift_stage_2.room_type = RunDirector.ROOM_TYPE_RIFT
+	rift_stage_2.room_index = 0
+	rift_stage_2.run_seed = RunDirector.run_seed
+	rift_stage_2.rerolls_remaining = RunDirector.rerolls
+	rift_stage_2.rift_reroll_count = RunDirector.rift_reroll_count
+	rift_stage_2.skip_entry_reward = true
+	rift_stage_2.configure_exit_doors(ret_doors)
+	rift_stage_2.configure_run(0, [], [], 70.0, [])
+	add_child(rift_stage_2)
+	await _frames(4)
+	var picker_2 := rift_stage_2.open_rift_picker() as RiftPicker
+	await _frames(2)
+	_check("R1 #5: Reloaded RiftPicker reproduces exact rerolled 3 offers", picker_2.offers_snapshot() == rerolled_offers)
+	picker_2.close()
+	rift_stage_2.queue_free()
+	await _frames(2)
+
+	# R1 #6: Disk write failure during floor Rift portal entry atomically rolls back HP & portal.
+	var barrier := ProjectSettings.globalize_path("user://test_m2_4_barrier_file")
+	var bf := FileAccess.open(barrier, FileAccess.WRITE)
+	bf.store_string("block")
+	bf.close()
+	MetaProgression.override_path = barrier + "/cannot-save.json"
+	RunDirector.reset_run()
+	RunDirector.active = true
+	RunDirector.run_id = "codex_r1_diskfail"
+	RunDirector.run_seed = 77
+	RunDirector.order = [0, 1, 2, 3]
+	RunDirector.floor_index = 0
+	RunDirector.room_index = 0
+	RunDirector.current_room_type = RunDirector.ROOM_TYPE_COMBAT
+	var fail_stage := await _spawn_combat_stage(true, 100.0)
+	RunDirector.current_stage = fail_stage
+	fail_stage.rift_portal_entered.connect(RunDirector._stage_rift_entered)
+	fail_stage.player.position = fail_stage.rift_portal.position + Vector3(0.0, 0.1, 1.0)
+	await _frames(2)
+	fail_stage.request_rift_interact()
+	await _frames(2)
+	_check("R1 #6: Checkpoint failure rolls back HP to 100 and unconsumes Rift portal",
+		is_equal_approx(fail_stage.player.health.health, 100.0) and not fail_stage.rift_portal.consumed and not fail_stage.transitioning,
+		"hp=%s consumed=%s" % [fail_stage.player.health.health, fail_stage.rift_portal.consumed])
+	fail_stage.queue_free()
+	await _frames(2)
+	if is_instance_valid(RunDirector._save_notice):
+		RunDirector._save_notice.queue_free()
+		RunDirector._save_notice = null
+		RunDirector._save_retry = null
+	DirAccess.remove_absolute(barrier)
+	MetaProgression.override_path = tmp
+	MetaProgression.load_save()
+
+	# R1 #7: cleared_room_keys persists through export/import so reloading a cleared room cannot double-decrement.
+	var stage7 := await _spawn_combat_stage(false, 100.0)
+	var rm7 := stage7.player.boons.rift
+	rm7.accept_offer({"curse_id": "heavy_trigger", "rooms_left": 3, "blessing_id": "aftershock_crit", "tier": 0})
+	rm7.on_combat_room_cleared("0:0", "combat")
+	var exported7 := rm7.export_state()
+	rm7.clear()
+	rm7.import_state(exported7, false)
+	rm7.on_combat_room_cleared("0:0", "combat")
+	_check("R1 #7: Persisted cleared_room_keys blocks duplicate decrement after reload (rooms_left stays 2)",
+		rm7.active_rift_curses.size() == 1 and int(rm7.active_rift_curses[0].rooms_left) == 2)
+
+	# R1 #8: Sloth PULSE burst_damage & burst_radius scale with runaway_pulse.
+	stage7.player.boons.equip(_find_boon("sloth_pulse_amber"))
+	rm7.clear()
+	var base_sb_dmg := stage7.player.boons.scaled_parameter("sloth_pulse_amber", "burst_damage", 60.0)
+	var base_sb_rad := stage7.player.boons.scaled_parameter("sloth_pulse_amber", "burst_radius", 3.0)
+	rm7.grant_completed_blessing("runaway_pulse", RiftManager.TIER_COMMON)
+	var new_sb_dmg := stage7.player.boons.scaled_parameter("sloth_pulse_amber", "burst_damage", 60.0)
+	var new_sb_rad := stage7.player.boons.scaled_parameter("sloth_pulse_amber", "burst_radius", 3.0)
+	_check("R1 #8: Sloth PULSE burst_damage & burst_radius scale +45% under Common runaway_pulse",
+		absf(new_sb_dmg - base_sb_dmg * 1.45) < 0.01 and absf(new_sb_rad - base_sb_rad * 1.45) < 0.01,
+		"dmg=%s rad=%s" % [new_sb_dmg, new_sb_rad])
+
+	# R1 #9: Direct Health hits (e.g. ReloadCharge) roll aftershock_crit in _enemy_before_damage.
+	rm7.clear()
+	for _k in 5:
+		rm7.grant_completed_blessing("aftershock_crit", RiftManager.TIER_EPIC)
+	var direct_ctx := {"source": stage7.player, "damage": 50.0, "proc_depth": 0, "critical": false}
+	stage7.player.boons._enemy_before_damage(direct_ctx)
+	_check("R1 #9: Direct Health damage path (ReloadCharge) triggers aftershock_crit",
+		bool(direct_ctx.critical) and float(direct_ctx.damage) > 50.0)
+
+	# R1 #10: Final duel kill will_shards uses abundant_fissure multiplier (5*1.45=7 + 20*1.45=29 = 36).
+	RunDirector.reset_run()
+	RunDirector.active = true
+	RunDirector.floor_index = 4
+	RunDirector.earned_will = 0
+	rm7.clear()
+	rm7.grant_completed_blessing("abundant_fissure", RiftManager.TIER_COMMON)
+	RunDirector.current_stage = stage7
+	var w_kill := RunDirector.add_earned_will(RunDirector.KILL_WILL)
+	var w_room := RunDirector.add_earned_will(RunDirector.ROOM_WILL)
+	_check("R1 #10: Common abundant_fissure scales KILL_WILL(5->7) + ROOM_WILL(20->29) = 36",
+		w_kill == 7 and w_room == 29 and RunDirector.earned_will == 36)
+
+	# R1 #3: Static dependency check: zone/realm_stage.gd does not reference ui/boon_picker/rift_picker or RiftPicker.
+	var rs_text := FileAccess.get_file_as_string("res://zone/realm_stage.gd")
+	_check("R1 #3: zone/realm_stage.gd has no direct ui/boon_picker/rift_picker or RiftPicker dependency",
+		not rs_text.contains("ui/boon_picker/rift_picker") and not rs_text.contains("RiftPicker"))
+
+	stage7.queue_free()
+	await _frames(2)
+	if FileAccess.file_exists(tmp):
+		DirAccess.remove_absolute(tmp)
+	MetaProgression.override_path = prev_path
+	MetaProgression.load_save()

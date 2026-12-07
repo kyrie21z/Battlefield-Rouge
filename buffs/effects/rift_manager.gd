@@ -543,11 +543,16 @@ func export_state() -> Dictionary:
 	var blessings_copy: Array[Dictionary] = []
 	for entry in completed_rift_blessings:
 		blessings_copy.append(entry.duplicate(true))
+	var cleared_copy: Array[String] = []
+	for k in _cleared_room_keys.keys():
+		cleared_copy.append(String(k))
+	cleared_copy.sort()
 	return {
 		"active_curses": curses_copy,
 		"completed_blessings": blessings_copy,
 		"extra_defiance_charges": extra_defiance_charges,
 		"next_instance_id": _next_instance_id,
+		"cleared_room_keys": cleared_copy,
 	}
 
 
@@ -596,6 +601,11 @@ func import_state(state: Dictionary, heal_max_hp_delta := false) -> void:
 				})
 		extra_defiance_charges = maxi(0, int(state.get("extra_defiance_charges", 0)))
 		_next_instance_id = maxi(1, int(state.get("next_instance_id", active_rift_curses.size() + 1)))
+		var raw_cleared: Variant = state.get("cleared_room_keys", [])
+		if raw_cleared is Array:
+			for raw_key in raw_cleared:
+				if raw_key is String and not String(raw_key).is_empty():
+					_cleared_room_keys[String(raw_key)] = true
 	_ensure_fallback_lethal_guard()
 	_apply_stats(heal_max_hp_delta)
 	changed.emit()
@@ -639,6 +649,13 @@ static func is_valid_state(state: Variant) -> bool:
 	var def_charges: Variant = d.get("extra_defiance_charges", 0)
 	if not (def_charges is int or def_charges is float) or int(def_charges) < 0 or int(def_charges) > MAX_COMPLETED_BLESSINGS or float(def_charges) != float(int(def_charges)):
 		return false
+	if d.has("cleared_room_keys"):
+		var raw_keys: Variant = d.get("cleared_room_keys")
+		if not raw_keys is Array or (raw_keys as Array).size() > 64:
+			return false
+		for rk in raw_keys:
+			if not rk is String or String(rk).is_empty() or String(rk).length() > 32:
+				return false
 	return true
 
 

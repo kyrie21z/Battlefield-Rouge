@@ -89,6 +89,7 @@ var floors_since_pride_offer := 0
 var floor_rift_spawned := false
 var rift_advance_on_exit := true
 var rift_reward_claimed := false
+var rift_reroll_count := 0
 var rift_state: Dictionary = {}
 var pending_doors: Array[Dictionary] = []
 var _doors_bound_floor: int = -1
@@ -184,6 +185,7 @@ func begin_run(value_seed: int = -1, persist_history := true) -> bool:
 	floor_rift_spawned = false
 	rift_advance_on_exit = true
 	rift_reward_claimed = false
+	rift_reroll_count = 0
 	rift_state.clear()
 	pending_doors.clear()
 	_doors_bound_floor = -1
@@ -356,6 +358,7 @@ func _active_run_snapshot() -> Dictionary:
 		"floor_rift_spawned":floor_rift_spawned,
 		"rift_advance_on_exit":rift_advance_on_exit,
 		"rift_reward_claimed":rift_reward_claimed,
+		"rift_reroll_count":rift_reroll_count,
 		"rift_state":rift_state.duplicate(true),
 		"pending_doors":_copy_doors(pending_doors),
 		"defeated":defeated.duplicate(),
@@ -530,6 +533,7 @@ func restore_snapshot(data: Dictionary) -> bool:
 	floor_rift_spawned = bool(data.get("floor_rift_spawned", false))
 	rift_advance_on_exit = bool(data.get("rift_advance_on_exit", true))
 	rift_reward_claimed = bool(data.get("rift_reward_claimed", false))
+	rift_reroll_count = maxi(0, int(data.get("rift_reroll_count", 0)))
 	rift_state = data.get("rift_state", {}).duplicate(true) if data.get("rift_state") is Dictionary else {}
 	pending_doors.clear()
 	if data.has("pending_doors") and data.get("pending_doors") is Array:
@@ -645,6 +649,7 @@ func reset_run() -> void:
 	floor_rift_spawned = false
 	rift_advance_on_exit = true
 	rift_reward_claimed = false
+	rift_reroll_count = 0
 	rift_state.clear()
 	pending_doors.clear()
 	_doors_bound_floor = -1
@@ -751,7 +756,7 @@ func final_duel_defeated(stage: Node, actor: Enemy) -> void:
 	var id := actor.get_instance_id()
 	if not _rewarded_kills.has(id):
 		_rewarded_kills[id] = true
-		earned_will += KILL_WILL
+		add_earned_will(KILL_WILL)
 	var room_key := "4:0"
 	if not _rewarded_rooms.has(room_key):
 		_rewarded_rooms[room_key] = true
@@ -1174,6 +1179,8 @@ func install_stage(packed: PackedScene) -> Error:
 				next.set("shop_room", false)
 				if "rift_reward_claimed" in next:
 					next.set("rift_reward_claimed", rift_reward_claimed)
+				if "rift_reroll_count" in next:
+					next.set("rift_reroll_count", rift_reroll_count)
 		if "rift_portal_enabled" in next:
 			next.set("rift_portal_enabled", should_spawn_floor_rift())
 		if "is_miniboss" in next:
@@ -1271,6 +1278,9 @@ func _reward_selected(stage: Node, card: BoonData) -> void:
 func _reroll_spent(stage: Node) -> void:
 	if stage == current_stage:
 		rerolls = maxi(0,int(stage.rerolls_remaining))
+		if current_room_type == ROOM_TYPE_RIFT and "rift_reroll_count" in stage:
+			rift_reroll_count = clampi(int(stage.get("rift_reroll_count")), 0, 32)
+			_checkpoint_active_run()
 		changed.emit()
 
 func _resonance_upgraded(stage: Node, _card: BoonData, _from_lv: int, _to_lv: int) -> void:
@@ -1356,12 +1366,18 @@ func _on_pride_reward_granted(_card_id: String, payload: Dictionary) -> void:
 func _stage_rift_entered(stage: Node) -> void:
 	if stage != current_stage or _transitioning or _dead or not active:
 		return
+	var prev_hp := hp
 	capture_player(stage.player)
 	rerolls = int(stage.rerolls_remaining)
-	var was_cleared := bool(stage.get("cleared"))
-	if not enter_rift_transition(was_cleared):
-		if stage.has_method("cancel_exit_transition"):
-			stage.call("cancel_exit_transition")
+	if not enter_rift_transition(true):
+		if stage.has_method("rollback_rift_portal_entry"):
+			stage.call("rollback_rift_portal_entry")
+			if "player" in stage and stage.get("player") is Player:
+				hp = (stage.get("player") as Player).health.health
+		else:
+			hp = prev_hp
+			if stage.has_method("cancel_exit_transition"):
+				stage.call("cancel_exit_transition")
 		return
 	_transitioning = true
 	_load_current.call_deferred(_epoch)
@@ -1375,14 +1391,20 @@ func _stage_rift_accepted(stage: Node, _entry: Dictionary) -> void:
 		capture_player(stage.get("player"))
 	if "rerolls_remaining" in stage:
 		rerolls = clampi(int(stage.get("rerolls_remaining")), 0, 10)
+	if "rift_reroll_count" in stage:
+		rift_reroll_count = clampi(int(stage.get("rift_reroll_count")), 0, 32)
 	_checkpoint_active_run()
 	changed.emit()
 
 
+static func _is_rift_door(door: Dictionary) -> bool:
+	return int(door.get("reward_type", -1)) == int(DoorRewardMarker.Reward.RIFT) or str(door.get("room_type", "")) == ROOM_TYPE_RIFT
+
+
 ## Transitions into the quiet shattered-mirror Rift transition room WITHOUT advancing
-## `room_index` (never consumes the floor Boss countdown). Builds a single return exit
-## door pointing to the originally scheduled next room (or current room if entered early).
-func enter_rift_transition(entered_after_clear := true, return_door_override: Dictionary = {}) -> bool:
+## `room_index` (never consumes the floor Boss countdown). Builds a single non-RIFT return
+## exit door pointing to the originally scheduled next main-line room.
+func enter_rift_transition(_entered_after_clear := true, return_door_override: Dictionary = {}) -> bool:
 	if not active or _dead or floor_index >= 4 or current_room_type == ROOM_TYPE_RIFT:
 		return false
 	var old_room_type := current_room_type
@@ -1391,6 +1413,7 @@ func enter_rift_transition(entered_after_clear := true, return_door_override: Di
 	var old_floor_rift := floor_rift_spawned
 	var old_advance := rift_advance_on_exit
 	var old_claimed := rift_reward_claimed
+	var old_reroll_count := rift_reroll_count
 	var old_doors := _copy_doors(pending_doors)
 	var old_doors_floor := _doors_bound_floor
 	var old_doors_room := _doors_bound_room
@@ -1399,19 +1422,21 @@ func enter_rift_transition(entered_after_clear := true, return_door_override: Di
 	var old_pending := _pending_checkpoint.duplicate(true)
 
 	var return_door: Dictionary = return_door_override.duplicate(true)
+	if not return_door.is_empty() and _is_rift_door(return_door):
+		return_door.clear()
 	if return_door.is_empty():
-		if entered_after_clear:
-			var existing := exit_doors_for_current_room()
-			if not existing.is_empty():
-				return_door = existing[0].duplicate(true)
-			else:
-				var target_slot := room_index + 1
-				if room_index == ROOM_COMBAT_4 and not has_rest_room():
-					target_slot = ROOM_BOSS
-				var target_type := _default_room_type_for(target_slot)
-				return_door = _door_entry(0, target_slot, target_type, current_realm() if target_type == ROOM_TYPE_COMBAT else -1, false)
-		else:
-			return_door = _door_entry(0, room_index, ROOM_TYPE_COMBAT, room_reward_for(), false)
+		var existing := exit_doors_for_current_room()
+		for cand in existing:
+			if not _is_rift_door(cand):
+				return_door = cand.duplicate(true)
+				break
+	if return_door.is_empty():
+		var target_slot := room_index + 1
+		if room_index == ROOM_COMBAT_4 and not has_rest_room():
+			target_slot = ROOM_BOSS
+		target_slot = clampi(target_slot, 0, ROOM_BOSS)
+		var target_type := _default_room_type_for(target_slot)
+		return_door = _door_entry(0, target_slot, target_type, current_realm() if target_type == ROOM_TYPE_COMBAT else -1, false)
 	return_door["index"] = 0
 	if str(return_door.get("label", "")).is_empty():
 		return_door["label"] = "归返主线"
@@ -1420,8 +1445,9 @@ func enter_rift_transition(entered_after_clear := true, return_door_override: Di
 	current_room_type = ROOM_TYPE_RIFT
 	current_room_reward = int(DoorRewardMarker.Reward.RIFT)
 	current_is_miniboss = false
-	rift_advance_on_exit = entered_after_clear
+	rift_advance_on_exit = true
 	rift_reward_claimed = false
+	rift_reroll_count = 0
 	pending_doors = [return_door]
 	_doors_bound_floor = floor_index
 	_doors_bound_room = room_index
@@ -1435,6 +1461,7 @@ func enter_rift_transition(entered_after_clear := true, return_door_override: Di
 		floor_rift_spawned = old_floor_rift
 		rift_advance_on_exit = old_advance
 		rift_reward_claimed = old_claimed
+		rift_reroll_count = old_reroll_count
 		pending_doors = old_doors
 		_doors_bound_floor = old_doors_floor
 		_doors_bound_room = old_doors_room
@@ -1457,7 +1484,7 @@ func _stage_exit(stage: Node, chosen_door: Dictionary = {}) -> void:
 		else:
 			stage.transitioning = false
 		return
-	if int(chosen_door.get("reward_type", -1)) == int(DoorRewardMarker.Reward.RIFT) or str(chosen_door.get("room_type", "")) == ROOM_TYPE_RIFT:
+	if current_room_type != ROOM_TYPE_RIFT and _is_rift_door(chosen_door):
 		if not RiftPortal.can_player_enter(stage.player):
 			if stage.has_method("notify_rift_rejected"):
 				stage.call("notify_rift_rejected", RiftPortal.REJECT_MESSAGE)
@@ -1466,10 +1493,13 @@ func _stage_exit(stage: Node, chosen_door: Dictionary = {}) -> void:
 			else:
 				stage.transitioning = false
 			return
+		var pre_hp: float = float(stage.player.health.health)
 		stage.player.health.apply_rift_cost(RiftPortal.ENTRY_HP_COST, 1.0)
 		capture_player(stage.player)
 		rerolls = int(stage.rerolls_remaining)
 		if not enter_rift_transition(true):
+			stage.player.health.health = pre_hp
+			hp = pre_hp
 			if stage.has_method("cancel_exit_transition"):
 				stage.call("cancel_exit_transition")
 			else:
@@ -1512,6 +1542,7 @@ func advance_room(chosen_door: Dictionary = {}) -> bool:
 	var old_floor_rift := floor_rift_spawned
 	var old_rift_advance := rift_advance_on_exit
 	var old_rift_claimed := rift_reward_claimed
+	var old_rift_reroll_count := rift_reroll_count
 	var old_doors := _copy_doors(pending_doors)
 	var old_doors_floor := _doors_bound_floor
 	var old_doors_room := _doors_bound_room
@@ -1530,6 +1561,7 @@ func advance_room(chosen_door: Dictionary = {}) -> bool:
 		floor_rift_spawned = false
 		rift_advance_on_exit = true
 		rift_reward_claimed = false
+		rift_reroll_count = 0
 		floor_index += 1
 		room_index = ROOM_COMBAT_1
 		current_room_type = ROOM_TYPE_COMBAT
@@ -1554,6 +1586,7 @@ func advance_room(chosen_door: Dictionary = {}) -> bool:
 		room_index = next_room
 		rift_advance_on_exit = true
 		rift_reward_claimed = false
+		rift_reroll_count = 0
 		if room_index == ROOM_REST:
 			current_room_type = ROOM_TYPE_REST
 			current_room_reward = -1
@@ -1592,6 +1625,7 @@ func advance_room(chosen_door: Dictionary = {}) -> bool:
 		floor_rift_spawned = old_floor_rift
 		rift_advance_on_exit = old_rift_advance
 		rift_reward_claimed = old_rift_claimed
+		rift_reroll_count = old_rift_reroll_count
 		pending_doors = old_doors
 		_doors_bound_floor = old_doors_floor
 		_doors_bound_room = old_doors_room

@@ -804,6 +804,8 @@ func _valid_active_run(run: Dictionary,settled: Dictionary,legacy_rooms := false
 		return false
 	if run.has("rift_reward_claimed") and not run.get("rift_reward_claimed") is bool:
 		return false
+	if run.has("rift_reroll_count") and not _valid_integer(run.get("rift_reroll_count"),0,32):
+		return false
 	if run.has("rift_state") and not RiftManager.is_valid_state(run.get("rift_state")):
 		return false
 	if run.has("pending_doors"):

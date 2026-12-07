@@ -458,9 +458,9 @@ func scaled_parameter(boon_id: String, key: String, fallback: float) -> float:
 		var level := get_boon_level(boon_id)
 		val = _scale_param_value(card, key, base_val, level)
 	if card.slot == BoonData.Slot.PULSE and rift != null:
-		if key == "damage":
+		if key == "damage" or key == "burst_damage":
 			val *= rift.pulse_damage_multiplier()
-		elif key == "blast_radius" or key == "field_radius" or key == "range" or key == "homing_range":
+		elif key == "blast_radius" or key == "field_radius" or key == "burst_radius" or key == "range" or key == "homing_range":
 			val *= rift.pulse_radius_multiplier()
 	return val
 
@@ -825,7 +825,8 @@ func dispatch(event: StringName, context: Dictionary) -> void:
 		effect.on_event(event, context)
 	if rift != null:
 		rift.on_event(event, context)
-	if event == &"hit_before" and not context.get("critical", false):
+	if event == &"hit_before" and not context.get("critical", false) and not context.get("rift_crit_checked", false):
+		context["rift_crit_checked"] = true
 		var depth := int(context.get("proc_depth", 0))
 		var chance := 0.0
 		if depth == 0:
@@ -890,6 +891,22 @@ func _enemy_before_damage(context: Dictionary) -> void:
 	# Direct Health callers (reload shockwaves, environmental abilities) still
 	# participate, while a context already passed through hit_before cannot double.
 	_scale_outgoing_damage(context)
+	if rift != null and context.get("source") == player:
+		if not context.get("rift_post_dash_applied", false):
+			var dash_mul := rift.post_dash_damage_multiplier()
+			if dash_mul > 1.0:
+				context.damage = float(context.get("damage", 0.0)) * dash_mul
+				context["rift_post_dash_applied"] = true
+		if not context.get("critical", false) and not context.get("rift_crit_checked", false):
+			context["rift_crit_checked"] = true
+			var bonus := rift.aftershock_crit_bonus()
+			if bonus > 0.0:
+				var depth := int(context.get("proc_depth", 0))
+				var chance := (stats.get_value(Stats.CRIT_CHANCE) + float(context.get("crit_chance_add", 0.0))) if depth == 0 else bonus
+				if chance > 0.0 and rng.randf() < chance:
+					context.critical = true
+					context.critical_multiplier = stats.get_value(Stats.CRIT_MULTIPLIER)
+					context.damage *= context.critical_multiplier * float(context.get("critical_damage_scale", 1.0))
 	dispatch(&"enemy_damage_before", context)
 
 func _scale_outgoing_damage(context: Dictionary) -> void:

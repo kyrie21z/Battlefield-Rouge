@@ -6,6 +6,7 @@ const SLOT_SHORT: Array[String] = ["枪", "刃", "步", "脉"]
 const PANIC_BANNER_HALF_WIDTH := 178.0
 
 const RESONANCE_PICKER := preload("res://ui/boon_picker/resonance_picker.tscn")
+const RIFT_PICKER := preload("res://ui/boon_picker/rift_picker.tscn")
 
 var stage: RealmStage
 var settings: GameSettings
@@ -182,6 +183,8 @@ func _ready() -> void:
 		stage.shop_purchase_failed.connect(_on_shop_purchase_failed)
 	if stage.has_signal("rift_entry_rejected"):
 		stage.rift_entry_rejected.connect(_on_rift_entry_rejected)
+	if stage.has_signal("rift_picker_requested"):
+		stage.rift_picker_requested.connect(_on_rift_picker_requested)
 
 
 func _build_top_left_plaque() -> void:
@@ -856,6 +859,16 @@ func _on_resonance_requested(target_stage: RealmStage, offers: Array[BoonData], 
 	var delta := int(target_stage.get("pending_resonance_delta")) if "pending_resonance_delta" in target_stage else 1
 	picker.setup(offers, target_stage.player.boons, title, maxi(delta, 1))
 	target_stage.attach_resonance_picker(picker)
+
+
+func _on_rift_picker_requested(target_stage: RealmStage, offers: Array[Dictionary], rerolls: int, title: String) -> void:
+	if target_stage != stage or offers.is_empty():
+		return
+	var picker := RIFT_PICKER.instantiate() as RiftPicker
+	picker.name = "RiftPicker"
+	target_stage.add_child(picker)
+	picker.setup(offers, rerolls, title)
+	target_stage.attach_rift_picker(picker)
 
 
 func _on_shop_item_purchased(_stage: RealmStage, _slot_index: int, item_kind: int, price: int, payload: Dictionary) -> void:

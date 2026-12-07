@@ -7,6 +7,13 @@ var weapon: Weapon
 var ricochets_left := 1
 var ricochet_multiplier := 1.6
 var _base_damage := 0.0
+var hammer_shot_flags: Dictionary = {}
+
+const _HAMMER_SNAPSHOT_KEYS := [
+	"finale_six", "rail_hammer", "resonant_third", "blade_synergy_shield",
+	"double_barrel", "double_barrel_shield_mul", "is_rail_slug",
+	"ammo_cost", "was_ads",
+]
 
 static func launch(owner_manager: BoonManager, shot: Dictionary) -> WrathProjectile:
 	var bullet := WrathProjectile.new()
@@ -18,6 +25,10 @@ static func launch(owner_manager: BoonManager, shot: Dictionary) -> WrathProject
 	bullet._base_damage = bullet.damage
 	bullet.max_distance = bullet.weapon.data.max_range
 	bullet.tint = Projectile.realm_tint(&"wrath")
+	bullet.hammer_shot_flags = {"async_projectile": true}
+	for key in _HAMMER_SNAPSHOT_KEYS:
+		if shot.has(key):
+			bullet.hammer_shot_flags[key] = shot[key]
 	bullet._collect_exclusions(owner_manager.player)
 	owner_manager.player.get_parent().add_child(bullet)
 	# shot.origin is the camera (eye) position for a real shot, so the visible
@@ -59,7 +70,8 @@ func _physics_process(delta: float) -> void:
 				"hitbox": box, "position": hit.position, "direction": direction, "damage": amount,
 				"base_damage": amount, "body_part": box.body_part, "kind": &"gun", "tag": &"wrath_gun",
 				"proc_depth": 0, "critical": false, "critical_multiplier": 1.0, "cancelled": false,
-				"damage_scaled": true, "wrath_ricochet_applied": ricochets_left == 0}
+				"damage_scaled": true, "wrath_ricochet_applied": ricochets_left == 0,
+				"shot_flags": hammer_shot_flags}
 			manager.dispatch(&"hit_before", ctx)
 			if is_instance_valid(weapon):
 				weapon._hammer(&"hit_before", ctx)

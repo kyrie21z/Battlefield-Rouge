@@ -1119,7 +1119,7 @@ func _shoot_ray(origin: Vector3, direction: Vector3) -> void:
 				"target": hitbox.health.get_parent(), "health": hitbox.health, "hitbox": hitbox,
 				"position": hit.position, "direction": direction, "damage": damage, "base_damage": damage,
 				"body_part": hitbox.body_part, "critical": false, "critical_multiplier": 1.0, "cancelled": false,
-				"damage_scaled": true}
+				"damage_scaled": true, "shot_flags": _shot_context}
 			_boon(&"hit_before", ctx)
 			_hammer(&"hit_before", ctx)
 			var hp_before := hitbox.health.health

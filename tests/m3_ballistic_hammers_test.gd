@@ -917,6 +917,36 @@ func _test_exclusions_and_combos() -> void:
 			1000.0 - rf1.health.health, 1000.0 - rf2.health.health,
 			int(player.weapon.ballistic_hammers.telemetry["overpen_shrapnel_bolts"])
 		])
+	rf1.queue_free()
+	rf2.queue_free()
+
+	# 7) Async Wrath Projectile isolation: firing Finale Six (shot B) while non-finale Wrath shot A
+	#    is still in flight must NOT leak finale_six crit onto shot A.
+	player.equip_weapon("obsidian_pistol", 1)
+	player.set_active_hammers(["pistol_finale_six"])
+	player._visual_kick = Vector2.ZERO
+	player._kick_left = 0.0
+	var wrath_gun := load("res://buffs/resources/wrath/wrath_gun_cannon.tres") as BoonData
+	player.boons.equip(wrath_gun)
+	var target_a := _spawn_dummy(root, Vector3(0.0, 0.0, -25.0), 1000.0)
+	var target_b := _spawn_dummy(root, Vector3(6.0, 0.0, -25.0), 1000.0)
+	await step_frames(2)
+	player.weapon.ammo = 2
+	player.aim_at(target_a.body_hitbox.global_position)
+	player.weapon._cooldown = 0.0
+	player.weapon.try_fire() # Shot A (ammo 2 -> 1, non-finale, in flight ~0.28s)
+	await step_frames(11)    # ~0.18s elapsed: A still in flight!
+	player._visual_kick = Vector2.ZERO
+	player._kick_left = 0.0
+	player.aim_at(target_b.body_hitbox.global_position)
+	player.weapon._cooldown = 0.0
+	player.weapon.try_fire() # Shot B (ammo 1 -> 0, Finale Six!)
+	await step_frames(28)    # Both projectiles land.
+	var dmg_a := 1000.0 - target_a.health.health
+	var dmg_b := 1000.0 - target_b.health.health
+	check("Async Wrath Projectile isolation: non-finale shot A stays non-crit (~80) while finale shot B crits (>=155)",
+		dmg_a >= 75.0 and dmg_a <= 95.0 and dmg_b >= 155.0,
+		"dmg_a=%.1f dmg_b=%.1f" % [dmg_a, dmg_b])
 
 	_cleanup_arena(arena)
 	await step_frames(2)

@@ -466,6 +466,7 @@ func _on_query_spread(ctx: Dictionary) -> void:
 
 func _on_fire_before(ctx: Dictionary) -> void:
 	_shot_hit_any_enemy = false
+	ctx["was_ads"] = weapon.aiming and weapon.can_ads()
 
 	# --- Pistol H4 next-shot +80% empower ---
 	if _deflect_empowered_shots > 0 and has(PISTOL_DEFLECT_RELOAD):
@@ -617,8 +618,9 @@ func _on_fire_after(ctx: Dictionary) -> void:
 	if bool(ctx.get("finale_six", false)):
 		_fire_finale_echo_salvo(ctx)
 
-	# Rifle H3 Zero Suppression: a complete miss resets resonance streak.
-	if has(RIFLE_ZERO_SUPPRESSION) and not _shot_hit_any_enemy:
+	# Rifle H3 Zero Suppression: a synchronous hitscan miss resets resonance streak.
+	# Async projectile replacements (e.g. Wrath) settle on impact instead of fire_after.
+	if has(RIFLE_ZERO_SUPPRESSION) and not bool(ctx.get("cancel_primary", false)) and not _shot_hit_any_enemy:
 		_suppression_streak = 0
 		_suppression_target_id = 0
 
@@ -664,7 +666,7 @@ func _on_reload_finished(_ctx: Dictionary) -> void:
 func _on_hit_before(ctx: Dictionary) -> void:
 	if int(ctx.get("proc_depth", 0)) != 0:
 		return
-	var shot := weapon._shot_context
+	var shot: Dictionary = ctx.get("shot_flags", weapon._shot_context)
 
 	# Pistol H1 Finale Six: guaranteed crit on final round.
 	if bool(shot.get("finale_six", false)):
@@ -695,7 +697,7 @@ func _on_hit_before(ctx: Dictionary) -> void:
 
 func _on_hit_after(ctx: Dictionary) -> void:
 	var proc_depth := int(ctx.get("proc_depth", 0))
-	var shot := weapon._shot_context
+	var shot: Dictionary = ctx.get("shot_flags", weapon._shot_context)
 
 	# Pistol H6 Exec Refund: weakpoint or critical kill immediately refunds 2 rounds & resets cooldown.
 	if has(PISTOL_EXEC_REFUND) and bool(ctx.get("killed", false)):
@@ -724,8 +726,13 @@ func _on_hit_after(ctx: Dictionary) -> void:
 			)
 
 		# Rifle H3 Zero Suppression: 5 consecutive hits on same target -> free ammo + up to 1.45x fire rate.
-		if has(RIFLE_ZERO_SUPPRESSION) and not _shot_hit_any_enemy:
-			_shot_hit_any_enemy = true
+		var is_async_proj := bool(shot.get("async_projectile", false))
+		var already_counted := bool(shot.get("_suppression_counted", false)) if is_async_proj else _shot_hit_any_enemy
+		if has(RIFLE_ZERO_SUPPRESSION) and not already_counted:
+			if is_async_proj:
+				shot["_suppression_counted"] = true
+			else:
+				_shot_hit_any_enemy = true
 			var tid := target.get_instance_id()
 			if tid == _suppression_target_id:
 				_suppression_streak += 1
@@ -733,8 +740,9 @@ func _on_hit_after(ctx: Dictionary) -> void:
 				_suppression_target_id = tid
 				_suppression_streak = 1
 			if _suppression_streak > SUPPRESSION_THRESHOLD:
-				if _shot_spent_ammo > 0:
-					weapon.ammo = mini(weapon.ammo + _shot_spent_ammo, weapon.magazine_capacity())
+				var spent_ammo := maxi(int(shot.get("ammo_cost", _shot_spent_ammo)), 0)
+				if spent_ammo > 0:
+					weapon.ammo = mini(weapon.ammo + spent_ammo, weapon.magazine_capacity())
 					weapon.ammo_changed.emit(weapon.ammo, weapon.reserve)
 					telemetry["suppression_free_shots"] = int(telemetry["suppression_free_shots"]) + 1
 				var flow_stacks := _suppression_streak - SUPPRESSION_THRESHOLD
@@ -742,7 +750,8 @@ func _on_hit_after(ctx: Dictionary) -> void:
 				weapon._cooldown = weapon._cooldown / rate_mul
 
 		# Rifle H6 Shatter Overpen: ADS hit erupts 3 x 45% shrapnel behind the 1st target.
-		if has(RIFLE_SHATTER_OVERPEN) and weapon.aiming and weapon.can_ads() \
+		var shot_was_ads := bool(shot.get("was_ads", weapon.aiming and weapon.can_ads()))
+		if has(RIFLE_SHATTER_OVERPEN) and shot_was_ads \
 				and not bool(shot.get("_overpen_spawned", false)):
 			shot["_overpen_spawned"] = true
 			_fire_overpen_shrapnel(ctx, target)

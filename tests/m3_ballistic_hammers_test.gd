@@ -837,6 +837,8 @@ func _test_exclusions_and_combos() -> void:
 	# 3) Combo: Shotgun H3 + H5 (Blade Synergy + Double Barrel).
 	player.equip_weapon("shotgun", 1)
 	player.set_active_hammers(["shotgun_double_barrel", "shotgun_blade_synergy"])
+	player._visual_kick = Vector2.ZERO
+	player._kick_left = 0.0
 	var e_sh := _spawn_dummy(root, Vector3(0.0, 0.0, -3.0), 2000.0, 600.0)
 	await step_frames(2)
 	player.aim_at(e_sh.body_hitbox.global_position)
@@ -854,6 +856,8 @@ func _test_exclusions_and_combos() -> void:
 	# 4) Combo: Shotgun H1 + H6 (Rail Slug direct hit triggers heavy 0.6s delayed detonation + stagger).
 	player.equip_weapon("shotgun", 1)
 	player.set_active_hammers(["shotgun_rail_slug", "shotgun_delayed_detonate"])
+	player._visual_kick = Vector2.ZERO
+	player._kick_left = 0.0
 	var e_sl := _spawn_dummy(root, Vector3(0.0, 0.0, -10.0), 2000.0)
 	await step_frames(2)
 	player.aim_at(e_sl.body_hitbox.global_position)

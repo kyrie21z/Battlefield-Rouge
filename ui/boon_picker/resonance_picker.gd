@@ -1,5 +1,5 @@
 class_name ResonancePicker
-extends CanvasLayer
+extends RewardPicker
 ## Paused 3-pick-1 Pom upgrade overlay (Scheme B: Architectural Editorial ivory cards).
 ## Displays live Lv.N -> Lv.N+1 before/after diffs computed by BoonManager.preview_upgrade().
 
@@ -19,9 +19,7 @@ const UPGRADE_GREEN_BG := Color("ecf8f0")
 const IDLE_HINT := "以心智共振推升已有赐福阶位   ·   按 1 / 2 / 3 选择强化"
 
 var manager: BoonManager
-var _offered: Array[BoonData] = []
 var _previews: Dictionary = {}
-var _buttons: Array[Button] = []
 var _tweens: Array[Tween] = []
 var _selected := false
 var _completed := false

@@ -5,6 +5,8 @@ extends CanvasLayer
 const SLOT_SHORT: Array[String] = ["枪", "刃", "步", "脉"]
 const PANIC_BANNER_HALF_WIDTH := 178.0
 
+const RESONANCE_PICKER := preload("res://ui/boon_picker/resonance_picker.tscn")
+
 var stage: RealmStage
 var settings: GameSettings
 var vitals: Vitals
@@ -155,6 +157,7 @@ func _ready() -> void:
 	_root.move_child(pause_menu, _root.get_child_count() - 1)
 	stage.wave_spawned.connect(_on_wave_spawned)
 	stage.rest_healed.connect(_on_rest_healed)
+	stage.resonance_requested.connect(_on_resonance_requested)
 	stage.resonance_upgraded.connect(_on_resonance_upgraded)
 	stage.resonance_fallback_granted.connect(_on_resonance_fallback)
 
@@ -754,6 +757,15 @@ func _on_rest_healed(_stage: RealmStage, amount: float) -> void:
 	else:
 		_wave_notice.text = "心绪已平复  ·  生命已满"
 	_wave_notice_left = 2.6
+
+
+func _on_resonance_requested(target_stage: RealmStage, offers: Array[BoonData], title: String) -> void:
+	if target_stage != stage or offers.is_empty():
+		return
+	var picker := RESONANCE_PICKER.instantiate() as ResonancePicker
+	target_stage.add_child(picker)
+	picker.setup(offers, target_stage.player.boons, title)
+	target_stage.attach_resonance_picker(picker)
 
 
 func _on_resonance_upgraded(_stage: RealmStage, card: BoonData, from_lv: int, to_lv: int) -> void:

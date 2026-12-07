@@ -36,8 +36,13 @@ func _ready() -> void:
 	RunDirector.begin_run(202612, false)
 
 	var stage := STAGE_SCENE.instantiate() as RealmStage
+	stage.campaign = true
+	stage.skip_entry_reward = true
 	stage.room_reward = DoorRewardMarker.Reward.RESONANCE
 	stage.run_seed = 202612
+	RunDirector.current_stage = stage
+	stage.resonance_fallback_granted.connect(RunDirector._resonance_fallback_granted)
+	stage.resonance_upgraded.connect(RunDirector._resonance_upgraded)
 	add_child(stage)
 	await get_tree().process_frame
 	await get_tree().process_frame

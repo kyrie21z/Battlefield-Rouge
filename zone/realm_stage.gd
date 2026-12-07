@@ -6,6 +6,7 @@ signal enemy_defeated(stage: RealmStage, actor: Enemy)
 signal realm_defeated(stage: RealmStage)
 signal exit_requested(stage: RealmStage)
 signal reward_selected(stage: RealmStage, card: BoonData)
+signal resonance_requested(stage: RealmStage, offers: Array[BoonData], title: String)
 signal resonance_upgraded(stage: RealmStage, card: BoonData, from_level: int, to_level: int)
 signal resonance_fallback_granted(stage: RealmStage, reward_kind: StringName, amount: int, message: String)
 signal reroll_spent(stage: RealmStage)
@@ -43,9 +44,9 @@ const ESCORT_SCENES := [
 const SHARD := preload("res://zone/psyche_shard_pickup.tscn")
 const PLAYER := preload("res://actors/player/player.tscn")
 const PICKER := preload("res://ui/boon_picker/boon_picker.tscn")
-const RESONANCE_PICKER := preload("res://ui/boon_picker/resonance_picker.tscn")
 const DOOR_MARKER := preload("res://zone/door/door_reward_marker.tscn")
 const RESONANCE_FALLBACK_DUST := 60
+const RESONANCE_FALLBACK_HEALTH := 25.0
 ## Optional room reward override (-1 = default realm boon offer; e.g. DoorRewardMarker.Reward.RESONANCE).
 @export var room_reward: int = -1
 var player: Player
@@ -57,9 +58,10 @@ var boss_drop_position := Vector3.ZERO
 var shard: PsycheShardPickup
 var boss_defeated := false
 var hud: RealmHUD
-var selection: BoonPicker
-var resonance_selection: ResonancePicker
+var selection: RewardPicker
+var resonance_selection: RewardPicker
 var reward_marker: DoorRewardMarker
+var _fallback_vitality_bonus := 0.0
 var gate: Node3D
 var cleared := false
 var exit_ready := false
@@ -842,16 +844,28 @@ func _offer_resonance_reward() -> void:
 	_reward_context = "resonance"
 	var offers := BoonOffers.pick_resonance(player.boons, _offer_rng, 3)
 	if offers.is_empty():
-		RunDirector.add_mind_dust(RESONANCE_FALLBACK_DUST)
-		var msg := "无可强化赐福 · 转为保底奖励 +%d 思绪尘" % RESONANCE_FALLBACK_DUST
-		resonance_fallback_granted.emit(self, &"mind_dust", RESONANCE_FALLBACK_DUST, msg)
+		if campaign:
+			var dust_msg := "无可强化赐福 · 转为保底奖励 +%d 思绪尘" % RESONANCE_FALLBACK_DUST
+			resonance_fallback_granted.emit(self, &"mind_dust", RESONANCE_FALLBACK_DUST, dust_msg)
+		else:
+			_fallback_vitality_bonus += RESONANCE_FALLBACK_HEALTH
+			player.stats.set_modifier(&"resonance_fallback_vitality", {Stats.MAX_HEALTH: {"add": _fallback_vitality_bonus}})
+			var hp_msg := "无可强化赐福 · 转为保底奖励 +%d 最大生命" % int(RESONANCE_FALLBACK_HEALTH)
+			resonance_fallback_granted.emit(self, &"max_health", int(RESONANCE_FALLBACK_HEALTH), hp_msg)
 		_finish_reward()
 		return
-	resonance_selection = RESONANCE_PICKER.instantiate() as ResonancePicker
-	add_child(resonance_selection)
-	resonance_selection.setup(offers, player.boons, "%s · 心智共振" % TITLES[realm])
-	resonance_selection.upgraded.connect(_resonance_chosen)
-	resonance_selection.skipped.connect(_reward_skipped)
+	resonance_requested.emit(self, offers, "%s · 心智共振" % TITLES[realm])
+
+
+func attach_resonance_picker(picker: RewardPicker) -> void:
+	if picker == null:
+		return
+	selection = picker
+	resonance_selection = picker
+	if picker.has_signal("upgraded"):
+		picker.connect("upgraded", _resonance_chosen)
+	if picker.has_signal("skipped"):
+		picker.connect("skipped", _reward_skipped)
 
 
 func _resonance_chosen(card: BoonData, from_lv: int, to_lv: int) -> void:
@@ -1097,7 +1111,7 @@ func _on_player_died(_source: Node) -> void:
 		geometry.call("stop_audio")
 	if is_instance_valid(selection):
 		selection.dismiss_for_transition()
-	if is_instance_valid(resonance_selection):
+	if is_instance_valid(resonance_selection) and resonance_selection != selection:
 		resonance_selection.dismiss_for_transition()
 	get_tree().paused = false
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE

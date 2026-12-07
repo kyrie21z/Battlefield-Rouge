@@ -448,17 +448,11 @@ func scaled_stat_modifiers(card: BoonData, level: int = -1) -> Dictionary:
 
 
 func _param_scaling_spec(card: BoonData, key: String) -> Dictionary:
-	if POM_FORBIDDEN_KEYS.has(key):
+	if POM_FORBIDDEN_KEYS.has(key) or not SAFE_PARAM_SCALING.has(key):
 		return {}
-	if not card.pom_keys.is_empty():
-		if not card.pom_keys.has(key):
-			return {}
-		if SAFE_PARAM_SCALING.has(key):
-			return SAFE_PARAM_SCALING[key]
-		var inferred_mode := &"mul" if key.ends_with("_multiplier") or key.ends_with("_scale") else &"flat"
-		var inferred_fmt := &"mul_x" if inferred_mode == &"mul" else &"num"
-		return {"mode": inferred_mode, "label": key, "format": inferred_fmt}
-	return SAFE_PARAM_SCALING.get(key, {})
+	if not card.pom_keys.is_empty() and not card.pom_keys.has(key):
+		return {}
+	return SAFE_PARAM_SCALING[key]
 
 
 func _scale_param_value(card: BoonData, key: String, base_val: float, level: int) -> float:
@@ -913,6 +907,10 @@ func set_modifier(source: StringName, modifiers: Dictionary, duration: float = 0
 func remove_modifier(source: StringName) -> void:
 	_modifiers.erase(source)
 	stats.remove_modifier(source)
+
+
+func modifier_remaining(source: StringName) -> float:
+	return maxf(0.0, float(_modifiers.get(source, 0.0))) if _modifiers.has(source) else 0.0
 
 func set_status(enemy: Node, source: StringName, duration: float, move_scale: float = 1.0,
 		time_scale: float = 1.0, stun: bool = false, windup_scale: float = 1.0, block_shield_regen: bool = false, attack_scale: float = 1.0) -> void:

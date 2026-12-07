@@ -612,6 +612,12 @@ func is_rest_room() -> bool:
 func is_boss_room() -> bool:
 	return floor_index < 4 and room_index == ROOM_BOSS
 
+func room_reward_for(_floor_idx: int = -1, room_idx: int = -1) -> int:
+	var target_room := room_index if room_idx < 0 else room_idx
+	if floor_index < 4 and target_room == ROOM_COMBAT_2:
+		return int(DoorRewardMarker.Reward.RESONANCE)
+	return -1
+
 func scene_path() -> String:
 	if floor_index >= 4:
 		return THRESHOLD
@@ -703,6 +709,8 @@ func install_stage(packed: PackedScene) -> Error:
 		next.set("rerolls_remaining",rerolls)
 		if "skip_entry_reward" in next:
 			next.set("skip_entry_reward",floor_index == 0 and room_index == 0 and entry_reward_claimed)
+		if "room_reward" in next:
+			next.set("room_reward",room_reward_for())
 		next.configure_run(floor_index,deprivations,shards,hp,boons,boon_levels)
 		next.realm_defeated.connect(_realm_defeated)
 		next.enemy_defeated.connect(_enemy_defeated)
@@ -716,6 +724,8 @@ func install_stage(packed: PackedScene) -> Error:
 		next.reroll_spent.connect(_reroll_spent)
 		if next.has_signal("resonance_upgraded"):
 			next.connect("resonance_upgraded", _resonance_upgraded)
+		if next.has_signal("resonance_fallback_granted"):
+			next.connect("resonance_fallback_granted", _resonance_fallback_granted)
 	elif next.has_signal("title_requested"):
 		next.connect("title_requested", _stage_title, CONNECT_DEFERRED)
 	var previous := get_tree().current_scene
@@ -768,6 +778,12 @@ func _resonance_upgraded(stage: Node, _card: BoonData, _from_lv: int, _to_lv: in
 		return
 	capture_player(stage.player)
 	changed.emit()
+
+func _resonance_fallback_granted(stage: Node, reward_kind: StringName, amount: int, _message: String) -> void:
+	if stage != current_stage or not active or _dead:
+		return
+	if reward_kind == &"mind_dust" and amount > 0:
+		add_mind_dust(amount)
 
 func _stage_exit(stage: Node) -> void:
 	if stage != current_stage or _transitioning or _dead or not active:

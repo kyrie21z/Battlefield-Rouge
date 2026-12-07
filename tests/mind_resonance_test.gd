@@ -20,6 +20,8 @@ const WRATH_GUN := preload("res://buffs/resources/wrath/wrath_gun_cannon.tres")
 const WRATH_BLADE := preload("res://buffs/resources/wrath/wrath_blade_sweep.tres")
 const WRATH_DASH := preload("res://buffs/resources/wrath/wrath_dash_ram.tres")
 const WRATH_DESPERATION := preload("res://buffs/resources/wrath/wrath_desperation.tres")
+const WRATH_RETALIATION := preload("res://buffs/resources/wrath/wrath_retaliation.tres")
+const FEAR_EVERY_SHADOW := preload("res://buffs/resources/fear/every_shadow.tres")
 const FEAR_DISTANT := preload("res://buffs/resources/fear/distant_terror.tres")
 const SLOTH_DROWSY := preload("res://buffs/resources/sloth/sloth_drowsy.tres")
 const SLOTH_ETERNAL := preload("res://buffs/resources/sloth/sloth_eternal.tres")
@@ -128,7 +130,7 @@ func _test_curve_immutability_and_whitelist() -> void:
 	_check("Fear BLADE clock_theme stat is never scaled",
 		is_equal_approx(player.stats.get_value(Stats.CLOCK_THEME), 2.0))
 
-	# Custom card testing explicit pom_keys vs forbidden blacklist
+	# Custom card testing explicit pom_keys strict allowlist vs unknown/forbidden keys
 	var custom := BoonData.new()
 	custom.id = "test_pom_custom"
 	custom.name = "测试共振卡"
@@ -141,18 +143,22 @@ func _test_curve_immutability_and_whitelist() -> void:
 		Stats.DAMAGE: {"mul": 1.2},
 	}
 	custom.parameters = {
-		"custom_power": 50.0,
+		"damage": 50.0,
+		"pulse_cooldown": 5.0,
+		"invulnerability_frames": 8.0,
 		"cooldown": 6.0,
 		"invuln_duration": 0.5,
 		"damage_taken": 0.7,
 	}
-	custom.pom_keys = ["custom_power", "cooldown", "invuln_duration", "damage_taken"]
+	custom.pom_keys = ["damage", "pulse_cooldown", "invulnerability_frames", "cooldown", "invuln_duration", "damage_taken"]
 	bm.equip(custom)
 	bm.upgrade_boon(custom.id, 1) # Lv2 (1.40x)
-	_check("Custom pom_keys scales positive custom_power (50 -> 70)",
-		is_equal_approx(bm.scaled_parameter(custom.id, "custom_power", 50.0), 70.0))
-	_check("Forbidden cooldown/invuln/damage_taken blocked even if listed in pom_keys",
-		is_equal_approx(bm.scaled_parameter(custom.id, "cooldown", 6.0), 6.0)
+	_check("Custom pom_keys scales registered safe key damage (50 -> 70)",
+		is_equal_approx(bm.scaled_parameter(custom.id, "damage", 50.0), 70.0))
+	_check("Unregistered/forbidden keys (pulse_cooldown, invulnerability_frames, cooldown, invuln_duration, damage_taken) blocked even in pom_keys",
+		is_equal_approx(bm.scaled_parameter(custom.id, "pulse_cooldown", 5.0), 5.0)
+		and is_equal_approx(bm.scaled_parameter(custom.id, "invulnerability_frames", 8.0), 8.0)
+		and is_equal_approx(bm.scaled_parameter(custom.id, "cooldown", 6.0), 6.0)
 		and is_equal_approx(bm.scaled_parameter(custom.id, "invuln_duration", 0.5), 0.5)
 		and is_equal_approx(bm.scaled_parameter(custom.id, "damage_taken", 0.7), 0.7))
 	_check("Forbidden stat_modifiers (DAMAGE_TAKEN / SHIELD_COOLDOWN) blocked while DAMAGE scales",
@@ -233,6 +239,41 @@ func _test_live_refresh_combat_and_cleanup() -> void:
 	_check("Dynamic trait WRATH_DESPERATION immediately refreshes Stats.DAMAGE on upgrade (1.60 -> 1.84)",
 		is_equal_approx(dmg_lv1, 1.60) and is_equal_approx(dmg_lv2, 1.84),
 		"lv1=%.3f lv2=%.3f" % [dmg_lv1, dmg_lv2])
+
+	# Live dynamic trait refresh while ALREADY active: fear_every_shadow at 40% HP
+	bm.clear()
+	bm.equip(FEAR_EVERY_SHADOW)
+	player.health.health = player.health.max_health * 0.40
+	bm.dispatch(&"damage_after", {"resolved_damage": 1.0})
+	var move_lv1 := player.stats.get_value(Stats.MOVE_SPEED)
+	bm.upgrade_boon(FEAR_EVERY_SHADOW.id, 1) # Lv2: 1 + 0.25*1.4 = 1.35
+	var move_lv2 := player.stats.get_value(Stats.MOVE_SPEED)
+	_check("Active FEAR_EVERY_SHADOW immediately refreshes Stats.MOVE_SPEED on upgrade (1.25 -> 1.35)",
+		is_equal_approx(move_lv1, 1.25) and is_equal_approx(move_lv2, 1.35),
+		"lv1=%.3f lv2=%.3f" % [move_lv1, move_lv2])
+
+	# Live timed modifier refresh while ALREADY active: wrath_retaliation after enemy hit
+	bm.clear()
+	player.health.health = player.health.max_health
+	bm.equip(WRATH_RETALIATION)
+	var attacker := CharacterBody3D.new()
+	attacker.add_to_group("enemies")
+	var att_hp := Health.new()
+	att_hp.name = "Health"
+	attacker.add_child(att_hp)
+	zone.add_child(attacker)
+	bm.register_enemy(attacker)
+	bm.dispatch(&"damage_after", {"resolved_damage": 10.0, "source": attacker})
+	var ret_lv1 := player.stats.get_value(Stats.DAMAGE)
+	var rem_before := bm.modifier_remaining(&"wrath_retaliation")
+	bm.upgrade_boon(WRATH_RETALIATION.id, 1) # Lv2: 1 + 0.4*1.4 = 1.56
+	var ret_lv2 := player.stats.get_value(Stats.DAMAGE)
+	var rem_after := bm.modifier_remaining(&"wrath_retaliation")
+	attacker.queue_free()
+	_check("Active WRATH_RETALIATION immediately refreshes Stats.DAMAGE on upgrade (1.40 -> 1.56) and keeps timer",
+		is_equal_approx(ret_lv1, 1.40) and is_equal_approx(ret_lv2, 1.56)
+		and rem_before > 0.0 and is_equal_approx(rem_after, rem_before),
+		"lv1=%.3f lv2=%.3f rem=%.2f->%.2f" % [ret_lv1, ret_lv2, rem_before, rem_after])
 
 	# Real BoonEffect combat damage test: SORROW_PULSE wave damage Lv1 vs Lv2 on fresh enemies
 	# (Sorrow surge applies erosion stacks before dealing damage: Lv1=40*(1+0.2)=48, Lv2=56*(1+0.3)=72.8)
@@ -382,7 +423,8 @@ func _test_snapshot_persistence_and_reset() -> void:
 
 
 func _test_offer_counts_fallback_and_realm_stage() -> void:
-	# 4a. Test 0 / 1 / 2 / 5 upgradeable cards draw
+	# 4a. Standalone RealmStage 0-card fallback must NOT mutate inactive RunDirector
+	RunDirector.reset_run()
 	var stage := REALM_STAGE_SCENE.instantiate() as RealmStage
 	stage.room_reward = DoorRewardMarker.Reward.RESONANCE
 	stage.run_seed = 777123
@@ -399,14 +441,11 @@ func _test_offer_counts_fallback_and_realm_stage() -> void:
 	var pick0 := BoonOffers.pick_resonance(bm, rng, 3)
 	_check("0 upgradeable cards -> pick_resonance returns empty without crash", pick0.is_empty())
 
-	# 0-card fallback end-to-end in RealmStage
-	RunDirector.reset_run()
-	RunDirector.begin_run(777123, false)
-	var dust_before := RunDirector.mind_dust
 	var fallback_events: Array = []
 	stage.resonance_fallback_granted.connect(func(_s, kind, amount, msg):
 		fallback_events.append({"kind": kind, "amount": amount, "msg": msg})
 	)
+	var hp_before_standalone := stage.player.health.max_health
 	# Clear all encounter waves to trigger RESONANCE orb arrival end-to-end
 	for _wave_pass in 10:
 		if stage.cleared:
@@ -422,28 +461,27 @@ func _test_offer_counts_fallback_and_realm_stage() -> void:
 
 	stage.claim_talent()
 	await get_tree().process_frame
-	_check("0-card RESONANCE fallback skips empty picker, stays unpaused, grants +60 Mind Dust, unlocks gate",
+	_check("Standalone 0-card RESONANCE fallback never mutates inactive RunDirector, grants +25 max HP, unlocks gate",
 		not is_instance_valid(stage.resonance_selection)
 		and not get_tree().paused
-		and RunDirector.mind_dust == dust_before + RealmStage.RESONANCE_FALLBACK_DUST
+		and RunDirector.mind_dust == 0
+		and is_equal_approx(stage.player.health.max_health, hp_before_standalone + 25.0)
 		and fallback_events.size() == 1
 		and stage.exit_ready,
-		"dust=%d events=%d exit=%s" % [RunDirector.mind_dust, fallback_events.size(), str(stage.exit_ready)])
+		"dust=%d hp=%.1f->%.1f exit=%s" % [RunDirector.mind_dust, hp_before_standalone, stage.player.health.max_health, str(stage.exit_ready)])
 
-	# 1 card
+	# 1 / 2 / 5 upgradeable cards draw + HUD-opened ResonancePicker
 	bm.clear()
 	bm.equip(SLOTH_GUN)
 	var pick1 := BoonOffers.pick_resonance(bm, rng, 3)
 	_check("1 upgradeable card -> pick_resonance returns exact 1 card",
 		pick1.size() == 1 and pick1[0].id == SLOTH_GUN.id)
 
-	# 2 cards
 	bm.equip(FEAR_BLADE)
 	var pick2 := BoonOffers.pick_resonance(bm, rng, 3)
 	_check("2 upgradeable cards -> pick_resonance returns both without duplicates",
 		pick2.size() == 2 and pick2[0].id != pick2[1].id)
 
-	# 5 cards (test multiple draws for uniqueness & size 3)
 	bm.equip(SORROW_DASH)
 	bm.equip(WRATH_PULSE)
 	bm.equip(WRATH_DESPERATION)
@@ -460,7 +498,7 @@ func _test_offer_counts_fallback_and_realm_stage() -> void:
 			seen[c.id] = true
 	_check("5 upgradeable cards -> pick_resonance always draws 3 distinct cards", unique_ok)
 
-	# End-to-end ResonancePicker interaction in RealmStage
+	# End-to-end HUD-opened ResonancePicker interaction in RealmStage
 	stage.exit_ready = false
 	var upgraded_events: Array = []
 	stage.resonance_upgraded.connect(func(_s, card, from_lv, to_lv):
@@ -468,8 +506,9 @@ func _test_offer_counts_fallback_and_realm_stage() -> void:
 	)
 	stage.trigger_resonance_reward()
 	await get_tree().process_frame
-	_check("trigger_resonance_reward opens ResonancePicker with 3 cards and pauses game",
+	_check("trigger_resonance_reward opens ResonancePicker via RealmHUD with 3 cards and pauses game",
 		is_instance_valid(stage.resonance_selection)
+		and stage.selection == stage.resonance_selection
 		and stage.resonance_selection._offered.size() == 3
 		and get_tree().paused)
 	var chosen_card := stage.resonance_selection._offered[0]
@@ -483,13 +522,61 @@ func _test_offer_counts_fallback_and_realm_stage() -> void:
 		and upgraded_events[0].id == chosen_card.id
 		and stage.exit_ready)
 
-	# BuildInspector snapshot exposes levels
 	if is_instance_valid(stage.hud) and is_instance_valid(stage.hud.inspector):
 		var insp_snap := stage.hud.inspector.snapshot()
 		var levels_dict: Dictionary = insp_snap.get("levels", {})
 		_check("BuildInspector snapshot includes updated boon levels",
 			int(levels_dict.get(chosen_card.id, 0)) == lv_before + 1)
 
-	RunDirector.reset_run()
 	stage.queue_free()
+	await get_tree().process_frame
+
+	# 4b. Official RunDirector campaign path: ROOM_COMBAT_2 injects RESONANCE + +60 Mind Dust fallback
+	RunDirector.reset_run()
+	RunDirector.begin_run(888123, false)
+	RunDirector.room_index = RunDirector.ROOM_COMBAT_2
+	var camp_packed := load(RunDirector.scene_path()) as PackedScene
+	var camp_stage := camp_packed.instantiate() as RealmStage
+	camp_stage.campaign = true
+	camp_stage.room_reward = RunDirector.room_reward_for()
+	RunDirector.current_stage = camp_stage
+	camp_stage.resonance_fallback_granted.connect(RunDirector._resonance_fallback_granted)
+	camp_stage.resonance_upgraded.connect(RunDirector._resonance_upgraded)
+	add_child(camp_stage)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_check("RunDirector official ROOM_COMBAT_2 injects DoorRewardMarker.Reward.RESONANCE",
+		camp_stage.room_reward == DoorRewardMarker.Reward.RESONANCE)
+	camp_stage.player.boons.clear()
+	var camp_dust_before := RunDirector.mind_dust
+	for _wave_pass in 10:
+		if camp_stage.cleared:
+			break
+		for actor in camp_stage.enemies.duplicate():
+			if is_instance_valid(actor) and not actor.health.is_dead():
+				actor.health.apply_damage(99999.0, Hitbox.BodyPart.BODY, camp_stage.player)
+		await get_tree().process_frame
+		await get_tree().process_frame
+	camp_stage.claim_talent()
+	await get_tree().process_frame
+	_check("Campaign 0-card RESONANCE fallback grants +60 Mind Dust via RunDirector and unlocks gate",
+		RunDirector.mind_dust == camp_dust_before + RealmStage.RESONANCE_FALLBACK_DUST
+		and not is_instance_valid(camp_stage.resonance_selection)
+		and camp_stage.exit_ready,
+		"dust=%d->%d" % [camp_dust_before, RunDirector.mind_dust])
+
+	# Campaign RESONANCE upgrade updates RunDirector.boon_levels
+	camp_stage.player.boons.equip(SLOTH_GUN)
+	camp_stage.exit_ready = false
+	camp_stage.trigger_resonance_reward()
+	await get_tree().process_frame
+	_check("Campaign RESONANCE opens ResonancePicker with equipped boon",
+		is_instance_valid(camp_stage.resonance_selection) and camp_stage.resonance_selection._offered.size() == 1)
+	camp_stage.resonance_selection._choose(camp_stage.resonance_selection._offered[0])
+	await get_tree().process_frame
+	_check("Campaign RESONANCE choice syncs upgraded boon_levels to RunDirector",
+		int(RunDirector.boon_levels.get(SLOTH_GUN.id, 0)) == 2)
+
+	RunDirector.reset_run()
+	camp_stage.queue_free()
 	await get_tree().process_frame

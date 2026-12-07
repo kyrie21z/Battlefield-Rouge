@@ -51,6 +51,10 @@ func on_event(event: StringName, ctx: Dictionary) -> void:
 		&"boon_upgraded":
 			if frenzy_stacks > 0 and manager.has(FRENZY):
 				_refresh_frenzy()
+			if manager.has(RETALIATION):
+				var ret_rem := manager.modifier_remaining(&"wrath_retaliation")
+				if ret_rem > 0.0:
+					manager.set_modifier(&"wrath_retaliation", {Stats.DAMAGE: {"mul": host._parameter(RETALIATION, "damage_multiplier", 1.4)}}, ret_rem)
 	_refresh_desperation()
 
 func tick(delta: float) -> void:

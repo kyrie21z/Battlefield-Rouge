@@ -488,6 +488,77 @@ func _test_r1_p1_regressions() -> void:
 	_check(MetaProgression.reality_anchors == anchors_start + 1, "R1-P1#4: idempotent flush never double-grants")
 	RunDirector.reset_run()
 
+	# R2-P1#3b: SlothMire ResinBall honors h4 (+30%) via flight_time shortening & real travel distance
+	var mire_holder := Node3D.new()
+	add_child(mire_holder)
+	var mire_scene := preload("res://actors/enemy/sloth/sloth_mire.tscn")
+	var mire_base := mire_scene.instantiate() as SlothMire
+	var mire_h4 := mire_scene.instantiate() as SlothMire
+	mire_holder.add_child(mire_base)
+	mire_holder.add_child(mire_h4)
+	await _frames(2)
+	mire_h4.apply_edict_haste(1.30)
+	var ball_base := SlothMire.ResinBall.new()
+	ball_base.source = mire_base
+	ball_base.origin = Vector3(0, 1.5, 0)
+	ball_base.landing_point = Vector3(0, 0.0, 10.0)
+	ball_base.flight_time = 1.3
+	ball_base.arc_height = 2.0
+	ball_base.speed = 10.0
+	mire_holder.add_child(ball_base)
+	ball_base.global_position = ball_base.origin
+	Events.projectile_registered.emit(ball_base)
+
+	var ball_h4 := SlothMire.ResinBall.new()
+	ball_h4.source = mire_h4
+	ball_h4.origin = Vector3(4, 1.5, 0)
+	ball_h4.landing_point = Vector3(4, 0.0, 10.0)
+	ball_h4.flight_time = 1.3
+	ball_h4.arc_height = 2.0
+	ball_h4.speed = 10.0
+	mire_holder.add_child(ball_h4)
+	ball_h4.global_position = ball_h4.origin
+	Events.projectile_registered.emit(ball_h4)
+
+	_check(is_equal_approx(ball_h4.flight_time, 1.3 / 1.30), "R2-P1#3b: ResinBall flight_time divided by h4 1.30 (got %.3f)" % ball_h4.flight_time)
+	for _i in 15:
+		await get_tree().physics_frame
+	var dist_base := ball_base.global_position.z - ball_base.origin.z
+	var dist_h4 := ball_h4.global_position.z - ball_h4.origin.z
+	_check(dist_h4 > dist_base * 1.20, "R2-P1#3b: H4 ResinBall travels further in equal frames (base=%.3f h4=%.3f)" % [dist_base, dist_h4])
+	mire_holder.queue_free()
+	await _frames(2)
+
+	# R2-P1#4b: Boss kill during transient disk failure -> disk recovers -> direct return_to_title -> cold reload confirms bounty claimed
+	MetaProgression.reset_profile()
+	MetaProgression.record_archive(-1, false, true)
+	MetaProgression.set_edict_rank("h3", 1, true)
+	RunDirector.begin_run(5511, false)
+	var a0 := MetaProgression.reality_anchors
+	var r_title := RunDirector.current_realm()
+	var s_title := EdictCatalog.boss_slot_for_realm(r_title)
+	RunDirector.room_index = RunDirector.ROOM_BOSS
+	DirAccess.make_dir_recursive_absolute(tmp_abs)
+	_check(RunDirector.defeat_realm(r_title), "R2-P1#4b: defeat_realm succeeds under transient write block")
+	_check(RunDirector.pending_bounty_claims.size() == 1, "R2-P1#4b: bounty queued while disk blocked")
+	DirAccess.remove_absolute(tmp_abs)
+	# Directly invoke real return_to_title() path without advancing floor
+	var dummy_scene := Node.new()
+	get_tree().root.add_child(dummy_scene)
+	var prev_scene := get_tree().current_scene
+	get_tree().current_scene = dummy_scene
+	RunDirector.return_to_title()
+	await _frames(2)
+	var spawned_title := get_tree().current_scene
+	get_tree().current_scene = prev_scene
+	if is_instance_valid(spawned_title) and spawned_title != prev_scene:
+		spawned_title.queue_free()
+	_check(RunDirector.pending_bounty_claims.is_empty(), "R2-P1#4b: pending bounty flushed on real return_to_title")
+	_check(MetaProgression.load_save(), "R2-P1#4b: cold reload succeeds")
+	_check(MetaProgression.bounty_slot_claimed(RunDirector.run_weapon_id, 1, s_title), "R2-P1#4b: bounty marked in cold-reloaded save")
+	_check(MetaProgression.reality_anchors == a0 + 1, "R2-P1#4b: anchor granted in cold-reloaded save")
+	RunDirector.reset_run()
+
 
 func _test_v2_backward_compat_migration() -> void:
 	# Simulate an older v2 payload lacking selected_heat_ranks & heat_bounties

@@ -2460,10 +2460,13 @@ func _depart_from_hub(hub: StasisHub) -> void:
 	_load_current(_epoch, true)
 
 func return_to_title() -> void:
+	flush_pending_bounties()
 	if (_dead or completed) and not settle_rewards():
 		return
 	if active and not _dead and not completed and not _flush_pending_checkpoint():
 		return
+	if not pending_bounty_claims.is_empty() and active and not _dead and not completed:
+		_checkpoint_active_run()
 	var title := (load(TITLE_ENTRY) as PackedScene).instantiate()
 	title.set("allow_cli_bypass", false)
 	_install_noncombat_scene(title)

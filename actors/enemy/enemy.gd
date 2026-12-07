@@ -772,9 +772,16 @@ func _ensure_affix_driver() -> void:
 func _handle_registered_projectile(projectile: Node) -> void:
 	if not is_instance_valid(projectile):
 		return
-	if not bool(projectile.get_meta("edict_speed_scaled", false)) and not is_equal_approx(edict_haste_scale, 1.0) and "speed" in projectile:
-		projectile.set("speed", float(projectile.get("speed")) * edict_haste_scale)
-		projectile.set_meta("edict_speed_scaled", true)
+	if not bool(projectile.get_meta("edict_speed_scaled", false)) and not is_equal_approx(edict_haste_scale, 1.0):
+		var scaled_any := false
+		if "speed" in projectile:
+			projectile.set("speed", float(projectile.get("speed")) * edict_haste_scale)
+			scaled_any = true
+		if "flight_time" in projectile and float(projectile.get("flight_time")) > 0.0:
+			projectile.set("flight_time", maxf(0.05, float(projectile.get("flight_time")) / edict_haste_scale))
+			scaled_any = true
+		if scaled_any:
+			projectile.set_meta("edict_speed_scaled", true)
 	if elite_affix != &"split_shot" or state == State.DEAD or not is_inside_tree():
 		return
 	if bool(projectile.get_meta("elite_split_child", false)):

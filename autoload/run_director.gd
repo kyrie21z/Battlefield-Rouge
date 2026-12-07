@@ -88,6 +88,7 @@ var pending_doors: Array[Dictionary] = []
 var _doors_bound_floor: int = -1
 var _doors_bound_room: int = -1
 var _doors_bound_has_rest := true
+var _doors_bound_room_type: String = ""
 ## Optional inter-floor transition hook reserved for M4 keepsake swapping.
 var inter_floor_hook: Callable = Callable()
 ## Depth scaling is a three-axis vector and never depends on realm identity:
@@ -176,6 +177,7 @@ func begin_run(value_seed: int = -1, persist_history := true) -> bool:
 	_doors_bound_floor = -1
 	_doors_bound_room = -1
 	_doors_bound_has_rest = true
+	_doors_bound_room_type = ""
 	defeated.clear()
 	deprivations.clear()
 	shards.clear()
@@ -453,9 +455,11 @@ func restore_snapshot(data: Dictionary) -> bool:
 		_doors_bound_floor = floor_index
 		_doors_bound_room = room_index
 		_doors_bound_has_rest = has_rest_room()
+		_doors_bound_room_type = current_room_type
 	else:
 		_doors_bound_floor = -1
 		_doors_bound_room = -1
+		_doors_bound_room_type = ""
 		_refresh_pending_doors()
 	hp = float(data.get("hp",MetaProgression.maximum_health()))
 	boons = restored_boons
@@ -545,6 +549,7 @@ func reset_run() -> void:
 	_doors_bound_floor = -1
 	_doors_bound_room = -1
 	_doors_bound_has_rest = true
+	_doors_bound_room_type = ""
 	hp = -1.0
 	run_seed = 0
 	order.clear()
@@ -807,7 +812,8 @@ func _shuffle_doors(rng: RandomNumberGenerator, doors: Array[Dictionary]) -> voi
 ## (at least once every 2 floors).
 func generate_exit_doors(target_floor: int = -1, target_room: int = -1,
 		shop_visited_override = null, pride_offered_override = null,
-		since_pride_override = null, active_deprivations = null) -> Array[Dictionary]:
+		since_pride_override = null, active_deprivations = null,
+		room_type_override = null) -> Array[Dictionary]:
 	var f := floor_index if target_floor < 0 else target_floor
 	var r := room_index if target_room < 0 else target_room
 	if f >= 4 or order.size() != 4:
@@ -816,6 +822,8 @@ func generate_exit_doors(target_floor: int = -1, target_room: int = -1,
 	var shop_visited := floor_shop_visited if shop_visited_override == null else bool(shop_visited_override)
 	var pride_offered := floor_pride_offered if pride_offered_override == null else bool(pride_offered_override)
 	var since_pride := floors_since_pride_offer if since_pride_override == null else int(since_pride_override)
+	var eff_room_type := current_room_type if room_type_override == null else str(room_type_override)
+	var in_shop := (target_room < 0 or r == room_index) and eff_room_type == ROOM_TYPE_SHOP
 	var realm := order[f]
 	var rng := RandomNumberGenerator.new()
 	var seed_mix: int = run_seed + (f + 1) * 7919 + (r + 1) * 104729 + realm * 131
@@ -857,7 +865,8 @@ func generate_exit_doors(target_floor: int = -1, target_room: int = -1,
 			_shuffle_doors(rng, doors)
 		ROOM_BRANCH:
 			# Room 3 clear -> 2-3 doors into Room 4 with Shop guarantee & Pride anti-drought.
-			var need_shop := not shop_visited
+			# A Room 3 Crown Supply Shop always opens exactly 2 exit doors.
+			var need_shop := not shop_visited and not in_shop
 			var need_pride := since_pride >= 1 and not pride_offered
 			if need_shop:
 				used[int(DoorRewardMarker.Reward.SHOP)] = true
@@ -865,15 +874,22 @@ func generate_exit_doors(target_floor: int = -1, target_room: int = -1,
 			if need_pride or (not pride_offered and rng.randf() < 0.35):
 				used[int(DoorRewardMarker.Reward.PRIDE)] = true
 				doors.append(_door_entry(doors.size(), ROOM_COMBAT_4, ROOM_TYPE_COMBAT, int(DoorRewardMarker.Reward.PRIDE), false))
-			var target_count := maxi(doors.size(), 3 if rng.randf() < 0.65 else 2)
-			target_count = clampi(target_count, 2, 3)
+			var target_count := 2 if in_shop else clampi(maxi(doors.size(), 3 if rng.randf() < 0.65 else 2), 2, 3)
 			while doors.size() < target_count:
 				var reward := _pick_unique_reward(rng, CORE_GROWTH_REWARDS, used)
 				doors.append(_door_entry(doors.size(), ROOM_COMBAT_4, ROOM_TYPE_COMBAT, reward, false))
 			_shuffle_doors(rng, doors)
 		ROOM_COMBAT_4:
-			# Room 4 clear -> Room 5 Rest Sanctuary while Sloth lives, else straight to Boss!
-			if has_rest:
+			# Room 4 clear -> Room 5 Rest Sanctuary while Sloth lives, else straight to Boss.
+			# A Room 4 Crown Supply Shop opens 2 legal exits while preserving Rest/Boss routing.
+			if in_shop:
+				if has_rest:
+					doors.append(_door_entry(0, ROOM_REST, ROOM_TYPE_REST, -1, false, "静息石室"))
+					doors.append(_door_entry(1, ROOM_BOSS, ROOM_TYPE_BOSS, -1, false, "直闯首领"))
+				else:
+					doors.append(_door_entry(0, ROOM_BOSS, ROOM_TYPE_BOSS, -1, false, "首领门扉"))
+					doors.append(_door_entry(1, ROOM_BOSS, ROOM_TYPE_BOSS, -1, false, "首领侧门"))
+			elif has_rest:
 				doors.append(_door_entry(0, ROOM_REST, ROOM_TYPE_REST, -1, false, "静息石室"))
 			else:
 				doors.append(_door_entry(0, ROOM_BOSS, ROOM_TYPE_BOSS, -1, false, "首领门扉"))
@@ -892,11 +908,13 @@ func _refresh_pending_doors() -> void:
 		_doors_bound_floor = floor_index
 		_doors_bound_room = room_index
 		_doors_bound_has_rest = has_rest_room()
+		_doors_bound_room_type = current_room_type
 		return
 	pending_doors = generate_exit_doors()
 	_doors_bound_floor = floor_index
 	_doors_bound_room = room_index
 	_doors_bound_has_rest = has_rest_room()
+	_doors_bound_room_type = current_room_type
 	for door in pending_doors:
 		if int(door.get("reward_type", -1)) == int(DoorRewardMarker.Reward.PRIDE):
 			floor_pride_offered = true
@@ -907,7 +925,8 @@ func exit_doors_for_current_room() -> Array[Dictionary]:
 	if floor_index >= 4:
 		return []
 	if pending_doors.is_empty() or _doors_bound_floor != floor_index \
-			or _doors_bound_room != room_index or _doors_bound_has_rest != has_rest_room():
+			or _doors_bound_room != room_index or _doors_bound_has_rest != has_rest_room() \
+			or _doors_bound_room_type != current_room_type:
 		_refresh_pending_doors()
 	return _copy_doors(pending_doors)
 
@@ -1040,6 +1059,8 @@ func install_stage(packed: PackedScene) -> Error:
 			next.connect("room_reward_granted", _room_reward_granted)
 		if next.has_signal("shop_item_purchased"):
 			next.connect("shop_item_purchased", _shop_item_purchased)
+		if next.has_signal("shop_transaction_settled"):
+			next.connect("shop_transaction_settled", _shop_transaction_settled)
 	elif next.has_signal("title_requested"):
 		next.connect("title_requested", _stage_title, CONNECT_DEFERRED)
 	var previous := get_tree().current_scene
@@ -1080,8 +1101,6 @@ func _reward_selected(stage: Node, card: BoonData) -> void:
 	if floor_index == 0 and room_index == 0 and not entry_reward_claimed and stage.get("cleared") != true:
 		entry_reward_claimed = true
 		_checkpoint_active_run()
-	elif bool(stage.get("shop_room")) and active:
-		_checkpoint_active_run()
 	changed.emit()
 
 func _reroll_spent(stage: Node) -> void:
@@ -1093,8 +1112,6 @@ func _resonance_upgraded(stage: Node, _card: BoonData, _from_lv: int, _to_lv: in
 	if stage != current_stage or _dead:
 		return
 	capture_player(stage.player)
-	if bool(stage.get("shop_room")) and active:
-		_checkpoint_active_run()
 	changed.emit()
 
 func _shop_item_purchased(stage: Node, slot_index: int, _item_kind: int, _price: int, payload: Dictionary) -> void:
@@ -1106,9 +1123,22 @@ func _shop_item_purchased(stage: Node, slot_index: int, _item_kind: int, _price:
 	if hp_add > 0.0:
 		bonus_max_health += hp_add
 	if int(payload.get("reroll_add", 0)) > 0 and "rerolls_remaining" in stage:
-		rerolls = maxi(0, int(stage.get("rerolls_remaining")))
+		rerolls = clampi(int(stage.get("rerolls_remaining")), 0, 10)
 	if "player" in stage and stage.get("player") is Player:
 		capture_player(stage.get("player"))
+	# Defer disk checkpoint for picker-backed shop items (Boon / Pride / Resonance)
+	# until the player settles the picker so quitting mid-selection never swallows dust.
+	if not bool(payload.get("deferred_picker", false)):
+		_checkpoint_active_run()
+	changed.emit()
+
+func _shop_transaction_settled(stage: Node) -> void:
+	if stage != current_stage or not active or _dead:
+		return
+	if "player" in stage and stage.get("player") is Player:
+		capture_player(stage.get("player"))
+	if "rerolls_remaining" in stage:
+		rerolls = clampi(int(stage.get("rerolls_remaining")), 0, 10)
 	_checkpoint_active_run()
 	changed.emit()
 
@@ -1175,6 +1205,7 @@ func advance_room(chosen_door: Dictionary = {}) -> bool:
 	var old_doors_floor := _doors_bound_floor
 	var old_doors_room := _doors_bound_room
 	var old_doors_rest := _doors_bound_has_rest
+	var old_doors_type := _doors_bound_room_type
 	var old_fragment_state := fragment_state.duplicate(true)
 	var old_pending := _pending_checkpoint.duplicate(true)
 	var crossed_floor := false
@@ -1195,7 +1226,7 @@ func advance_room(chosen_door: Dictionary = {}) -> bool:
 	else:
 		var door := chosen_door if not chosen_door.is_empty() else _default_exit_door()
 		var next_room := room_index + 1
-		if room_index == ROOM_COMBAT_4 and not has_rest_room():
+		if room_index == ROOM_COMBAT_4 and (not has_rest_room() or int(door.get("room_index", -1)) == ROOM_BOSS or str(door.get("room_type", "")) == ROOM_TYPE_BOSS):
 			next_room = ROOM_BOSS
 		elif room_index == ROOM_REST:
 			next_room = ROOM_BOSS
@@ -1239,6 +1270,7 @@ func advance_room(chosen_door: Dictionary = {}) -> bool:
 		_doors_bound_floor = old_doors_floor
 		_doors_bound_room = old_doors_room
 		_doors_bound_has_rest = old_doors_rest
+		_doors_bound_room_type = old_doors_type
 		fragment_state = old_fragment_state
 		_pending_checkpoint = old_pending
 		settlement_error = MetaProgression.last_error if not MetaProgression.last_error.is_empty() else "无法保存当前进度"

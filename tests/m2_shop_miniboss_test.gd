@@ -36,6 +36,7 @@ func _ready() -> void:
 	await _test_shop_save_reload_consistency()
 	await _test_miniboss_four_realms_and_stats()
 	await _test_miniboss_rewards_rare_and_double_resonance()
+	await _test_codex_r1_regressions()
 
 	RunDirector.reset_run()
 	print("M2 SHOP & MINIBOSS SUMMARY: %d passed, %d failed" % [_passed, _failed])
@@ -474,3 +475,129 @@ func _test_miniboss_rewards_rare_and_double_resonance() -> void:
 		res_stage.player.boons.get_boon_level(fear_core.id) == 3 and res_stage.exit_ready)
 	res_stage.queue_free()
 	await _frames(2)
+
+
+func _test_codex_r1_regressions() -> void:
+	# 1) Deferred checkpoint for picker-backed shop purchases (quitting mid-picker never swallows dust)
+	var saved_override: String = MetaProgression.override_path
+	MetaProgression.override_path = "user://test_m2_2_codex_r1_profile.json"
+	MetaProgression.reset_profile()
+	RunDirector.reset_run()
+	RunDirector.begin_run(12, false)
+	RunDirector.floor_index = 0
+	RunDirector.room_index = RunDirector.ROOM_BRANCH
+	RunDirector.current_room_type = RunDirector.ROOM_TYPE_SHOP
+	RunDirector.current_room_reward = int(DoorRewardMarker.Reward.SHOP)
+	RunDirector.floor_shop_visited = true
+	RunDirector.add_mind_dust(160)
+	RunDirector._checkpoint_active_run()
+
+	var shop_stage := preload("res://maps/realms/sloth_rest.tscn").instantiate() as RealmStage
+	shop_stage.campaign = true
+	shop_stage.rest_room = false
+	shop_stage.shop_room = true
+	shop_stage.room_type = RunDirector.ROOM_TYPE_SHOP
+	shop_stage.room_index = RunDirector.ROOM_BRANCH
+	shop_stage.run_seed = 12
+	shop_stage.shop_offer_options = {
+		"override_offers": [
+			ShopPedestal.ItemKind.BOON,
+			ShopPedestal.ItemKind.VITALITY,
+			ShopPedestal.ItemKind.HEAL,
+		],
+	}
+	shop_stage.configure_exit_doors(RunDirector.exit_doors_for_current_room())
+	shop_stage.configure_run(0, [], [], 100.0, [])
+	shop_stage.shop_item_purchased.connect(RunDirector._shop_item_purchased)
+	shop_stage.shop_transaction_settled.connect(RunDirector._shop_transaction_settled)
+	shop_stage.reward_selected.connect(RunDirector._reward_selected)
+	RunDirector.current_stage = shop_stage
+	add_child(shop_stage)
+	await _frames(4)
+
+	var bought := shop_stage.purchase_shop_pedestal(0)
+	await _frames(2)
+	var mid_picker_snap: Dictionary = MetaProgression.active_run.duplicate(true)
+	_check("Quitting mid-picker preserves pre-purchase dust & unsold slot on disk",
+		bought
+		and is_instance_valid(shop_stage.selection)
+		and int(mid_picker_snap.get("mind_dust", -1)) == 160
+		and (mid_picker_snap.get("shop_purchased_slots", []) as Array).is_empty())
+
+	var chosen: BoonData = shop_stage.selection._offered[0]
+	shop_stage.selection._choose(chosen)
+	await _frames(2)
+	var settled_snap: Dictionary = MetaProgression.active_run.duplicate(true)
+	_check("Settling shop BoonPicker atomically checkpoints dust, sold slot, and chosen boon",
+		int(settled_snap.get("mind_dust", -1)) == 10
+		and (settled_snap.get("shop_purchased_slots", []) as Array) == [0]
+		and (settled_snap.get("boon_ids", []) as Array).has(chosen.id)
+		and MetaProgression._valid_active_run(settled_snap, {}))
+
+	RunDirector.current_stage = null
+	shop_stage.queue_free()
+	await _frames(2)
+
+	# 2) Campaign shop rooms always generate exactly 2 legal exit doors (Room 3 & Room 4, Sloth alive & deprived)
+	var all_shops_two_doors := true
+	for seed_val in [1, 12, 42, 777]:
+		RunDirector.reset_run()
+		RunDirector.begin_run(seed_val, false)
+		# Room 3 shop
+		RunDirector.room_index = RunDirector.ROOM_BRANCH
+		RunDirector.current_room_type = RunDirector.ROOM_TYPE_SHOP
+		RunDirector.floor_shop_visited = true
+		var r3_doors := RunDirector.exit_doors_for_current_room()
+		if r3_doors.size() != 2 or not MetaProgression._valid_active_run(RunDirector.snapshot(), {}):
+			all_shops_two_doors = false
+		# Room 4 shop (Sloth alive -> Rest + Boss)
+		RunDirector.room_index = RunDirector.ROOM_COMBAT_4
+		RunDirector.current_room_type = RunDirector.ROOM_TYPE_SHOP
+		var r4_alive := RunDirector.exit_doors_for_current_room()
+		if r4_alive.size() != 2 or not MetaProgression._valid_active_run(RunDirector.snapshot(), {}):
+			all_shops_two_doors = false
+		# Room 4 shop (Sloth deprived -> 2 legal Boss doors, never Rest)
+		RunDirector.deprivations.assign([PsycheFragments.SLOTH])
+		var r4_deprived := RunDirector.exit_doors_for_current_room()
+		if r4_deprived.size() != 2 or not MetaProgression._valid_active_run(RunDirector.snapshot(), {}):
+			all_shops_two_doors = false
+		for d in r4_deprived:
+			if str(d.get("room_type", "")) == RunDirector.ROOM_TYPE_REST:
+				all_shops_two_doors = false
+	_check("Campaign shop rooms always emit exactly 2 valid exit doors (Room 3 & Room 4)", all_shops_two_doors)
+
+	# 3) Miniboss with 0 eligible RARE+ boons (seed 12: sloth_pulse only -> Wrath miniboss) never leaks COMMON
+	var sloth_pulse := load("res://buffs/resources/sloth/sloth_pulse.tres") as BoonData
+	var mb_stage := preload("res://maps/realms/sloth_1.tscn").instantiate() as RealmStage
+	mb_stage.campaign = true
+	mb_stage.room_index = RunDirector.ROOM_BRANCH
+	mb_stage.room_type = RunDirector.ROOM_TYPE_MINIBOSS
+	mb_stage.is_miniboss = true
+	mb_stage.room_reward = int(DoorRewardMarker.Reward.WRATH)
+	mb_stage.run_seed = 12
+	mb_stage.configure_run(0, [], [], 100.0, [sloth_pulse], {sloth_pulse.id: 1})
+	add_child(mb_stage)
+	await _frames(4)
+
+	mb_stage._fulfill_room_reward()
+	await _frames(2)
+	var fallback_res := mb_stage.resonance_selection as ResonancePicker
+	_check("Empty RARE+ miniboss pool never offers COMMON and converts to Double Resonance (Lv+2)",
+		is_instance_valid(fallback_res)
+		and fallback_res.level_delta == 2
+		and not is_instance_valid(mb_stage.selection as BoonPicker))
+	if is_instance_valid(fallback_res):
+		fallback_res._choose(sloth_pulse)
+	await _frames(2)
+	_check("Empty RARE+ miniboss Double Resonance fallback upgrades sloth_pulse Lv.1 -> Lv.3",
+		mb_stage.player.boons.get_boon_level(sloth_pulse.id) == 3 and mb_stage.exit_ready)
+	mb_stage.queue_free()
+	await _frames(2)
+
+	var abs_save := ProjectSettings.globalize_path(MetaProgression.save_path())
+	if FileAccess.file_exists(abs_save):
+		DirAccess.remove_absolute(abs_save)
+	if FileAccess.file_exists(abs_save + ".bak"):
+		DirAccess.remove_absolute(abs_save + ".bak")
+	MetaProgression.override_path = saved_override
+	MetaProgression.load_save()

@@ -21,6 +21,7 @@ signal wave_spawned(stage: RealmStage, wave_index: int, total_waves: int)
 signal rest_healed(stage: RealmStage, amount: float)
 signal shop_item_purchased(stage: RealmStage, slot_index: int, item_kind: int, price: int, payload: Dictionary)
 signal shop_purchase_failed(stage: RealmStage, slot_index: int, title: String, price: int, current_dust: int)
+signal shop_transaction_settled(stage: RealmStage)
 @export_range(0,3) var realm: int = 0
 @export var room_index: int = 0
 @export var boss_room := false
@@ -1010,12 +1011,14 @@ func _fulfill_shop_item(pedestal: ShopPedestal) -> void:
 	}
 	match pedestal.item_kind:
 		ShopPedestal.ItemKind.BOON:
+			payload["deferred_picker"] = true
 			shop_item_purchased.emit(self, pedestal.slot_index, pedestal.item_kind, pedestal.price, payload)
 			_offer_reward(false, -1, "皇冠补给站 · 随机心魔祝福", "shop_boon")
 		ShopPedestal.ItemKind.PRIDE_EDICT:
 			var pride_sin := ShopPedestal.pride_sin_value()
 			var pride_ready := pride_sin >= 0 and not ShopPedestal.available_pride_cards(player.boons).is_empty()
 			payload["pride_fallback"] = not pride_ready
+			payload["deferred_picker"] = true
 			shop_item_purchased.emit(self, pedestal.slot_index, pedestal.item_kind, pedestal.price, payload)
 			if pride_ready:
 				_offer_reward(false, pride_sin, "皇冠补给站 · 皇冠律令", "shop_pride")
@@ -1033,6 +1036,7 @@ func _fulfill_shop_item(pedestal: ShopPedestal) -> void:
 			if special_reward_handler.is_valid():
 				special_reward_handler.call(self, int(DoorRewardMarker.Reward.HAMMER))
 		ShopPedestal.ItemKind.RESONANCE:
+			payload["deferred_picker"] = true
 			shop_item_purchased.emit(self, pedestal.slot_index, pedestal.item_kind, pedestal.price, payload)
 			_offer_resonance_reward("皇冠补给站 · 心智共振", 1, "shop_resonance")
 		ShopPedestal.ItemKind.VITALITY:
@@ -1231,6 +1235,13 @@ func _offer_reward(entry := false, sin_filter: int = -1, custom_title := "", con
 	if _reward_offer.is_empty() and _reward_sin_filter >= 0:
 		_reward_sin_filter = -1
 		_reward_offer = BoonOffers.pick(player.boons,_offer_rng,3,-1,[],entry,_reward_min_rarity,_reward_epic_weight_mult)
+	if _reward_offer.is_empty() and _reward_min_rarity > BoonData.Rarity.COMMON:
+		# Preserve the miniboss RARE+ contract: when no eligible RARE+ boon exists
+		# yet for the player's current build, convert cleanly into Miniboss Double
+		# Resonance (Lv+2, or doubled 0-card fallback) instead of leaking COMMON cards.
+		var fallback_title := "%s · 精英试炼 · 无稀有池转为双倍共振（Lv+2）" % TITLES[realm]
+		_offer_resonance_reward(fallback_title, 2, "resonance")
+		return
 	_build_picker(custom_title)
 
 
@@ -1357,9 +1368,11 @@ func _reroll_reward() -> void:
 		return
 	rerolls_remaining -= 1
 	var entry := _reward_context == "enter"
-	_reward_offer = BoonOffers.pick(player.boons,_offer_rng,3,_reward_sin_filter,_reward_offer,entry,_reward_min_rarity,_reward_epic_weight_mult)
-	if _reward_offer.is_empty() and _reward_sin_filter >= 0:
-		_reward_offer = BoonOffers.pick(player.boons,_offer_rng,3,-1,_reward_offer,entry,_reward_min_rarity,_reward_epic_weight_mult)
+	var next_offer := BoonOffers.pick(player.boons,_offer_rng,3,_reward_sin_filter,_reward_offer,entry,_reward_min_rarity,_reward_epic_weight_mult)
+	if next_offer.is_empty() and _reward_sin_filter >= 0:
+		next_offer = BoonOffers.pick(player.boons,_offer_rng,3,-1,_reward_offer,entry,_reward_min_rarity,_reward_epic_weight_mult)
+	if not next_offer.is_empty():
+		_reward_offer = next_offer
 	selection.update_offer(_reward_offer,rerolls_remaining)
 	selection.show_reroll_cost()
 	reroll_spent.emit(self)
@@ -1378,10 +1391,13 @@ func _finish_reward() -> void:
 	pending_resonance_delta = 1
 	var completed := _reward_context
 	_reward_context = ""
-	if completed == "enter" or completed.begins_with("shop_"):
-		if not boss_room and not shop_room and not is_instance_valid(_prepared_picker):
+	if completed == "enter":
+		if not boss_room and not is_instance_valid(_prepared_picker):
 			_prepared_picker = PICKER.instantiate() as BoonPicker
 			_prepared_picker.prebuild_ui()
+		return
+	if completed.begins_with("shop_"):
+		shop_transaction_settled.emit(self)
 		return
 	_unlock_gate()
 

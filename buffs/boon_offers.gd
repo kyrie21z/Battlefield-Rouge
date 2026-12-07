@@ -68,8 +68,9 @@ static func pick(manager: BoonManager, rng: RandomNumberGenerator, count: int = 
 			for card in all_eligible:
 				if card.rarity >= min_rarity and not elevated.has(card):
 					elevated.append(card)
-		if not elevated.is_empty():
-			candidates = elevated
+		if elevated.is_empty():
+			return result
+		candidates = elevated
 	var fresh: Array[BoonData] = []
 	for card in candidates:
 		if not previous.has(card):

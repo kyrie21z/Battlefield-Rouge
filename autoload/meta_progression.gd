@@ -713,6 +713,15 @@ func _valid_active_run(run: Dictionary,settled: Dictionary,legacy_rooms := false
 				return false
 			if not _valid_integer(raw_levels[key],1,99):
 				return false
+	if run.has("boon_rarities"):
+		var raw_rarities: Variant = run.get("boon_rarities")
+		if not raw_rarities is Dictionary or raw_rarities.size() > 128:
+			return false
+		for key in raw_rarities:
+			if not key is String or not known_boons.has(key):
+				return false
+			if not _valid_integer(raw_rarities[key],0,4):
+				return false
 	if not run.get("entry_reward_claimed") is bool or not run.get("defiance_consumed") is bool:
 		return false
 	if run.has("fragment_state"):
@@ -804,13 +813,6 @@ func _valid_active_run(run: Dictionary,settled: Dictionary,legacy_rooms := false
 				var lbl: Variant = door.get("label")
 				if not lbl is String or (lbl as String).length() > 64:
 					return false
-	if run.has("boon_rarities"):
-		var raw_rarities: Variant = run.get("boon_rarities")
-		if not raw_rarities is Dictionary:
-			return false
-		for raw_key in raw_rarities:
-			if not raw_key is String or not _valid_integer(raw_rarities[raw_key], 0, 4):
-				return false
 	return true
 
 func _boon_by_id(id: String) -> BoonData:

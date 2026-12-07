@@ -1042,7 +1042,7 @@ func _level_special_mul(key: String) -> float:
 
 
 func _effective_fire_rate() -> float:
-	return maxf(_stat(Stats.FIRE_RATE) * _level_fire_rate_mul(), 0.001)
+	return maxf(_stat(Stats.FIRE_RATE) * _stat(Stats.PRIMARY_FIRE_RATE) * _level_fire_rate_mul(), 0.001)
 
 
 ## Where a tracer or beam starts: the model's muzzle, or the eye when the model has none.

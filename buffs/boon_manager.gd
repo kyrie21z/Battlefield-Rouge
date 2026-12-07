@@ -27,6 +27,7 @@ const SAFE_STAT_MODIFIER_KEYS := {
 	Stats.DAMAGE: {"label": "射击伤害", "unit": ""},
 	Stats.MELEE_DAMAGE: {"label": "近战伤害", "unit": ""},
 	Stats.FIRE_RATE: {"label": "射击速率", "unit": ""},
+	Stats.PRIMARY_FIRE_RATE: {"label": "主武器射速", "unit": ""},
 	Stats.RELOAD_SPEED: {"label": "换弹速度", "unit": ""},
 	Stats.MAGAZINE_SIZE: {"label": "弹匣容量", "unit": ""},
 	Stats.MELEE_SPEED: {"label": "挥刃速度", "unit": ""},
@@ -672,6 +673,7 @@ func try_cast_pulse(origin := Vector3.ZERO, direction := Vector3.ZERO) -> bool:
 				cast_origin = (player.call("eye_position") as Vector3) + cast_dir * 0.65
 			else:
 				cast_origin = player.global_position + Vector3.UP * 1.45 + cast_dir * 0.6
+	var base_cd := float(card.parameters.get("cooldown", 8.0))
 	var ctx := {
 		"kind": &"pulse",
 		"card": card,
@@ -682,12 +684,14 @@ func try_cast_pulse(origin := Vector3.ZERO, direction := Vector3.ZERO) -> bool:
 		"direction": cast_dir.normalized(),
 		"proc_depth": 0,
 		"handled": false,
-		"cooldown": pulse_cooldown_max(),
+		"cooldown": base_cd,
 	}
 	dispatch(&"pulse_cast", ctx)
 	if not bool(ctx.get("handled", false)):
 		return false
-	pulse_cooldown_duration = maxf(0.1, float(ctx.get("cooldown", pulse_cooldown_max())))
+	var raw_cd := float(ctx.get("cooldown", base_cd))
+	var cd_scale := clampf(stats.get_value(Stats.PULSE_COOLDOWN_SCALE), 0.25, 2.0) if stats != null else 1.0
+	pulse_cooldown_duration = maxf(0.1, raw_cd * cd_scale)
 	pulse_cooldown_remaining = pulse_cooldown_duration
 	pulse_casted.emit(card, ctx)
 	return true

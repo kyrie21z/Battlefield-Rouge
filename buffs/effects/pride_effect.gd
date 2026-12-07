@@ -42,9 +42,9 @@ const TIER_SPECS := {
 	},
 	"pride_overclock_trigger": {
 		"tiers": [
-			{"stat_modifiers": {"fire_rate": {"mul": 1.15}}, "parameters": {}, "desc": "主武器射速 +15%。\n更快收束每一次火力输出。"},
-			{"stat_modifiers": {"fire_rate": {"mul": 1.22}}, "parameters": {}, "desc": "主武器射速 +22%。\n更快收束每一次火力输出。"},
-			{"stat_modifiers": {"fire_rate": {"mul": 1.30}}, "parameters": {}, "desc": "主武器射速 +30%。\n更快收束每一次火力输出。"},
+			{"stat_modifiers": {"primary_fire_rate": {"mul": 1.15}}, "parameters": {}, "desc": "主武器射速 +15%。\n更快收束每一次火力输出。"},
+			{"stat_modifiers": {"primary_fire_rate": {"mul": 1.22}}, "parameters": {}, "desc": "主武器射速 +22%。\n更快收束每一次火力输出。"},
+			{"stat_modifiers": {"primary_fire_rate": {"mul": 1.30}}, "parameters": {}, "desc": "主武器射速 +30%。\n更快收束每一次火力输出。"},
 		],
 		"pom_keys": [],
 	},
@@ -116,7 +116,7 @@ const TIER_SPECS := {
 
 var _refreshing_momentum := false
 var _last_momentum_mul := 1.0
-var _dash_grace := 0.0
+var _tracked_projectiles: Dictionary = {}
 var _proj_last_pos: Dictionary = {}
 var _salvaged_projectiles: Dictionary = {}
 var _room_damaged := false
@@ -124,8 +124,7 @@ var _room_bounty_claimed := false
 var _claimed_flawless_rooms: Dictionary = {}
 var _claimed_ledger_rooms: Dictionary = {}
 var _local_flawless_hp := 0.0
-var _rally_pool := 0.0
-var _rally_timer := 0.0
+var _rally_entries: Array[Dictionary] = []
 
 
 static func roll_rarity(rng: RandomNumberGenerator) -> int:
@@ -166,9 +165,11 @@ static func with_rarity(base: BoonData, rarity: int) -> BoonData:
 
 func setup(owner_manager: BoonManager) -> void:
 	super.setup(owner_manager)
-	if is_instance_valid(manager) and is_instance_valid(manager.stats):
-		if not manager.stats.changed.is_connected(_on_stats_changed):
+	if is_instance_valid(manager):
+		if is_instance_valid(manager.stats) and not manager.stats.changed.is_connected(_on_stats_changed):
 			manager.stats.changed.connect(_on_stats_changed)
+		for proj in manager.projectiles():
+			_track_projectile(proj)
 	_refresh_momentum()
 
 
@@ -181,7 +182,14 @@ func cleanup() -> void:
 		if is_instance_valid(manager.stats):
 			manager.stats.remove_modifier(FLAWLESS_HP_SOURCE)
 	_last_momentum_mul = 1.0
-	_dash_grace = 0.0
+	for pid in _tracked_projectiles.keys():
+		var ref: WeakRef = _tracked_projectiles[pid]
+		var proj := ref.get_ref() as Node3D
+		if is_instance_valid(proj):
+			var cb := _on_projectile_exiting.bind(proj)
+			if proj.tree_exiting.is_connected(cb):
+				proj.tree_exiting.disconnect(cb)
+	_tracked_projectiles.clear()
 	_proj_last_pos.clear()
 	_salvaged_projectiles.clear()
 	_room_damaged = false
@@ -189,8 +197,7 @@ func cleanup() -> void:
 	_claimed_flawless_rooms.clear()
 	_claimed_ledger_rooms.clear()
 	_local_flawless_hp = 0.0
-	_rally_pool = 0.0
-	_rally_timer = 0.0
+	_rally_entries.clear()
 	super.cleanup()
 
 
@@ -199,11 +206,17 @@ func momentum_damage_multiplier() -> float:
 
 
 func rally_pool_remaining() -> float:
-	return _rally_pool
+	var total := 0.0
+	for entry in _rally_entries:
+		total += float(entry.get("amount", 0.0))
+	return total
 
 
 func rally_time_remaining() -> float:
-	return _rally_timer
+	var max_left := 0.0
+	for entry in _rally_entries:
+		max_left = maxf(max_left, float(entry.get("remaining", 0.0)))
+	return max_left
 
 
 func on_event(event: StringName, context: Dictionary) -> void:
@@ -214,8 +227,11 @@ func on_event(event: StringName, context: Dictionary) -> void:
 			_refresh_momentum()
 		&"enemy_killed":
 			_on_enemy_killed()
+		&"projectile_registered":
+			_track_projectile(context.get("projectile") as Node3D)
 		&"dash_started":
-			_dash_grace = maxf(_dash_grace, 0.08)
+			if manager.has("pride_precision_salvage"):
+				_tick_precision_salvage(true)
 		&"damage_after":
 			_on_player_damage(context)
 		&"enemy_damage", &"hit_after":
@@ -230,16 +246,18 @@ func tick(delta: float) -> void:
 	if not is_instance_valid(manager):
 		return
 	_refresh_momentum()
-	if _rally_timer > 0.0:
-		_rally_timer = maxf(0.0, _rally_timer - delta)
-		if _rally_timer <= 0.0:
-			_rally_pool = 0.0
-	if manager.dash != null and manager.dash.is_dashing():
-		_dash_grace = 0.08
-	elif _dash_grace > 0.0:
-		_dash_grace = maxf(0.0, _dash_grace - delta)
+	if not _rally_entries.is_empty():
+		var active: Array[Dictionary] = []
+		for entry in _rally_entries:
+			var left := float(entry.get("remaining", 0.0)) - delta
+			var amt := float(entry.get("amount", 0.0))
+			if left > 0.0 and amt > 0.0001:
+				entry["remaining"] = left
+				active.append(entry)
+		_rally_entries = active
 	if manager.has("pride_precision_salvage"):
-		_tick_precision_salvage()
+		var dashing := manager.dash != null and manager.dash.is_dashing()
+		_tick_precision_salvage(dashing)
 
 
 func _on_stats_changed() -> void:
@@ -295,13 +313,26 @@ func _on_player_damage(context: Dictionary) -> void:
 		return
 	var ratio := clampf(manager.scaled_parameter("pride_efficient_recovery", "rally_ratio", 0.30), 0.0, 1.0)
 	var window := maxf(0.1, float(card.parameters.get("rally_window", 2.0)))
+	var grant := dealt * ratio
+	if grant <= 0.0001:
+		return
+	_rally_entries.append({"amount": grant, "remaining": window})
 	var missing := maxf(0.0, manager.health.max_health - manager.health.health)
-	_rally_pool = minf(_rally_pool + dealt * ratio, missing)
-	_rally_timer = window
+	var total := rally_pool_remaining()
+	var excess := total - missing
+	while excess > 0.0001 and not _rally_entries.is_empty():
+		var oldest := _rally_entries[0]
+		var amt := float(oldest.get("amount", 0.0))
+		if amt <= excess + 0.0001:
+			excess -= amt
+			_rally_entries.remove_at(0)
+		else:
+			oldest["amount"] = amt - excess
+			excess = 0.0
 
 
 func _on_player_dealt_damage(context: Dictionary) -> void:
-	if _rally_timer <= 0.0 or _rally_pool <= 0.0 or not manager.has("pride_efficient_recovery"):
+	if _rally_entries.is_empty() or not manager.has("pride_efficient_recovery"):
 		return
 	if manager.health == null or manager.health.is_dead():
 		return
@@ -311,12 +342,21 @@ func _on_player_dealt_damage(context: Dictionary) -> void:
 	if dealt <= 0.0:
 		return
 	context["_pride_rally_processed"] = true
-	var recover := minf(_rally_pool, dealt)
-	var healed := manager.health.heal(recover)
-	_rally_pool = maxf(0.0, _rally_pool - recover)
-	if _rally_pool <= 0.0001:
-		_rally_pool = 0.0
-		_rally_timer = 0.0
+	var budget := dealt
+	var total_recover := 0.0
+	var remaining_entries: Array[Dictionary] = []
+	for entry in _rally_entries:
+		var amt := float(entry.get("amount", 0.0))
+		if budget > 0.0001 and amt > 0.0001:
+			var take := minf(amt, budget)
+			total_recover += take
+			budget -= take
+			amt -= take
+		if amt > 0.0001:
+			entry["amount"] = amt
+			remaining_entries.append(entry)
+	_rally_entries = remaining_entries
+	var healed := manager.health.heal(total_recover) if total_recover > 0.0 else 0.0
 	if healed > 0.0:
 		manager.pride_reward_granted.emit("pride_efficient_recovery", {"healed": healed})
 
@@ -361,35 +401,68 @@ func _on_room_cleared(room_key: String) -> void:
 	})
 
 
-func _tick_precision_salvage() -> void:
-	if not is_instance_valid(manager.player) or manager.weapon == null:
+func _track_projectile(proj: Node3D) -> void:
+	if not is_instance_valid(proj):
+		return
+	var pid := proj.get_instance_id()
+	if not _tracked_projectiles.has(pid):
+		_tracked_projectiles[pid] = weakref(proj)
+		_proj_last_pos[pid] = proj.global_position
+		var cb := _on_projectile_exiting.bind(proj)
+		if not proj.tree_exiting.is_connected(cb):
+			proj.tree_exiting.connect(cb, CONNECT_ONE_SHOT)
+
+
+func _on_projectile_exiting(proj: Node3D) -> void:
+	if not is_instance_valid(proj):
+		return
+	var pid := proj.get_instance_id()
+	if is_instance_valid(manager) and manager.has("pride_precision_salvage"):
+		var dashing := manager.dash != null and manager.dash.is_dashing()
+		if dashing and not _salvaged_projectiles.has(pid):
+			_evaluate_projectile_salvage(proj, pid)
+	_tracked_projectiles.erase(pid)
+	_proj_last_pos.erase(pid)
+	_salvaged_projectiles.erase(pid)
+
+
+func _evaluate_projectile_salvage(proj: Node3D, pid: int) -> void:
+	if not is_instance_valid(manager) or not is_instance_valid(manager.player) or manager.weapon == null:
 		return
 	var card := manager.get_boon("pride_precision_salvage")
 	if card == null:
 		return
+	if not manager.is_enemy(proj.get("source")) or bool(proj.get("reflected")):
+		return
 	var graze_radius := maxf(0.25, float(card.parameters.get("graze_radius", 1.8)))
 	var refill_ratio := clampf(manager.scaled_parameter("pride_precision_salvage", "ammo_refill_ratio", 0.40), 0.0, 1.0)
 	var player_center := manager.player.global_position + Vector3.UP * 1.0
-	var active_ids: Dictionary = {}
-	for proj in manager.projectiles():
-		var pid := proj.get_instance_id()
-		active_ids[pid] = true
-		if not manager.is_enemy(proj.get("source")) or bool(proj.get("reflected")):
+	var cur_pos := proj.global_position
+	var prev_pos: Vector3 = _proj_last_pos.get(pid, cur_pos)
+	var closest := Geometry3D.get_closest_point_to_segment(player_center, prev_pos, cur_pos)
+	if closest.distance_to(player_center) <= graze_radius:
+		_salvaged_projectiles[pid] = true
+		var added := manager.weapon.refill_magazine_fraction(refill_ratio)
+		if added > 0:
+			manager.pride_reward_granted.emit("pride_precision_salvage", {"ammo_refilled": added})
+
+
+func _tick_precision_salvage(can_trigger: bool) -> void:
+	if not is_instance_valid(manager.player) or manager.weapon == null:
+		return
+	if not manager.has("pride_precision_salvage"):
+		return
+	for live_proj in manager.projectiles():
+		_track_projectile(live_proj)
+	for pid in _tracked_projectiles.keys():
+		var ref: WeakRef = _tracked_projectiles[pid]
+		var proj := ref.get_ref() as Node3D
+		if not is_instance_valid(proj):
+			_tracked_projectiles.erase(pid)
+			_proj_last_pos.erase(pid)
+			_salvaged_projectiles.erase(pid)
 			continue
 		var cur_pos := proj.global_position
-		var prev_pos: Vector3 = _proj_last_pos.get(pid, cur_pos)
+		if can_trigger and not _salvaged_projectiles.has(pid):
+			_evaluate_projectile_salvage(proj, pid)
 		_proj_last_pos[pid] = cur_pos
-		if _dash_grace <= 0.0 or _salvaged_projectiles.has(pid):
-			continue
-		var closest := Geometry3D.get_closest_point_to_segment(player_center, prev_pos, cur_pos)
-		if closest.distance_to(player_center) <= graze_radius:
-			_salvaged_projectiles[pid] = true
-			var added := manager.weapon.refill_magazine_fraction(refill_ratio)
-			if added > 0:
-				manager.pride_reward_granted.emit("pride_precision_salvage", {"ammo_refilled": added})
-	for pid in _proj_last_pos.keys():
-		if not active_ids.has(pid):
-			_proj_last_pos.erase(pid)
-	for pid in _salvaged_projectiles.keys():
-		if not active_ids.has(pid):
-			_salvaged_projectiles.erase(pid)

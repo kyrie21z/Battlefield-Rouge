@@ -438,7 +438,7 @@ static func add_card(parent: Control, card: BoonData, trait_card := false, manag
 			if key_str == String(Stats.CLOCK_THEME) or key_str == String(Stats.SKILL_UNLOCKED):
 				continue
 			var modifier: Dictionary = active_mods[key]
-			var names := {"max_health": "生命上限", "move_speed": "移速", "damage": "枪伤", "melee_damage": "刀伤", "fire_rate": "射速", "reload_speed": "重组速度", "crit_chance": "暴击率", "dash_recharge": "冲刺充能", "dash_charges": "冲刺上限", "pulse_cooldown_scale": "脉冲冷却", "recoil_scale": "后坐力", "damage_taken": "受到伤害", "melee_speed": "挥刃速度", "melee_range": "刀击距离", "melee_arc": "横扫弧度", "crit_multiplier": "暴击伤害", "magazine_size": "弹匣容量", "clock_progress": "敲钟进度", "clock_window": "完美窗口", "projectile_speed": "弹道速度", "armor": "护甲"}
+			var names := {"max_health": "生命上限", "move_speed": "移速", "damage": "枪伤", "melee_damage": "刀伤", "fire_rate": "射速", "primary_fire_rate": "主武器射速", "reload_speed": "重组速度", "crit_chance": "暴击率", "dash_recharge": "冲刺充能", "dash_charges": "冲刺上限", "pulse_cooldown_scale": "脉冲冷却", "recoil_scale": "后坐力", "damage_taken": "受到伤害", "melee_speed": "挥刃速度", "melee_range": "刀击距离", "melee_arc": "横扫弧度", "crit_multiplier": "暴击伤害", "magazine_size": "弹匣容量", "clock_progress": "敲钟进度", "clock_window": "完美窗口", "projectile_speed": "弹道速度", "armor": "护甲"}
 			parts.append("%s  +%.2f / ×%.2f" % [names.get(key_str, "能力增幅"), modifier.get("add", 0), modifier.get("mul", 1)])
 		if not parts.is_empty():
 			var mod_lbl := EditorialStyle.make_label(" · ".join(parts), 14, Color("15803d") if lv > 1 else EditorialStyle.SLATE, 600, true)

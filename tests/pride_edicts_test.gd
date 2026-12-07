@@ -6,6 +6,9 @@ const PLAYER_SCENE := preload("res://actors/player/player.tscn")
 const ENEMY_SCENE := preload("res://actors/enemy/enemy.tscn")
 const SLOTH_STAGE := preload("res://maps/realms/sloth_1.tscn")
 const SLOTH_PULSE := preload("res://buffs/resources/sloth/sloth_pulse.tres")
+const FEAR_PULSE := preload("res://buffs/resources/fear/fear_pulse.tres")
+const WRATH_PULSE := preload("res://buffs/resources/wrath/wrath_pulse.tres")
+const SORROW_PULSE := preload("res://buffs/resources/sorrow/sorrow_pulse.tres")
 const SLOTH_GUN := preload("res://buffs/resources/sloth/sloth_gun_pulse.tres")
 const WRATH_BLADE := preload("res://buffs/resources/wrath/wrath_blade_sweep.tres")
 const SLOTH_ETERNAL := preload("res://buffs/resources/sloth/sloth_eternal.tres")
@@ -215,23 +218,43 @@ func _test_stat_edicts_and_pom() -> void:
 	_check("连跃节拍 discrete dash charges are not Pom-upgraded", not m.is_boon_upgradeable(m.get_boon("pride_cadence_leap")))
 	m.remove("pride_cadence_leap")
 
-	# 3. Instant Mag / Overclock Trigger / Blade Cyclone
+	# 3. Instant Mag / Overclock Trigger (primary firearm only!) / Blade Cyclone
 	m.equip(_pride_card("pride_instant_mag", BoonData.Rarity.RARE))
 	_check("瞬换弹匣 Rare grants +50% reload speed", is_equal_approx(stats.get_value(Stats.RELOAD_SPEED), 1.50))
+	var base_melee_t := player.melee._scaled(1.0)
+	var base_gun_rate := player.weapon._effective_fire_rate()
+	m.equip(_pride_card("pride_overclock_trigger", BoonData.Rarity.COMMON))
+	_check("超频扳机 Common boosts primary weapon fire rate by +15% without accelerating MeleeWeapon",
+		is_equal_approx(player.weapon._effective_fire_rate(), base_gun_rate * 1.15)
+		and is_equal_approx(player.melee._scaled(1.0), base_melee_t),
+		"gun=%.4f melee=%.4f" % [player.weapon._effective_fire_rate(), player.melee._scaled(1.0)])
+	m.remove("pride_overclock_trigger")
 	m.equip(_pride_card("pride_overclock_trigger", BoonData.Rarity.EPIC))
-	_check("超频扳机 Epic grants +30% fire rate", is_equal_approx(stats.get_value(Stats.FIRE_RATE), 1.30))
+	_check("超频扳机 Epic grants +30% primary fire rate", is_equal_approx(stats.get_value(Stats.PRIMARY_FIRE_RATE), 1.30))
 	m.equip(_pride_card("pride_blade_cyclone", BoonData.Rarity.RARE))
 	_check("利刃回旋 Rare grants +35% melee speed", is_equal_approx(stats.get_value(Stats.MELEE_SPEED), 1.35))
 
-	# 4. Hyper Conduit (PULSE cooldown -22% / -32% / -42%, never Pom-scaled)
-	m.equip(SLOTH_PULSE)
-	var base_cd := m.pulse_cooldown_max()
+	# 4. Hyper Conduit (PULSE cooldown -22% / -32% / -42% on actual cast for all 4 sins, never Pom-scaled)
 	m.equip(_pride_card("pride_hyper_conduit", BoonData.Rarity.COMMON))
-	_check("极速传导 Common reduces PULSE cooldown by 22%",
-		is_equal_approx(m.pulse_cooldown_max(), base_cd * 0.78),
-		"base=%.2f got=%.2f" % [base_cd, m.pulse_cooldown_max()])
 	_check("极速传导 cooldown reduction is protected from Pom scaling",
 		not m.is_boon_upgradeable(m.get_boon("pride_hyper_conduit")))
+	var pulse_cases := [
+		[SLOTH_PULSE, 9.0 * 0.78],
+		[FEAR_PULSE, 7.0 * 0.78],
+		[WRATH_PULSE, 8.0 * 0.78],
+		[SORROW_PULSE, 7.5 * 0.78],
+	]
+	var all_cast_cds_ok := true
+	for pair in pulse_cases:
+		var pcard: BoonData = pair[0]
+		var expected_cd: float = pair[1]
+		m.equip(pcard)
+		var casted := m.try_cast_pulse(Vector3(0, 1.4, 0), Vector3.FORWARD)
+		if not casted or not is_equal_approx(m.pulse_cooldown_duration, expected_cd):
+			all_cast_cds_ok = false
+	_check("极速传导 Common scales actual cast cooldown across all 4 sin PULSE cards (7.02/5.46/6.24/5.85s)", all_cast_cds_ok)
+	m.equip(SLOTH_PULSE)
+	var base_cd := float(SLOTH_PULSE.parameters.get("cooldown", 9.0))
 	m.remove("pride_hyper_conduit")
 	m.equip(_pride_card("pride_hyper_conduit", BoonData.Rarity.EPIC))
 	_check("极速传导 Epic reduces PULSE cooldown by 42%",
@@ -324,7 +347,7 @@ func _test_precision_salvage() -> void:
 	p_nodash.set_physics_process(false)
 	m._physics_process(0.016)
 	_check("精准回收 does not trigger when player is not dashing", player.weapon.ammo == 2)
-	p_nodash.queue_free()
+	p_nodash.free()
 
 	# Start dash and graze projectile -> immediately refills 40% magazine once per projectile.
 	player.dash._dash_left = 0.18
@@ -337,8 +360,27 @@ func _test_precision_salvage() -> void:
 	var after_first := player.weapon.ammo
 	m._physics_process(0.016)
 	_check("精准回收 does not double-trigger on the same projectile", player.weapon.ammo == after_first)
+	p_dash.free()
 
-	p_dash.queue_free()
+	# Real Projectile._physics_process entering 1.8m and hitting max_distance (queue_free) on its final frame during dash still triggers salvage.
+	player.weapon.ammo = 1
+	player.dash._dash_left = 0.18
+	var p_last := Projectile.spawn(self, Vector3(2.2, 1.0, 0.0), Vector3.LEFT, enemy, 10.0, 30.0, [])
+	p_last.max_distance = 1.0
+	await _frames(4)
+	_check("精准回收 catches a real Projectile entering 1.8m and expiring on max_distance during dash",
+		player.weapon.ammo == mini(cap, 1 + expected_add),
+		"ammo=%d" % player.weapon.ammo)
+
+	# After dash finishes (_dash_left == 0), a newly spawned close projectile MUST NOT trigger salvage.
+	player.weapon.ammo = 1
+	player.dash._dash_left = 0.0
+	var p_post := Projectile.spawn(self, Vector3(0.6, 1.0, 0.0), Vector3.BACK, enemy, 10.0, 10.0, [])
+	p_post.set_physics_process(false)
+	m._physics_process(0.016)
+	_check("精准回收 never triggers after dash has ended", player.weapon.ammo == 1, "ammo=%d" % player.weapon.ammo)
+
+	p_post.free()
 	enemy.queue_free()
 	player.queue_free()
 	await _frames(1)
@@ -379,6 +421,17 @@ func _test_efficient_recovery() -> void:
 	m._physics_process(2.1)
 	m.apply_damage(enemy, 50.0, {"source": player})
 	_check("高效复原 expires after 2s window and heals 0", is_equal_approx(player.health.health, 52.0))
+
+	# Per-hit independent expiration: 40 dmg at t=0 (12 HP), 10 dmg at t=1.9s (3 HP); at t=2.1s only 3 HP remains!
+	player.health.health = 100.0
+	player.health.apply_damage(40.0, Hitbox.BodyPart.BODY, enemy)
+	m._physics_process(1.9)
+	player.health.apply_damage(10.0, Hitbox.BodyPart.BODY, enemy)
+	m._physics_process(0.2)
+	m.apply_damage(enemy, 50.0, {"source": player})
+	_check("高效复原 expires earlier hit independently when a later hit arrives at 1.9s (heals only 3 HP)",
+		is_equal_approx(player.health.health, 53.0),
+		"hp=%.2f" % player.health.health)
 
 	enemy.queue_free()
 	player.queue_free()
@@ -473,6 +526,10 @@ func _test_flawless_and_ledger_with_pride_door_e2e() -> void:
 		restored.restore_snapshot(snap)
 		and int(restored.boon_rarities.get("pride_frugal_ledger", -1)) == int(BoonData.Rarity.RARE)
 		and is_equal_approx(restored.bonus_max_health, 10.0))
+	var bad_snap := snap.duplicate(true)
+	bad_snap["boon_rarities"] = {"missing_boon": 2}
+	_check("MetaProgression rejects snapshot with boon_rarities referencing unowned boon",
+		not MetaProgression.save_active_run(bad_snap))
 	restored.queue_free()
 
 	var dust_before_room2 := RunDirector.mind_dust

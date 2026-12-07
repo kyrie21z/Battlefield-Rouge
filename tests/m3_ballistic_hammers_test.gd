@@ -884,6 +884,8 @@ func _test_exclusions_and_combos() -> void:
 	player.set_active_hammers(["shotgun_rail_slug", "shotgun_double_barrel"])
 	player.weapon.complete_reload()
 	player.weapon.ammo = player.weapon.magazine_capacity()
+	player._visual_kick = Vector2.ZERO
+	player._kick_left = 0.0
 	var e_twin := _spawn_dummy(root, Vector3(0.0, 0.0, -8.0), 2000.0)
 	await step_frames(2)
 	player.aim_at(e_twin.body_hitbox.global_position)

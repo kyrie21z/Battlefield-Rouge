@@ -59,13 +59,17 @@ func _physics_process(delta: float) -> void:
 				"hitbox": box, "position": hit.position, "direction": direction, "damage": amount,
 				"base_damage": amount, "body_part": box.body_part, "kind": &"gun", "tag": &"wrath_gun",
 				"proc_depth": 0, "critical": false, "critical_multiplier": 1.0, "cancelled": false,
-				"damage_scaled": true}
+				"damage_scaled": true, "wrath_ricochet_applied": ricochets_left == 0}
 			manager.dispatch(&"hit_before", ctx)
+			if is_instance_valid(weapon):
+				weapon._hammer(&"hit_before", ctx)
 			var hp := box.health.health
 			var dealt := 0.0 if ctx.cancelled else box.apply_hit_at(maxf(ctx.damage, 0.0), source, hit.position, direction, true, ctx)
 			ctx.dealt = minf(dealt, hp)
 			ctx.killed = box.health.is_dead()
 			manager.dispatch(&"hit_after", ctx)
+			if is_instance_valid(weapon):
+				weapon._hammer(&"hit_after", ctx)
 			if dealt > 0.0:
 				weapon.hit_landed.emit(box.body_part == Hitbox.BodyPart.HEAD, ctx.killed)
 			impacted.emit(box, hit.position)

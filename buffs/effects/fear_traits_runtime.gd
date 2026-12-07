@@ -58,7 +58,7 @@ func on_event(event: StringName, context: Dictionary) -> void:
 				var status := fear.apply_panic(context.enemy, 0.0, true, 2)
 				if status != null:
 					_permanent[context.enemy.get_instance_id()] = weakref(status)
-		&"damage_after":
+		&"damage_after", &"boon_upgraded":
 			_update_desperate()
 
 

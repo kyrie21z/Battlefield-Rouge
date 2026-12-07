@@ -566,6 +566,26 @@ func _test_codex_r1_regressions() -> void:
 				all_shops_two_doors = false
 	_check("Campaign shop rooms always emit exactly 2 valid exit doors (Room 3 & Room 4)", all_shops_two_doors)
 
+	# 2b) Legacy 1-door Room 4 shop snapshot refreshes to 2 legal doors (Rest + Boss) on restore
+	RunDirector.reset_run()
+	RunDirector.begin_run(12, false)
+	RunDirector.floor_index = 0
+	RunDirector.room_index = RunDirector.ROOM_COMBAT_4
+	RunDirector.current_room_type = RunDirector.ROOM_TYPE_SHOP
+	RunDirector.floor_shop_visited = true
+	var legacy_snap := RunDirector.snapshot()
+	legacy_snap["pending_doors"] = [
+		{"index": 0, "room_index": RunDirector.ROOM_REST, "room_type": RunDirector.ROOM_TYPE_REST, "reward_type": -1, "is_miniboss": false, "label": "静息石室"},
+	]
+	RunDirector.reset_run()
+	var legacy_ok := RunDirector.restore_snapshot(legacy_snap)
+	var restored_r4_doors := RunDirector.exit_doors_for_current_room()
+	_check("Restoring legacy 1-door Room 4 shop snapshot refreshes to 2 valid exits (Rest + Boss)",
+		legacy_ok
+		and restored_r4_doors.size() == 2
+		and int(restored_r4_doors[0].get("room_index", -1)) == RunDirector.ROOM_REST
+		and int(restored_r4_doors[1].get("room_index", -1)) == RunDirector.ROOM_BOSS)
+
 	# 3) Miniboss with 0 eligible RARE+ boons (seed 12: sloth_pulse only -> Wrath miniboss) never leaks COMMON
 	var sloth_pulse := load("res://buffs/resources/sloth/sloth_pulse.tres") as BoonData
 	var mb_stage := preload("res://maps/realms/sloth_1.tscn").instantiate() as RealmStage

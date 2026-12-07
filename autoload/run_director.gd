@@ -452,10 +452,13 @@ func restore_snapshot(data: Dictionary) -> bool:
 					bool(raw_door.get("is_miniboss", false)),
 					str(raw_door.get("label", ""))
 				))
-		_doors_bound_floor = floor_index
-		_doors_bound_room = room_index
-		_doors_bound_has_rest = has_rest_room()
-		_doors_bound_room_type = current_room_type
+		if current_room_type == ROOM_TYPE_SHOP and pending_doors.size() != 2:
+			_refresh_pending_doors()
+		else:
+			_doors_bound_floor = floor_index
+			_doors_bound_room = room_index
+			_doors_bound_has_rest = has_rest_room()
+			_doors_bound_room_type = current_room_type
 	else:
 		_doors_bound_floor = -1
 		_doors_bound_room = -1

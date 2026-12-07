@@ -728,21 +728,33 @@ func _test_r1_review_regressions() -> void:
 	resumed_boss.queue_free()
 	await _frames(2)
 
-	# P1 #4: Disk write failure during boss box swap atomically rolls back both MetaProgression and RunDirector and leaves box unlocked
+	# P1 #4: Disk write failure during boss box swap atomically rolls back both MetaProgression and RunDirector (including active_hammers) and leaves box unlocked
 	MetaProgression.reset_profile()
 	MetaProgression.unlock_keepsake_direct("anchor_watch")
 	MetaProgression.equip_keepsake("pride_emblem")
 	RunDirector.begin_run(6504, false)
 	RunDirector.prepare_departure()
+	var p4_stage := SLOTH_STAGE.instantiate() as RealmStage
+	p4_stage.campaign = true
+	p4_stage.skip_entry_reward = true
+	p4_stage.run_seed = 6504
+	add_child(p4_stage)
+	await _frames(3)
+	p4_stage.player.set_active_hammers(["pistol_ricochet_trick"])
+	RunDirector.current_stage = p4_stage
 	var blocked_dir := "user://m4_ks_blocked_dir_%d" % OS.get_process_id()
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(blocked_dir))
 	MetaProgression.override_path = blocked_dir  # Directory path cannot be opened as a file -> save() fails
 	var fail_swap := RunDirector.swap_keepsake_in_run("anchor_watch", 0)
-	_check("R1-P1#4: Failed disk write on keepsake swap rolls back RunDirector, MetaProgression, and floor swap lock",
+	_check("R1-P1#4: Failed disk write on keepsake swap rolls back RunDirector (incl. active_hammers), MetaProgression, and floor swap lock",
 		not fail_swap
 		and RunDirector.active_keepsake_id() == "pride_emblem"
 		and MetaProgression.equipped_keepsake == "pride_emblem"
+		and RunDirector.active_hammers.is_empty()
 		and RunDirector.can_swap_keepsake_on_floor(0))
+	RunDirector.current_stage = null
+	p4_stage.queue_free()
+	await _frames(2)
 
 	# P1 #5: Failed checkpoint write after Anchor Watch revive never refunds anchor_watch_used
 	MetaProgression.override_path = reg_path

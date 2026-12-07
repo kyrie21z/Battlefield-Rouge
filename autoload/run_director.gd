@@ -1005,6 +1005,7 @@ func swap_keepsake_in_run(new_id: String, floor_idx: int = -1) -> bool:
 	var old_boon_levels := boon_levels.duplicate()
 	var old_boon_rarities := boon_rarities.duplicate()
 	var old_rift_state := rift_state.duplicate(true)
+	var old_active_hammers := active_hammers.duplicate()
 	var old_fragment_state := fragment_state.duplicate(true)
 	var old_pending := _pending_checkpoint.duplicate(true)
 
@@ -1035,6 +1036,7 @@ func swap_keepsake_in_run(new_id: String, floor_idx: int = -1) -> bool:
 		boon_levels = old_boon_levels
 		boon_rarities = old_boon_rarities
 		rift_state = old_rift_state
+		active_hammers.assign(old_active_hammers)
 		fragment_state = old_fragment_state
 		_pending_checkpoint = old_pending
 		if is_instance_valid(stage_player):

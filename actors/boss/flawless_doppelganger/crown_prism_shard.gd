@@ -36,6 +36,7 @@ func _ready() -> void:
 	health.max_health = SHARD_HEALTH
 	health.health = SHARD_HEALTH
 	add_child(health)
+	health.before_damage.connect(_on_before_damage)
 	health.died.connect(_on_health_died)
 
 	hitbox = Hitbox.new()
@@ -136,6 +137,15 @@ func shatter(reason: StringName = &"direct") -> void:
 		_core_mat.emission_energy_multiplier = 6.5
 	_dissolve_left = 0.24
 	shattered.emit(self, reason)
+
+
+func _on_before_damage(ctx: Dictionary) -> void:
+	if broken:
+		ctx.cancelled = true
+		return
+	if bool(ctx.get("parried_verdict", false)) or bool(ctx.get("parried_pride_bolt", false)):
+		ctx.cancelled = true
+		shatter(&"parry")
 
 
 func _on_health_died(_source: Node) -> void:

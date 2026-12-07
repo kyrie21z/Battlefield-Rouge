@@ -367,11 +367,7 @@ func _spawn_round(direction: Vector3,damage: float,speed: float,range_limit: flo
 	bullet.max_distance = range_limit
 	bullet.tint = tint
 	bullet.crescent = crescent
-	var ex := _hitbox_rids.duplicate()
-	for shard in crown_shards:
-		if is_instance_valid(shard) and not shard.broken and is_instance_valid(shard.hitbox):
-			ex.append(shard.hitbox.get_rid())
-	bullet.exclude = ex
+	bullet.exclude = _projectile_exclusions()
 	get_parent().add_child(bullet)
 	var origin := _muzzle()
 	bullet.global_position = origin
@@ -410,10 +406,31 @@ func _expose(duration: float,reason: StringName) -> void:
 	guard_hits_taken = 0
 	_force_move = false
 	shell_broken.emit(reason)
+func _projectile_exclusions() -> Array[RID]:
+	var ex: Array[RID] = _hitbox_rids.duplicate()
+	for shard in crown_shards:
+		if is_instance_valid(shard) and not shard.broken and is_instance_valid(shard.hitbox):
+			ex.append(shard.hitbox.get_rid())
+	return ex
+
+
 func _before_damage(ctx: Dictionary) -> void:
 	if not combat_active or crown_stage == CrownStage.P3_AWAKENING:
 		ctx.cancelled = true
-	elif phase == Phase.GUARD:
+		return
+	var is_parried := crown_stage == CrownStage.P3_SHATTERED_CROWN \
+		and (bool(ctx.get("parried_verdict", false)) or bool(ctx.get("parried_pride_bolt", false)))
+	if is_parried:
+		parried_verdicts += 1
+		ctx.damage *= 1.5
+		shatter_one_crown_shard(&"parry")
+		if phase != Phase.EXPOSED:
+			_expose(1.35, &"parried_verdict")
+		if phase in [Phase.EXPOSED, Phase.RECOVER] and bool(ctx.get("critical", false)):
+			ctx.damage *= 1.5
+			critical_weak_hits += 1
+		return
+	if phase == Phase.GUARD:
 		if boon_stunned or state == State.DEAD:
 			return
 		ctx.cancelled = true
@@ -423,18 +440,10 @@ func _before_damage(ctx: Dictionary) -> void:
 			if guard_hits_taken >= 2 and _has_live_target():
 				_riposte()
 	else:
-		if crown_stage == CrownStage.P3_SHATTERED_CROWN:
-			var is_parried := bool(ctx.get("parried_verdict", false)) or bool(ctx.get("parried_pride_bolt", false))
-			if is_parried:
-				parried_verdicts += 1
-				ctx.damage *= 1.5
-				shatter_one_crown_shard(&"parry")
-				if phase != Phase.EXPOSED:
-					_expose(1.35, &"parried_verdict")
-			elif not bool(ctx.get("true_damage", false)) and phase != Phase.EXPOSED:
-				var dr := p3_damage_reduction()
-				if dr > 0.0:
-					ctx.damage *= (1.0 - dr)
+		if crown_stage == CrownStage.P3_SHATTERED_CROWN and not bool(ctx.get("true_damage", false)) and phase != Phase.EXPOSED:
+			var dr := p3_damage_reduction()
+			if dr > 0.0:
+				ctx.damage *= (1.0 - dr)
 		if phase in [Phase.EXPOSED,Phase.RECOVER] and bool(ctx.get("critical",false)):
 			ctx.damage *= 1.5
 			critical_weak_hits += 1
@@ -449,6 +458,10 @@ func _on_lethal_guard(_ctx: Dictionary) -> float:
 	phase_left = P3_AWAKENING_DURATION
 	_burst_left = 0
 	_force_move = false
+	_evade_left = 0.0
+	_backstep_left = 0.0
+	_impact_left = 0.0
+	_fragment_motion = false
 	_stop()
 	_clear_bullets()
 	visual.set_guard(false)
@@ -572,7 +585,7 @@ func trigger_next_echo() -> int:
 				_spawn_round(dir, 14.0, 15.0, 26.0, tint, false)
 		EchoKind.FEAR_PRISM_BEAM:
 			var tint: Color = EdictCatalog.BOSS_SLOT_ACCENTS["fear"]
-			var ray := PhysicsRayQueryParameters3D.create(origin, origin + to_target * P3_BEAM_RANGE, CollisionLayers.WORLD | CollisionLayers.HITBOXES, _hitbox_rids)
+			var ray := PhysicsRayQueryParameters3D.create(origin, origin + to_target * P3_BEAM_RANGE, CollisionLayers.WORLD | CollisionLayers.HITBOXES, _projectile_exclusions())
 			var hit := get_world_3d().direct_space_state.intersect_ray(ray)
 			var dist := P3_BEAM_RANGE if hit.is_empty() else origin.distance_to(hit.position)
 			if is_instance_valid(visual):
@@ -605,7 +618,7 @@ func _clear_crown_shards() -> void:
 			shard.queue_free()
 	crown_shards.clear()
 func _on_damaged(_amount: float,_part: Hitbox.BodyPart,_source: Node) -> void:
-	if health.is_dead() or not combat_active or not is_instance_valid(target):
+	if health.is_dead() or not combat_active or not is_instance_valid(target) or crown_stage == CrownStage.P3_AWAKENING:
 		return
 	if phase not in [Phase.WAIT,Phase.WINDUP] or _evade_cooldown > 0:
 		return

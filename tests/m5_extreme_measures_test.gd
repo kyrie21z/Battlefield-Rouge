@@ -30,6 +30,7 @@ func _ready() -> void:
 	await _test_fear_wrath_sorrow_gating_and_combos()
 	await _test_pride_rank0_and_rank3_no_p3()
 	await _test_pride_p3_state_machine_shards_parry_and_echoes()
+	await _test_r1_review_regressions()
 	await _test_climax_end_to_end_p3_reconciliation_and_bounty()
 
 	RunDirector.reset_run()
@@ -328,6 +329,73 @@ func _test_pride_p3_state_machine_shards_parry_and_echoes() -> void:
 	boss.health.apply_damage(boss.health.max_health * 2.0, Hitbox.BodyPart.BODY, player, {"true_damage": true})
 	_check(boss.health.is_dead() and counts["defeated"] == 1, "P3 lethal blow kills Pride and emits defeated")
 	_check(boss.active_crown_shards() == 0, "all shards cleaned on death")
+
+	arena.queue_free()
+	await _frames(3)
+
+
+func _test_r1_review_regressions() -> void:
+	var arena := _make_dummy_arena()
+	var player := PLAYER_SCENE.instantiate() as Player
+	player.position = Vector3(0.0, 0.2, 8.0)
+	arena.add_child(player)
+	var boss := FLAWLESS_SCENE.instantiate() as FlawlessDoppelganger
+	boss.position = Vector3(0.0, 0.0, -4.0)
+	arena.add_child(boss)
+	await _frames(2)
+	boss.setup(player, [])
+	boss.apply_extreme_measures(0)
+	boss.set_combat_active(true)
+
+	# R1 P0: Rank-0 gun hit must not put any top_level mesh inside Model or error during HitReaction
+	_check(boss.visual.find_child("PrideEchoBeam", true, false) == null, "R1-P0: echo beam is not inside Model subtree")
+	boss.health.apply_damage(50.0, Hitbox.BodyPart.BODY, player, {"tag": &"gun"})
+	await _frames(4)
+	_check(not boss.health.is_dead(), "R1-P0: rank-0 Pride survives normal gun hit cleanly with HitReaction")
+
+	# R1 P1#4: Lethal gun hit entering P3_AWAKENING must NOT queue _mirror_evade
+	boss.apply_extreme_measures(4)
+	boss._evade_cooldown = 0.0
+	boss._evade_left = 0.0
+	boss.phase = FlawlessDoppelganger.Phase.WAIT
+	boss.health.apply_damage(boss.health.max_health * 2.0, Hitbox.BodyPart.BODY, player, {"tag": &"gun"})
+	_check(boss.crown_stage == FlawlessDoppelganger.CrownStage.P3_AWAKENING, "R1-P1#4: lethal gun hit triggers P3_AWAKENING")
+	_check(is_equal_approx(boss._evade_left, 0.0), "R1-P1#4: P3_AWAKENING does not queue mirror evade")
+
+	boss._tick_p3_awakening(FlawlessDoppelganger.P3_AWAKENING_DURATION + 0.1)
+	_check(boss.active_crown_shards() == 3, "R1 setup: 3 shards live in P3")
+
+	# R1 P1#2a: Parried verdict bolt hitting Pride while in Phase.GUARD pierces guard & shatters 1 shard
+	boss.phase = FlawlessDoppelganger.Phase.GUARD
+	var dealt_guard_parry := boss.health.apply_damage(60.0, Hitbox.BodyPart.BODY, player, {"parried_verdict": true, "tag": &"parried_projectile"})
+	_check(dealt_guard_parry >= 89.0, "R1-P1#2a: parried verdict pierces GUARD (got %.2f)" % dealt_guard_parry)
+	_check(boss.active_crown_shards() == 2, "R1-P1#2a: parried verdict during GUARD shatters 1 shard")
+
+	# R1 P1#2b: Parried verdict bolt hitting a full-HP CrownPrismShard directly shatters it immediately
+	var target_shard: CrownPrismShard = null
+	for s in boss.crown_shards:
+		if is_instance_valid(s) and not s.broken:
+			target_shard = s
+			break
+	_check(target_shard != null, "R1-P1#2b: found live shard for direct parry impact")
+	if target_shard != null:
+		target_shard.health.apply_damage(55.0, Hitbox.BodyPart.BODY, player, {"parried_verdict": true, "tag": &"parried_projectile"})
+		_check(target_shard.broken and boss.active_crown_shards() == 1, "R1-P1#2b: direct parried verdict shatters full-HP shard")
+
+	# R1 P1#3: Fear Echo beam ignores Pride's own aligned CrownPrismShard and still damages player
+	var aligned_shard: CrownPrismShard = null
+	for s in boss.crown_shards:
+		if is_instance_valid(s) and not s.broken:
+			aligned_shard = s
+			break
+	if aligned_shard != null:
+		var mid := (boss._muzzle() + (player.global_position + Vector3.UP * 1.05)) * 0.5
+		aligned_shard.global_position = mid
+		await _physics_frames(2)
+		var hp_before := player.health.health
+		boss._echo_cursor = FlawlessDoppelganger.EchoKind.FEAR_PRISM_BEAM
+		boss.trigger_next_echo()
+		_check(player.health.health < hp_before, "R1-P1#3: Fear Echo beam bypasses aligned own shard and hits player")
 
 	arena.queue_free()
 	await _frames(3)

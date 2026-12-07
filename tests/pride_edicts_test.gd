@@ -372,13 +372,23 @@ func _test_precision_salvage() -> void:
 		player.weapon.ammo == mini(cap, 1 + expected_add),
 		"ammo=%d" % player.weapon.ammo)
 
-	# After dash finishes (_dash_left == 0), a newly spawned close projectile MUST NOT trigger salvage.
+	# Real final-physics-frame dash boundary: dash finishes on the exact tick the projectile enters 1.70m and expires on max_distance.
 	player.weapon.ammo = 1
-	player.dash._dash_left = 0.0
+	player.dash._dash_left = 0.005
+	var p_boundary := Projectile.spawn(self, Vector3(2.2, 1.0, 0.0), Vector3.LEFT, enemy, 10.0, 30.0, [])
+	p_boundary.max_distance = 0.5
+	await _frames(2)
+	_check("精准回收 catches graze on the exact final physics frame of dash when projectile expires at 1.70m",
+		player.weapon.ammo == mini(cap, 1 + expected_add),
+		"ammo=%d" % player.weapon.ammo)
+
+	# After dash finishes (next physics frame), a newly spawned close projectile MUST NOT trigger salvage.
+	await _frames(1)
+	player.weapon.ammo = 1
 	var p_post := Projectile.spawn(self, Vector3(0.6, 1.0, 0.0), Vector3.BACK, enemy, 10.0, 10.0, [])
 	p_post.set_physics_process(false)
 	m._physics_process(0.016)
-	_check("精准回收 never triggers after dash has ended", player.weapon.ammo == 1, "ammo=%d" % player.weapon.ammo)
+	_check("精准回收 never triggers on frames after dash has ended", player.weapon.ammo == 1, "ammo=%d" % player.weapon.ammo)
 
 	p_post.free()
 	enemy.queue_free()

@@ -116,6 +116,7 @@ const TIER_SPECS := {
 
 var _refreshing_momentum := false
 var _last_momentum_mul := 1.0
+var _last_dash_physics_frame := -1
 var _tracked_projectiles: Dictionary = {}
 var _proj_last_pos: Dictionary = {}
 var _salvaged_projectiles: Dictionary = {}
@@ -168,6 +169,8 @@ func setup(owner_manager: BoonManager) -> void:
 	if is_instance_valid(manager):
 		if is_instance_valid(manager.stats) and not manager.stats.changed.is_connected(_on_stats_changed):
 			manager.stats.changed.connect(_on_stats_changed)
+		if is_instance_valid(manager.dash) and not manager.dash.dash_finished.is_connected(_on_dash_finished):
+			manager.dash.dash_finished.connect(_on_dash_finished)
 		for proj in manager.projectiles():
 			_track_projectile(proj)
 	_refresh_momentum()
@@ -177,11 +180,14 @@ func cleanup() -> void:
 	if is_instance_valid(manager):
 		if is_instance_valid(manager.stats) and manager.stats.changed.is_connected(_on_stats_changed):
 			manager.stats.changed.disconnect(_on_stats_changed)
+		if is_instance_valid(manager.dash) and manager.dash.dash_finished.is_connected(_on_dash_finished):
+			manager.dash.dash_finished.disconnect(_on_dash_finished)
 		manager.remove_modifier(MOMENTUM_SOURCE)
 		manager.remove_modifier(FLOW_SOURCE)
 		if is_instance_valid(manager.stats):
 			manager.stats.remove_modifier(FLAWLESS_HP_SOURCE)
 	_last_momentum_mul = 1.0
+	_last_dash_physics_frame = -1
 	for pid in _tracked_projectiles.keys():
 		var ref: WeakRef = _tracked_projectiles[pid]
 		var proj := ref.get_ref() as Node3D
@@ -256,8 +262,7 @@ func tick(delta: float) -> void:
 				active.append(entry)
 		_rally_entries = active
 	if manager.has("pride_precision_salvage"):
-		var dashing := manager.dash != null and manager.dash.is_dashing()
-		_tick_precision_salvage(dashing)
+		_tick_precision_salvage(_is_dash_window_active())
 
 
 func _on_stats_changed() -> void:
@@ -413,13 +418,24 @@ func _track_projectile(proj: Node3D) -> void:
 			proj.tree_exiting.connect(cb, CONNECT_ONE_SHOT)
 
 
+func _on_dash_finished() -> void:
+	_last_dash_physics_frame = Engine.get_physics_frames()
+
+
+func _is_dash_window_active() -> bool:
+	if not is_instance_valid(manager) or manager.dash == null:
+		return false
+	if manager.dash.is_dashing():
+		return true
+	return _last_dash_physics_frame >= 0 and _last_dash_physics_frame == Engine.get_physics_frames()
+
+
 func _on_projectile_exiting(proj: Node3D) -> void:
 	if not is_instance_valid(proj):
 		return
 	var pid := proj.get_instance_id()
 	if is_instance_valid(manager) and manager.has("pride_precision_salvage"):
-		var dashing := manager.dash != null and manager.dash.is_dashing()
-		if dashing and not _salvaged_projectiles.has(pid):
+		if _is_dash_window_active() and not _salvaged_projectiles.has(pid):
 			_evaluate_projectile_salvage(proj, pid)
 	_tracked_projectiles.erase(pid)
 	_proj_last_pos.erase(pid)

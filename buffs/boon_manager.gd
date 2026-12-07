@@ -713,6 +713,11 @@ func refund_pulse_cooldown(fraction: float) -> void:
 	var reduction := pulse_cooldown_duration * clampf(fraction, 0.0, 1.0)
 	pulse_cooldown_remaining = maxf(0.0, pulse_cooldown_remaining - reduction)
 
+func reduce_pulse_cooldown(seconds: float) -> void:
+	if pulse_cooldown_remaining <= 0.0 or seconds <= 0.0:
+		return
+	pulse_cooldown_remaining = maxf(0.0, pulse_cooldown_remaining - seconds)
+
 func try_cast_pulse(origin := Vector3.ZERO, direction := Vector3.ZERO) -> bool:
 	if not can_cast_pulse():
 		return false

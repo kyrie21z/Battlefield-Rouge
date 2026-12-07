@@ -395,6 +395,26 @@ func _test_snapshot_branch_persistence() -> void:
 	cold.queue_free()
 	await frames(2)
 
+	# Schema invariants reject duplicate door rewards and post-Sloth rest doors
+	var dup_snap := RunDirector._active_run_snapshot()
+	dup_snap["pending_doors"] = [
+		{"index": 0, "room_index": 3, "room_type": "combat", "reward_type": int(DoorRewardMarker.Reward.VITALITY), "is_miniboss": false},
+		{"index": 1, "room_index": 3, "room_type": "combat", "reward_type": int(DoorRewardMarker.Reward.VITALITY), "is_miniboss": false},
+	]
+	check("schema rejects pending_doors with duplicate rewards", not MetaProgression.save_active_run(dup_snap))
+	var post_sloth_door := RunDirector._active_run_snapshot()
+	post_sloth_door["deprivations"] = [0]
+	post_sloth_door["pending_doors"] = [
+		{"index": 0, "room_index": RunDirector.ROOM_REST, "room_type": "rest", "reward_type": -1, "is_miniboss": false},
+	]
+	check("schema rejects post-Sloth pending_doors pointing to rest sanctuary", not MetaProgression.save_active_run(post_sloth_door))
+
+	# Save-failure retry notice dismisses cleanly when pending checkpoint is empty
+	RunDirector._show_checkpoint_save_failure()
+	check("checkpoint retry overlay dismisses cleanly on flush",
+		is_instance_valid(RunDirector._save_notice) and RunDirector._flush_pending_checkpoint()
+		and not is_instance_valid(RunDirector._save_notice))
+
 
 func _collect_floor_doors(f: int) -> Array:
 	var out: Array = []

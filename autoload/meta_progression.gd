@@ -733,14 +733,34 @@ func _valid_active_run(run: Dictionary,settled: Dictionary,legacy_rooms := false
 				return false
 			if not _valid_integer(entry.get("realm"),0,3) or not entry.get("boon_id") is String:
 				return false
+	var sloth_lost: bool = realm_sets["deprivations"].has(0) or realm_sets["defeated"].has(0)
 	if run.has("room_type"):
 		var rt: Variant = run.get("room_type")
 		if not rt is String or not VALID_ROOM_TYPES.has(rt):
 			return false
+		if floor_value == 4 and rt != "combat":
+			return false
+		if floor_value < 4:
+			if rest_slot >= 0 and room_value == rest_slot and rt != "rest":
+				return false
+			if room_value == boss_slot and rt != "boss":
+				return false
+			if room_value != rest_slot and rt == "rest":
+				return false
+			if room_value != boss_slot and rt == "boss":
+				return false
+			if room_value <= 1 and rt != "combat":
+				return false
 	if run.has("room_reward") and not _valid_integer(run.get("room_reward"),-1,10):
 		return false
-	if run.has("is_miniboss") and not run.get("is_miniboss") is bool:
-		return false
+	if run.has("is_miniboss"):
+		if not run.get("is_miniboss") is bool:
+			return false
+		if bool(run.get("is_miniboss")):
+			if floor_value == 4 or room_value <= 1 or room_value == rest_slot or room_value == boss_slot:
+				return false
+			if str(run.get("room_type","combat")) == "shop":
+				return false
 	if run.has("bonus_max_health"):
 		var bmh: Variant = run.get("bonus_max_health")
 		if not (bmh is int or bmh is float) or not is_finite(float(bmh)) or float(bmh) < 0.0 or float(bmh) > 5000.0:
@@ -755,18 +775,34 @@ func _valid_active_run(run: Dictionary,settled: Dictionary,legacy_rooms := false
 		var raw_doors: Variant = run.get("pending_doors")
 		if not raw_doors is Array or raw_doors.size() > 4:
 			return false
+		if floor_value == 4 and not raw_doors.is_empty():
+			return false
+		var seen_door_rewards := {}
 		for door in raw_doors:
 			if not door is Dictionary:
 				return false
-			if not _valid_integer(door.get("room_index",0),0,5):
+			if door.has("index") and not _valid_integer(door.get("index"),0,3):
+				return false
+			if not _valid_integer(door.get("room_index",0),0,max_room):
 				return false
 			var drt: Variant = door.get("room_type","")
 			if not drt is String or not VALID_DOOR_ROOM_TYPES.has(drt):
 				return false
+			if sloth_lost and (drt == "rest" or (rest_slot >= 0 and int(door.get("room_index",0)) == rest_slot)):
+				return false
 			if not _valid_integer(door.get("reward_type",-1),-1,10):
 				return false
+			var drw := int(door.get("reward_type",-1))
+			if drw >= 0:
+				if seen_door_rewards.has(drw):
+					return false
+				seen_door_rewards[drw] = true
 			if not door.get("is_miniboss",false) is bool:
 				return false
+			if door.has("label"):
+				var lbl: Variant = door.get("label")
+				if not lbl is String or (lbl as String).length() > 64:
+					return false
 	return true
 
 func _boon_by_id(id: String) -> BoonData:

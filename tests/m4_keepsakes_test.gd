@@ -31,6 +31,7 @@ func _ready() -> void:
 	_test_guaranteed_doors_and_interfloor_swap()
 	await _test_stasis_hub_cabinet_and_ui()
 	await _test_boss_portable_box_flow()
+	await _test_r1_review_regressions()
 
 	print("M4-2 KEEPSAKES TEST SUMMARY: %d passed, %d failed" % [_passed, _failed])
 	if _failed > 0:
@@ -594,5 +595,184 @@ func _test_boss_portable_box_flow() -> void:
 	await _frames(2)
 	stage.queue_free()
 	RunDirector.reset_run()
+	MetaProgression._restore(prev_meta)
+	await _frames(2)
+
+
+func _test_r1_review_regressions() -> void:
+	var prev_meta := MetaProgression._payload()
+	var prev_path := MetaProgression.override_path
+	var reg_path := "user://m4_ks_r1_reg_%d.json" % OS.get_process_id()
+	MetaProgression.override_path = reg_path
+	MetaProgression.reset_profile()
+	MetaProgression.unlock_keepsake_direct("sloth_gear")
+	MetaProgression.unlock_keepsake_direct("flawless_pebble")
+	MetaProgression.unlock_keepsake_direct("anchor_watch")
+
+	# P1 #1: R8-B rerolling a guaranteed sin door strips keepsake_guaranteed and never consumes the guarantee
+	MetaProgression.equip_keepsake("sloth_gear")
+	RunDirector.begin_run(6301, false)
+	RunDirector.prepare_departure()
+	var stage_r1 := SLOTH_STAGE.instantiate() as RealmStage
+	stage_r1.campaign = true
+	stage_r1.skip_entry_reward = true
+	stage_r1.run_seed = 6301
+	stage_r1.door_rerolls_remaining = 2
+	stage_r1.configure_exit_doors(RunDirector.exit_doors_for_current_room())
+	add_child(stage_r1)
+	await _frames(3)
+	RunDirector.current_stage = stage_r1
+	stage_r1.door_rerolled.connect(RunDirector._door_rerolled)
+	stage_r1.cleared = true
+	stage_r1._unlock_gate()
+	var g_idx := -1
+	for i in stage_r1.exit_door_entries.size():
+		if str(stage_r1.exit_door_entries[i]["data"].get("keepsake_guaranteed", "")) == "sloth_gear":
+			g_idx = i
+			break
+	var rerolled := g_idx >= 0 and stage_r1.request_reroll_exit_door(g_idx)
+	var rerolled_data: Dictionary = stage_r1.exit_door_entries[g_idx]["data"] if g_idx >= 0 else {}
+	var adv_after_reroll := RunDirector.advance_room(rerolled_data)
+	_check("R1-P1#1: R8-B rerolling guaranteed door strips keepsake_guaranteed and preserves sloth_gear guarantee",
+		rerolled
+		and not rerolled_data.has("keepsake_guaranteed")
+		and adv_after_reroll
+		and not RunDirector.used_keepsake_guarantees.has("sloth_gear")
+		and RunDirector.has_unused_keepsake_guarantee("sloth_gear"))
+	stage_r1.queue_free()
+	await _frames(2)
+
+	# P1 #2: Quit-and-resume on same (run_id, room) never double-counts keepsake clears, flawless clears, or realm encounters
+	MetaProgression.reset_profile()
+	MetaProgression.unlock_keepsake_direct("flawless_pebble")
+	MetaProgression.equip_keepsake("flawless_pebble")
+	RunDirector.begin_run(6502, false)
+	RunDirector.prepare_departure()
+	var realm0 := RunDirector.current_realm()
+	MetaProgression.record_realm_encounter_once(RunDirector.run_id, 0, realm0)
+	var stage_dup := SLOTH_STAGE.instantiate() as RealmStage
+	stage_dup.campaign = true
+	stage_dup.skip_entry_reward = true
+	stage_dup.run_seed = 6502
+	add_child(stage_dup)
+	await _frames(3)
+	RunDirector.current_stage = stage_dup
+	stage_dup.cleared = true
+	stage_dup._room_player_damaged = false
+	RunDirector._stage_cleared(stage_dup)
+	var clears_after_first := MetaProgression.keepsake_clear_count("flawless_pebble")
+	var flawless_after_first := int(MetaProgression.keepsake_unlock_counters().get("flawless_clears", 0))
+	var enc_after_first := int((MetaProgression.keepsake_unlock_counters().get("realm_encounters", {}) as Dictionary).get(str(realm0), 0))
+	# Simulate quit before exiting room and resuming the exact same checkpoint
+	var saved_snap := MetaProgression.active_run.duplicate(true)
+	RunDirector.restore_snapshot(saved_snap)
+	MetaProgression.record_realm_encounter_once(RunDirector.run_id, 0, realm0)
+	RunDirector.current_stage = stage_dup
+	RunDirector._stage_cleared(stage_dup)
+	_check("R1-P1#2: Resuming same room never double-counts keepsake clears, flawless clears, or encounters while keeping 1 in-run stack",
+		MetaProgression.keepsake_clear_count("flawless_pebble") == clears_after_first
+		and int(MetaProgression.keepsake_unlock_counters().get("flawless_clears", 0)) == flawless_after_first
+		and int((MetaProgression.keepsake_unlock_counters().get("realm_encounters", {}) as Dictionary).get(str(realm0), 0)) == enc_after_first
+		and RunDirector.flawless_pebble_stacks == 1)
+	stage_dup.queue_free()
+	await _frames(2)
+
+	# P1 #3: Boss kill -> shard pickup -> PortableKeepsakeBox swap -> quit & resume restores cleared boss transition without respawning boss
+	MetaProgression.reset_profile()
+	MetaProgression.unlock_keepsake_direct("anchor_watch")
+	MetaProgression.equip_keepsake("pride_emblem")
+	RunDirector.randomize_realm_order = false
+	RunDirector.begin_run(6503, false)
+	RunDirector.floor_index = 0
+	RunDirector.room_index = RunDirector.ROOM_BOSS
+	RunDirector.current_room_type = RunDirector.ROOM_TYPE_BOSS
+	RunDirector._checkpoint_active_run()
+	var boss_stage := SLOTH_BOSS.instantiate() as RealmStage
+	boss_stage.campaign = true
+	boss_stage.boss_room = true
+	boss_stage.realm = 0
+	boss_stage.room_index = RunDirector.ROOM_BOSS
+	boss_stage.run_seed = 6503
+	add_child(boss_stage)
+	await _frames(3)
+	RunDirector.current_stage = boss_stage
+	RunDirector.defeated.append(0)
+	RunDirector.deprivations.append(0)
+	boss_stage.player.fragments.acquire(0)
+	boss_stage.boss_defeated = true
+	boss_stage.cleared = true
+	boss_stage._unlock_gate("前往下一领域")
+	var boss_swapped := RunDirector.swap_keepsake_in_run("anchor_watch", 0)
+	var boss_snap := MetaProgression.active_run.duplicate(true)
+	boss_stage.queue_free()
+	await _frames(2)
+	RunDirector.restore_snapshot(boss_snap)
+	var resumed_boss := SLOTH_BOSS.instantiate() as RealmStage
+	resumed_boss.campaign = true
+	resumed_boss.boss_room = true
+	resumed_boss.realm = 0
+	resumed_boss.room_index = RunDirector.ROOM_BOSS
+	resumed_boss.run_seed = 6503
+	resumed_boss.boss_keepsake_swap_available = RunDirector.can_swap_keepsake_on_floor(0)
+	resumed_boss.configure_run(0, RunDirector.deprivations, RunDirector.shards, RunDirector.hp, RunDirector.boons, RunDirector.boon_levels)
+	add_child(resumed_boss)
+	await _frames(4)
+	_check("R1-P1#3: Post-boss swap checkpoint saves shard and resumes in cleared exit transition with locked box and no boss respawn",
+		boss_swapped
+		and (boss_snap.get("shards", []) as Array).has(0)
+		and resumed_boss.cleared
+		and resumed_boss.exit_ready
+		and not is_instance_valid(resumed_boss.boss)
+		and is_instance_valid(resumed_boss.keepsake_box)
+		and not resumed_boss.keepsake_box.swap_available)
+	resumed_boss.queue_free()
+	await _frames(2)
+
+	# P1 #4: Disk write failure during boss box swap atomically rolls back both MetaProgression and RunDirector and leaves box unlocked
+	MetaProgression.reset_profile()
+	MetaProgression.unlock_keepsake_direct("anchor_watch")
+	MetaProgression.equip_keepsake("pride_emblem")
+	RunDirector.begin_run(6504, false)
+	RunDirector.prepare_departure()
+	var blocked_dir := "user://m4_ks_blocked_dir_%d" % OS.get_process_id()
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(blocked_dir))
+	MetaProgression.override_path = blocked_dir  # Directory path cannot be opened as a file -> save() fails
+	var fail_swap := RunDirector.swap_keepsake_in_run("anchor_watch", 0)
+	_check("R1-P1#4: Failed disk write on keepsake swap rolls back RunDirector, MetaProgression, and floor swap lock",
+		not fail_swap
+		and RunDirector.active_keepsake_id() == "pride_emblem"
+		and MetaProgression.equipped_keepsake == "pride_emblem"
+		and RunDirector.can_swap_keepsake_on_floor(0))
+
+	# P1 #5: Failed checkpoint write after Anchor Watch revive never refunds anchor_watch_used
+	MetaProgression.override_path = reg_path
+	MetaProgression.reset_profile()
+	MetaProgression.unlock_keepsake_direct("anchor_watch")
+	MetaProgression.equip_keepsake("anchor_watch")
+	RunDirector.begin_run(6505, false)
+	RunDirector.prepare_departure()
+	var p5 := PLAYER_SCENE.instantiate() as Player
+	add_child(p5)
+	await _frames(2)
+	MetaProgression.apply_to_player(p5)
+	p5.health.apply_damage(999.0, Hitbox.BodyPart.BODY, null)
+	MetaProgression.override_path = blocked_dir
+	var failed_save := MetaProgression.save_active_run(RunDirector.snapshot())
+	p5.health.revival_invulnerable = false
+	p5.health._revival_invulnerable_left = 0.0
+	p5.health.apply_damage(999.0, Hitbox.BodyPart.BODY, null)
+	_check("R1-P1#5: Failed revive checkpoint write preserves anchor_watch_used=true and prevents double revive",
+		not failed_save
+		and MetaProgression.anchor_watch_used
+		and p5.health.is_dead())
+
+	p5.queue_free()
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(blocked_dir))
+	for suffix in ["", ".bak", ".tmp"]:
+		if FileAccess.file_exists(reg_path + suffix):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(reg_path + suffix))
+	RunDirector.randomize_realm_order = true
+	RunDirector.reset_run()
+	MetaProgression.override_path = prev_path
 	MetaProgression._restore(prev_meta)
 	await _frames(2)

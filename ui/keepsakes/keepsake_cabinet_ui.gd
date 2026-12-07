@@ -803,6 +803,10 @@ func _on_action_pressed() -> void:
 			_status_banner.add_theme_color_override("font_color", GOLD_BRIGHT)
 			keepsake_equipped.emit(_selected_id)
 			_refresh()
+		else:
+			_status_banner.text = "存档写入失败，心锚更换未生效，请重试"
+			_status_banner.add_theme_color_override("font_color", Color("e05844"))
+			_refresh()
 	else:
 		if _store.equip_keepsake(_selected_id, true):
 			if is_instance_valid(_player):
@@ -811,6 +815,9 @@ func _on_action_pressed() -> void:
 			_status_banner.add_theme_color_override("font_color", GOLD_BRIGHT)
 			keepsake_equipped.emit(_selected_id)
 			_refresh()
+		else:
+			_status_banner.text = "存档写入失败，装备未生效，请重试"
+			_status_banner.add_theme_color_override("font_color", Color("e05844"))
 
 
 func _unhandled_input(event: InputEvent) -> void:

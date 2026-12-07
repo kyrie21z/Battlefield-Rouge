@@ -301,10 +301,15 @@ func _ready() -> void:
 		player.health.damaged.connect(_on_player_damaged)
 	if not player.boons.rift_changed.is_connected(_sync_warnings):
 		player.boons.rift_changed.connect(_sync_warnings)
-	if not rest_room and not shop_room and not rift_room:
+	var boss_already_cleared := boss_room and saved_shards.has(realm)
+	if not rest_room and not shop_room and not rift_room and not boss_already_cleared:
 		_spawn_encounter()
 	_build_gate()
-	if rest_room:
+	if boss_already_cleared:
+		boss_defeated = true
+		cleared = true
+		_unlock_gate("前往下一领域")
+	elif rest_room:
 		# A sanctuary is already "cleared": its boss door opens on arrival and
 		# no waves, reward orb or encounter bookkeeping ever starts.
 		cleared = true
@@ -2117,6 +2122,10 @@ func request_reroll_exit_door(door_index: int = -1) -> bool:
 	rng.seed = int(abs(run_seed * 197 + (depth + 1) * 7919 + (room_index + 1) * 104729 + (idx + 1) * 3571 + room_door_reroll_count * 65537 + old_reward * 521))
 	var new_reward := candidates[rng.randi_range(0, candidates.size() - 1)]
 	data["reward_type"] = new_reward
+	if data.has("keepsake_guaranteed"):
+		var kg := str(data.get("keepsake_guaranteed", ""))
+		if kg.is_empty() or KeepsakeCatalog.guaranteed_door_reward(kg) != new_reward:
+			data.erase("keepsake_guaranteed")
 	if str(data.get("room_type", "combat")) == "shop" and new_reward != int(DoorRewardMarker.Reward.SHOP):
 		data["room_type"] = "combat"
 	entry["data"] = data

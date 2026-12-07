@@ -262,6 +262,9 @@ func _default_keepsake_stats() -> Dictionary:
 		"flawless_clears": 0,
 		"deaths": 0,
 		"climax_reached": false,
+		"dedup_run_id": "",
+		"dedup_clear_rooms": [],
+		"dedup_encounter_floors": [],
 	}
 
 func _ready() -> void:
@@ -656,6 +659,7 @@ func _save_active_run(snapshot: Dictionary, completes_opening: bool, run_history
 	var old := _payload()
 	var was_defiance := defiance_consumed
 	var was_defiance_used := defiance_used_count
+	var was_anchor_watch := anchor_watch_used
 	var prior_run_id := active_run_id
 	opening_completed = opening_completed or completes_opening
 	if not run_history.is_empty():
@@ -668,6 +672,8 @@ func _save_active_run(snapshot: Dictionary, completes_opening: bool, run_history
 		defiance_used_count = maxi(defiance_used_count, 1) if bool(active_run.get("defiance_consumed", false)) else 0
 	var max_charges := defiance_charges_max()
 	defiance_consumed = (defiance_used_count >= max_charges) if max_charges > 0 else bool(active_run.get("defiance_consumed", defiance_consumed))
+	if active_run.has("anchor_watch_used"):
+		anchor_watch_used = bool(active_run.get("anchor_watch_used", false)) or (was_anchor_watch and active_run_id == prior_run_id)
 	if not save():
 		_restore(old)
 		if active_run_id == prior_run_id:
@@ -675,6 +681,8 @@ func _save_active_run(snapshot: Dictionary, completes_opening: bool, run_history
 				defiance_used_count = was_defiance_used
 			if was_defiance:
 				defiance_consumed = true
+			if was_anchor_watch:
+				anchor_watch_used = true
 		return false
 	changed.emit()
 	return true
@@ -814,6 +822,130 @@ func equip_keepsake(id: String, persist := true) -> bool:
 	keepsake_equipped_changed.emit(equipped_keepsake)
 	changed.emit()
 	return true
+
+## Atomically persists both the equipped keepsake and the updated active_run snapshot in one save().
+## On any validation or disk failure, restores the previous profile while preserving in-run revive flags.
+func commit_keepsake_swap(new_id: String, snapshot: Dictionary = {}) -> bool:
+	if _read_only or not is_keepsake_unlocked(new_id):
+		return false
+	if not snapshot.is_empty():
+		var settled := {}
+		for sid in settled_runs:
+			settled[sid] = true
+		if not _valid_active_run(snapshot, settled):
+			last_error = "残局快照无效"
+			return false
+	var old := _payload()
+	var was_defiance := defiance_consumed
+	var was_defiance_used := defiance_used_count
+	var was_anchor_watch := anchor_watch_used
+	var prior_run_id := active_run_id
+	equipped_keepsake = new_id
+	if not snapshot.is_empty():
+		active_run = snapshot.duplicate(true)
+		active_run_id = str(active_run.get("run_id", ""))
+	if not save():
+		_restore(old)
+		if active_run_id == prior_run_id:
+			if was_defiance_used > defiance_used_count:
+				defiance_used_count = was_defiance_used
+			if was_defiance:
+				defiance_consumed = true
+			if was_anchor_watch:
+				anchor_watch_used = true
+		return false
+	if _bound_player != null:
+		var bound := _bound_player.get_ref() as Player
+		if is_instance_valid(bound):
+			apply_to_player(bound)
+	keepsake_equipped_changed.emit(equipped_keepsake)
+	changed.emit()
+	return true
+
+func _sync_keepsake_dedup_run(run_id: String) -> void:
+	if str(keepsake_stats.get("dedup_run_id", "")) != run_id:
+		keepsake_stats["dedup_run_id"] = run_id
+		keepsake_stats["dedup_clear_rooms"] = []
+		keepsake_stats["dedup_encounter_floors"] = []
+
+## Atomically records a combat room clear (and optional flawless clear) once per (run_id, room_key),
+## preventing quit-and-resume farming of persistent keepsake clear ranks or flawless unlocks.
+func record_keepsake_room_clear_once(run_id: String, room_key: String, id: String = "", flawless := false, persist := true) -> Dictionary:
+	var target := equipped_keepsake if id.is_empty() else id
+	if _read_only or run_id.is_empty() or room_key.is_empty():
+		return {"counted": false, "rank": keepsake_rank(target), "unlocked": []}
+	var old := _payload()
+	var was_defiance := defiance_consumed
+	var was_defiance_used := defiance_used_count
+	var was_anchor_watch := anchor_watch_used
+	var prior_run_id := active_run_id
+	_sync_keepsake_dedup_run(run_id)
+	var rooms: Array = keepsake_stats.get("dedup_clear_rooms", [])
+	if rooms.has(room_key):
+		return {"counted": false, "rank": keepsake_rank(target), "unlocked": []}
+	rooms.append(room_key)
+	keepsake_stats["dedup_clear_rooms"] = rooms
+	var prev_rank := keepsake_rank(target)
+	var next_rank := prev_rank
+	if is_keepsake_unlocked(target):
+		var next_clears := mini(keepsake_clear_count(target) + 1, 1000000)
+		keepsake_clears[target] = next_clears
+		next_rank = KeepsakeCatalog.rank_for_clears(next_clears)
+	if flawless:
+		keepsake_stats["flawless_clears"] = mini(int(keepsake_stats.get("flawless_clears", 0)) + 1, 1000000)
+	var newly := _evaluate_keepsake_unlocks()
+	if persist and not save():
+		_restore(old)
+		if active_run_id == prior_run_id:
+			if was_defiance_used > defiance_used_count:
+				defiance_used_count = was_defiance_used
+			if was_defiance:
+				defiance_consumed = true
+			if was_anchor_watch:
+				anchor_watch_used = true
+		return {"counted": false, "rank": prev_rank, "unlocked": []}
+	if next_rank > prev_rank:
+		keepsake_ranked_up.emit(target, next_rank)
+	for uid in newly:
+		keepsake_unlocked.emit(uid)
+	changed.emit()
+	return {"counted": true, "rank": next_rank, "unlocked": newly}
+
+## Atomically records a realm encounter once per (run_id, floor_idx) across quit-and-resume cycles.
+func record_realm_encounter_once(run_id: String, floor_idx: int, realm: int, persist := true) -> Array[String]:
+	if _read_only or run_id.is_empty() or floor_idx < 0 or floor_idx > 3 or realm < 0 or realm > 3:
+		return []
+	var old := _payload()
+	var was_defiance := defiance_consumed
+	var was_defiance_used := defiance_used_count
+	var was_anchor_watch := anchor_watch_used
+	var prior_run_id := active_run_id
+	_sync_keepsake_dedup_run(run_id)
+	var floors: Array = keepsake_stats.get("dedup_encounter_floors", [])
+	if floors.has(floor_idx):
+		return []
+	floors.append(floor_idx)
+	keepsake_stats["dedup_encounter_floors"] = floors
+	if not keepsake_stats.has("realm_encounters") or not (keepsake_stats["realm_encounters"] is Dictionary):
+		keepsake_stats["realm_encounters"] = {"0": 0, "1": 0, "2": 0, "3": 0}
+	var key := str(realm)
+	var enc_dict: Dictionary = keepsake_stats["realm_encounters"]
+	enc_dict[key] = mini(int(enc_dict.get(key, 0)) + 1, 1000000)
+	var newly := _evaluate_keepsake_unlocks()
+	if persist and not save():
+		_restore(old)
+		if active_run_id == prior_run_id:
+			if was_defiance_used > defiance_used_count:
+				defiance_used_count = was_defiance_used
+			if was_defiance:
+				defiance_consumed = true
+			if was_anchor_watch:
+				anchor_watch_used = true
+		return []
+	for uid in newly:
+		keepsake_unlocked.emit(uid)
+	changed.emit()
+	return newly
 
 func record_keepsake_clear(id: String = "", persist := true) -> int:
 	var target := equipped_keepsake if id.is_empty() else id
@@ -1171,6 +1303,23 @@ func _restore(payload: Dictionary) -> void:
 		keepsake_stats["flawless_clears"] = maxi(0, int(ks_dict.get("flawless_clears", 0)))
 		keepsake_stats["deaths"] = maxi(0, int(ks_dict.get("deaths", 0)))
 		keepsake_stats["climax_reached"] = bool(ks_dict.get("climax_reached", false))
+		keepsake_stats["dedup_run_id"] = str(ks_dict.get("dedup_run_id", ""))
+		var restored_rooms: Array[String] = []
+		var raw_drooms: Variant = ks_dict.get("dedup_clear_rooms", [])
+		if raw_drooms is Array:
+			for rk in raw_drooms:
+				var s_rk := str(rk)
+				if not s_rk.is_empty() and not restored_rooms.has(s_rk):
+					restored_rooms.append(s_rk)
+		keepsake_stats["dedup_clear_rooms"] = restored_rooms
+		var restored_floors: Array[int] = []
+		var raw_dfloors: Variant = ks_dict.get("dedup_encounter_floors", [])
+		if raw_dfloors is Array:
+			for fl in raw_dfloors:
+				var fi := int(fl)
+				if fi >= 0 and fi <= 3 and not restored_floors.has(fi):
+					restored_floors.append(fi)
+		keepsake_stats["dedup_encounter_floors"] = restored_floors
 	settled_runs.assign(payload.settled_runs)
 	history = payload.get("history",{"run_count":0,"last_depth":0,"death_cause":""}).duplicate()
 	discovered_boons.assign(payload.get("discovered_boons",[]))
@@ -1388,7 +1537,7 @@ func _read_payload(path: String) -> Dictionary:
 				return {}
 	if data.has("keepsake_stats"):
 		var raw_ks: Variant = data.get("keepsake_stats")
-		if not raw_ks is Dictionary or raw_ks.size() > 8:
+		if not raw_ks is Dictionary or raw_ks.size() > 12:
 			return {}
 		if raw_ks.has("realm_encounters"):
 			var raw_enc: Variant = raw_ks.get("realm_encounters")
@@ -1404,6 +1553,24 @@ func _read_payload(path: String) -> Dictionary:
 				return {}
 		if raw_ks.has("climax_reached") and not raw_ks.get("climax_reached") is bool:
 			return {}
+		if raw_ks.has("dedup_run_id"):
+			var drid: Variant = raw_ks.get("dedup_run_id")
+			if not drid is String or (drid as String).length() > 128:
+				return {}
+		if raw_ks.has("dedup_clear_rooms"):
+			var drooms: Variant = raw_ks.get("dedup_clear_rooms")
+			if not drooms is Array or (drooms as Array).size() > 64:
+				return {}
+			for rk in drooms:
+				if not rk is String or (rk as String).is_empty() or (rk as String).length() > 32:
+					return {}
+		if raw_ks.has("dedup_encounter_floors"):
+			var dfloors: Variant = raw_ks.get("dedup_encounter_floors")
+			if not dfloors is Array or (dfloors as Array).size() > 4:
+				return {}
+			for fl in dfloors:
+				if not _valid_integer(fl, 0, 3):
+					return {}
 	if save_version == LEGACY_VERSION:
 		return _migrate_v1_payload(data)
 	return data

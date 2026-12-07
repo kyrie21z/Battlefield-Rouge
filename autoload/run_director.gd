@@ -913,14 +913,14 @@ func _stage_cleared(stage: Node) -> void:
 		rift_state = stage_player.boons.export_rift_state()
 		hp = stage_player.health.health
 		var active_ks := active_keepsake_id()
-		if not active_ks.is_empty():
-			MetaProgression.record_keepsake_clear(active_ks)
 		var was_damaged := bool(stage.call("was_player_damaged_in_room")) if stage.has_method("was_player_damaged_in_room") else false
-		if not was_damaged:
-			MetaProgression.record_flawless_clear()
-			if active_ks == "flawless_pebble":
-				flawless_pebble_stacks += 1
-				stage_player.boons.set_keepsake_bonuses(keepsake_flawless_bonuses())
+		if not active_ks.is_empty():
+			MetaProgression.record_keepsake_room_clear_once(run_id, key, active_ks, not was_damaged)
+		elif not was_damaged:
+			MetaProgression.record_keepsake_room_clear_once(run_id, key, "", true)
+		if not was_damaged and active_ks == "flawless_pebble":
+			flawless_pebble_stacks += 1
+			stage_player.boons.set_keepsake_bonuses(keepsake_flawless_bonuses())
 	changed.emit()
 
 
@@ -995,18 +995,57 @@ func swap_keepsake_in_run(new_id: String, floor_idx: int = -1) -> bool:
 	var prev_id := active_keepsake_id()
 	if prev_id == new_id:
 		return false
+	var old_run_ks := run_keepsake_id
+	var old_flawless := flawless_pebble_stacks
+	var old_swapped := boss_keepsake_swapped_floors.duplicate()
+	var old_hp := hp
+	var old_shards := shards.duplicate()
+	var old_deprivations := deprivations.duplicate()
+	var old_boons := boons.duplicate()
+	var old_boon_levels := boon_levels.duplicate()
+	var old_boon_rarities := boon_rarities.duplicate()
+	var old_rift_state := rift_state.duplicate(true)
+	var old_fragment_state := fragment_state.duplicate(true)
+	var old_pending := _pending_checkpoint.duplicate(true)
+
+	var stage_player: Player = null
+	if is_instance_valid(current_stage) and "player" in current_stage and current_stage.get("player") is Player:
+		stage_player = current_stage.get("player") as Player
+		# Capture collected boss shard & post-combat player state so the transition checkpoint is coherent.
+		capture_player(stage_player)
 	if prev_id == "flawless_pebble":
 		flawless_pebble_stacks = 0
 	run_keepsake_id = new_id
-	MetaProgression.equip_keepsake(new_id, true)
 	if target_floor >= 0 and target_floor <= 3 and not boss_keepsake_swapped_floors.has(target_floor):
 		boss_keepsake_swapped_floors.append(target_floor)
-	if is_instance_valid(current_stage) and "player" in current_stage and current_stage.get("player") is Player:
-		var stage_player := current_stage.get("player") as Player
+
+	var committed := false
+	if active and not run_id.is_empty():
+		committed = MetaProgression.commit_keepsake_swap(new_id, _active_run_snapshot())
+	else:
+		committed = MetaProgression.equip_keepsake(new_id, true)
+	if not committed:
+		run_keepsake_id = old_run_ks
+		flawless_pebble_stacks = old_flawless
+		boss_keepsake_swapped_floors = old_swapped
+		hp = old_hp
+		shards = old_shards
+		deprivations = old_deprivations
+		boons = old_boons
+		boon_levels = old_boon_levels
+		boon_rarities = old_boon_rarities
+		rift_state = old_rift_state
+		fragment_state = old_fragment_state
+		_pending_checkpoint = old_pending
+		if is_instance_valid(stage_player):
+			stage_player.boons.set_keepsake_bonuses(keepsake_flawless_bonuses())
+			_sync_stage_keepsake_props(current_stage)
+		return false
+
+	_pending_checkpoint.clear()
+	if is_instance_valid(stage_player):
 		stage_player.boons.set_keepsake_bonuses(keepsake_flawless_bonuses())
 		_sync_stage_keepsake_props(current_stage)
-	if active:
-		_checkpoint_active_run()
 	changed.emit()
 	return true
 
@@ -1609,7 +1648,7 @@ func install_stage(packed: PackedScene) -> Error:
 		MetaProgression.record_archive(current_realm())
 		if not _counted_encounter_floors.has(floor_index):
 			_counted_encounter_floors[floor_index] = true
-			MetaProgression.record_realm_encounter(current_realm())
+			MetaProgression.record_realm_encounter_once(run_id, floor_index, current_realm())
 	if floor_index >= 4:
 		MetaProgression.record_climax_reached()
 		threshold_reached.emit()
@@ -2092,7 +2131,7 @@ func advance_room(chosen_door: Dictionary = {}) -> bool:
 		fragment_state["room_healed"] = 0.0
 	for old_d in old_doors:
 		var kg := str(old_d.get("keepsake_guaranteed", ""))
-		if not kg.is_empty():
+		if not kg.is_empty() and int(old_d.get("reward_type", -1)) == KeepsakeCatalog.guaranteed_door_reward(kg):
 			consume_keepsake_guarantee(kg)
 	room_door_reroll_count = 0
 	shop_reroll_count = 0

@@ -437,20 +437,28 @@ func _tick_pulse_shuttles(delta: float) -> void:
 			hit_enemy = locked_target
 			hit_point = locked_target.global_position + Vector3.UP
 		else:
-			var query := PhysicsRayQueryParameters3D.create(prev_pos, next_pos, CollisionLayers.WORLD | CollisionLayers.HITBOXES)
-			query.collide_with_areas = true
-			query.exclude = [manager.player.get_rid()]
-			var hit := space.intersect_ray(query)
-			if not hit.is_empty():
+			var exclude: Array[RID] = [manager.player.get_rid()]
+			for _attempt in 4:
+				var query := PhysicsRayQueryParameters3D.create(prev_pos, next_pos, CollisionLayers.WORLD | CollisionLayers.HITBOXES)
+				query.collide_with_areas = true
+				query.exclude = exclude
+				var hit := space.intersect_ray(query)
+				if hit.is_empty():
+					break
 				var collider: Object = hit.get("collider")
+				if (collider is Hitbox and collider.get_parent() == manager.player) \
+						or (is_instance_valid(collider) and collider.has_meta(&"prism_refractor_tower")):
+					exclude.append(hit.rid)
+					continue
 				if collider is Hitbox:
 					var owner_node := collider.get_parent() as Node3D
 					if owner_node != manager.player and manager.is_enemy(owner_node):
 						hit_enemy = owner_node
 						hit_point = hit.position
-				elif not (is_instance_valid(collider) and collider.has_meta(&"prism_refractor_tower")):
+				else:
 					hit_world = true
 					hit_point = hit.position
+				break
 		if hit_enemy == null and not hit_world:
 			for enemy: Node3D in manager.enemies():
 				if not manager.is_enemy(enemy):

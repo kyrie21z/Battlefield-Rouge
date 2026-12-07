@@ -702,7 +702,7 @@ func _pierce_mega_beam_segment(origin: Vector3, direction: Vector3, max_dist: fl
 		ctx.dealt = minf(dealt, hp_before)
 		ctx.killed = hitbox.health != null and hitbox.health.is_dead()
 		weapon._boon(&"hit_after", ctx)
-		if not ctx.cancelled and dealt > 0.0:
+		if not ctx.cancelled:
 			weapon._aspect(&"beam_tick", {
 				"weapon": weapon,
 				"source": weapon.shooter,
@@ -717,6 +717,7 @@ func _pierce_mega_beam_segment(origin: Vector3, direction: Vector3, max_dist: fl
 				"fx_tick": true,
 				"pulse_burst": true,
 			})
+		if not ctx.cancelled and dealt > 0.0:
 			CRYSTAL_IMPACT.spawn(effects_parent, hit.position, hit.normal, hitbox.body_part == Hitbox.BodyPart.HEAD)
 			weapon.hit_landed.emit(hitbox.body_part == Hitbox.BodyPart.HEAD, ctx.killed)
 			result.hits += 1

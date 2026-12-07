@@ -855,6 +855,81 @@ func _test_orthogonality_lv_and_hammers() -> void:
 		and absf(tower_after_land.global_position.z - (-12.0)) < 0.25)
 	if is_instance_valid(tower_after_land):
 		tower_after_land.queue_free()
+
+	# R2 P1#1: Laser H2 Pulse Cannon stacks laser_slumber crystallization even when crystal shield absorbs 100% of damage
+	var sh_host := Node3D.new()
+	sh_host.position = Vector3(0.0, 0.0, -8.0)
+	var sh_script := GDScript.new()
+	sh_script.source_code = "extends Node3D\nvar boon_stunned := false\nvar boon_time_scale := 1.0\nvar boon_movement_scale := 1.0\nvar is_boss := false\n"
+	sh_script.reload()
+	sh_host.set_script(sh_script)
+	var sh_h := Health.new()
+	sh_h.name = "Health"
+	sh_h.team = 1
+	sh_h.max_health = 1000.0
+	sh_h.health = 1000.0
+	sh_h.max_shield = 500.0
+	sh_h.shield_points = 500.0
+	sh_host.add_child(sh_h)
+	var sh_hb := Hitbox.new()
+	sh_hb.position = Vector3(0.0, 1.2, 0.0)
+	var sh_cs := CollisionShape3D.new()
+	var sh_box := BoxShape3D.new()
+	sh_box.size = Vector3(1.5, 2.2, 1.5)
+	sh_cs.shape = sh_box
+	sh_hb.add_child(sh_cs)
+	sh_host.add_child(sh_hb)
+	add_child(sh_host)
+	pl.equip_weapon("laser", 1, "laser_slumber", 3)
+	pl.set_active_hammers(["laser_pulse_cannon"])
+	await _physics_frames(2)
+	_aim_player_at(pl, Vector3(0.0, 1.2, -8.0))
+	var eh := pl.weapon.get_energy_hammers()
+	pl.weapon.ammo = pl.weapon.magazine_capacity()
+	eh.step_pulse_cannon(0.85, true)
+	var sh_st := sh_host.get_node_or_null("CrystalSlumberStatus") as CrystalSlumberStatus
+	_check("R2 P1#1: Laser H2 Pulse Cannon stacks Slumber crystallization even when crystal shield absorbs 100%",
+		sh_st != null and sh_st.progress > 0.5 and is_equal_approx(sh_h.health, 1000.0) and sh_h.shield_points < 500.0,
+		"st=%s prog=%.2f hp=%.1f sh=%.1f" % [str(sh_st != null), sh_st.progress if sh_st != null else -1.0, sh_h.health, sh_h.shield_points])
+	sh_host.queue_free()
+
+	# R2 P1#7: Sloth PULSE orb passing through PrismRefractorTower receptor in same step still hits wall behind it
+	var back_wall := StaticBody3D.new()
+	back_wall.collision_layer = CollisionLayers.WORLD
+	back_wall.collision_mask = 0
+	back_wall.position = Vector3(0.0, 1.2, -5.0)
+	var bws := CollisionShape3D.new()
+	var bwb := BoxShape3D.new()
+	bwb.size = Vector3(6.0, 4.0, 0.4)
+	bws.shape = bwb
+	back_wall.add_child(bws)
+	add_child(back_wall)
+	var prism_in_front := WeaponAspectVFX.PrismRefractorTower.new()
+	add_child(prism_in_front)
+	prism_in_front.global_position = Vector3(0.0, 0.0, -4.3)
+	await _physics_frames(2)
+	var sloth_fx := SlothEffect.new()
+	sloth_fx.setup(pl.boons)
+	var landed_pos := [Vector3.ZERO]
+	var land_cb := func(pos: Vector3): landed_pos[0] = pos
+	pl.boons.pulse_landed.connect(land_cb)
+	sloth_fx._pulse_orbs.append({
+		"position": Vector3(0.0, 1.2, -3.5),
+		"direction": Vector3(0.0, 0.0, -1.0),
+		"speed": 180.0,
+		"traveled": 0.0,
+		"max_distance": 16.0,
+		"node": null,
+	})
+	sloth_fx._tick_pulse_orbs(0.016)
+	pl.boons.pulse_landed.disconnect(land_cb)
+	_check("R2 P1#7: Sloth PULSE orb skips PrismReceptor and still hits back wall on same tick",
+		sloth_fx._pulse_orbs.is_empty() and absf(landed_pos[0].z - (-4.8)) < 0.35,
+		"landed=%s orbs=%d" % [str(landed_pos[0]), sloth_fx._pulse_orbs.size()])
+	sloth_fx.cleanup()
+	prism_in_front.queue_free()
+	back_wall.queue_free()
+
 	pl.queue_free()
 	await _frames(2)
 

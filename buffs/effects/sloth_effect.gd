@@ -313,16 +313,22 @@ func _tick_pulse_orbs(delta: float) -> void:
 		var next_pos: Vector3 = prev_pos + (orb.direction as Vector3) * step
 		var impact := Vector3.ZERO
 		var hit_found := false
-		var query := PhysicsRayQueryParameters3D.create(prev_pos, next_pos, CollisionLayers.WORLD | CollisionLayers.HITBOXES)
-		query.collide_with_areas = true
-		query.exclude = [manager.player.get_rid()]
-		var hit := space.intersect_ray(query)
-		if not hit.is_empty():
+		var exclude: Array[RID] = [manager.player.get_rid()]
+		for _attempt in 4:
+			var query := PhysicsRayQueryParameters3D.create(prev_pos, next_pos, CollisionLayers.WORLD | CollisionLayers.HITBOXES)
+			query.collide_with_areas = true
+			query.exclude = exclude
+			var hit := space.intersect_ray(query)
+			if hit.is_empty():
+				break
 			var collider: Object = hit.get("collider")
-			if not (collider is Hitbox and collider.get_parent() == manager.player) \
-					and not (is_instance_valid(collider) and collider.has_meta(&"prism_refractor_tower")):
-				impact = hit.position
-				hit_found = true
+			if (collider is Hitbox and collider.get_parent() == manager.player) \
+					or (is_instance_valid(collider) and collider.has_meta(&"prism_refractor_tower")):
+				exclude.append(hit.rid)
+				continue
+			impact = hit.position
+			hit_found = true
+			break
 		if not hit_found:
 			for enemy: Node3D in manager.enemies():
 				if _alive(enemy) and (enemy.global_position + Vector3.UP).distance_to(next_pos) <= 0.95:

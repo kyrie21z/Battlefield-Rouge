@@ -120,6 +120,7 @@ var run_weapon_id: String = WeaponCatalog.DEFAULT_WEAPON_ID
 var run_bounty_tier: int = 0
 var run_floor_timer_remaining: float = -1.0
 var run_bounties_claimed_this_run: Array[Dictionary] = []
+var pending_bounty_claims: Array[Dictionary] = []
 ## Optional inter-floor transition hook reserved for M4 keepsake swapping.
 var inter_floor_hook: Callable = Callable()
 ## Depth scaling is a three-axis vector and never depends on realm identity:
@@ -240,6 +241,7 @@ func begin_run(value_seed: int = -1, persist_history := true) -> bool:
 	var limit_sec := float(edict_snap.get("floor_time_limit_sec", 0.0))
 	run_floor_timer_remaining = limit_sec if limit_sec > 0.0 else -1.0
 	run_bounties_claimed_this_run.clear()
+	pending_bounty_claims.clear()
 	run_bounty_tier = 0
 	if MetaProgression.is_edicts_unlocked():
 		var next_tier := MetaProgression.active_bounty_tier(run_weapon_id)
@@ -307,6 +309,7 @@ func prepare_departure(completes_opening := false) -> void:
 func _checkpoint_active_run(completes_opening := false) -> bool:
 	if not active or completed or _dead or run_id.is_empty():
 		return false
+	flush_pending_bounties()
 	var snapshot := _active_run_snapshot()
 	var ok := MetaProgression.mark_opening_completed(snapshot, _history()) if completes_opening else MetaProgression.save_active_run(snapshot)
 	if ok:
@@ -461,6 +464,7 @@ func _active_run_snapshot() -> Dictionary:
 		"run_weapon_id":run_weapon_id,
 		"run_bounty_tier":run_bounty_tier,
 		"run_floor_timer_remaining":run_floor_timer_remaining,
+		"pending_bounty_claims":pending_bounty_claims.duplicate(true),
 	}
 
 func _revived_for_checkpoint(player: Player) -> void:
@@ -729,6 +733,13 @@ func restore_snapshot(data: Dictionary) -> bool:
 	run_bounty_tier = clampi(int(data.get("run_bounty_tier", 0)), 0, EdictCatalog.MAX_BOUNTY_TIER)
 	run_floor_timer_remaining = float(data.get("run_floor_timer_remaining", -1.0))
 	run_bounties_claimed_this_run.clear()
+	pending_bounty_claims.clear()
+	var raw_pending: Variant = data.get("pending_bounty_claims", [])
+	if raw_pending is Array:
+		for item in raw_pending:
+			if item is Dictionary:
+				pending_bounty_claims.append((item as Dictionary).duplicate(true))
+	flush_pending_bounties()
 	_epoch += 1
 	changed.emit()
 	return true
@@ -749,6 +760,19 @@ func abandon_active_run() -> bool:
 	var snapshot: Dictionary = MetaProgression.active_run.duplicate(true)
 	if snapshot.is_empty():
 		return false
+	var raw_pbc: Variant = snapshot.get("pending_bounty_claims", [])
+	if raw_pbc is Array:
+		for item in raw_pbc:
+			if item is Dictionary:
+				var d := item as Dictionary
+				MetaProgression.claim_heat_bounty(
+					str(d.get("weapon_id", "")),
+					int(d.get("run_total_heat", 0)),
+					str(d.get("boss_slot", "")),
+					int(d.get("tier", 0)),
+					true
+				)
+	flush_pending_bounties()
 	var id := str(snapshot.get("run_id",""))
 	if not id.is_empty() and not MetaProgression.settled_runs.has(id):
 		if not MetaProgression.settle_run(id,int(snapshot.get("earned_will",0)),int(snapshot.get("earned_anchors",0))):
@@ -787,6 +811,7 @@ func reset_run() -> void:
 	var limit_sec := float(edict_snap.get("floor_time_limit_sec", 0.0))
 	run_floor_timer_remaining = limit_sec if limit_sec > 0.0 else -1.0
 	run_bounties_claimed_this_run.clear()
+	pending_bounty_claims.clear()
 	run_bounty_tier = 0
 	if MetaProgression.is_edicts_unlocked():
 		var next_tier := MetaProgression.active_bounty_tier(run_weapon_id)
@@ -832,6 +857,7 @@ func reset_run() -> void:
 	run_bounty_tier = 0
 	run_floor_timer_remaining = -1.0
 	run_bounties_claimed_this_run.clear()
+	pending_bounty_claims.clear()
 	hp = -1.0
 	run_seed = 0
 	order.clear()
@@ -884,6 +910,7 @@ func settle_rewards() -> bool:
 	# Standalone cinematic fixtures do not own a campaign economy.
 	if run_id.is_empty():
 		return true
+	flush_pending_bounties()
 	if _settled or MetaProgression.settled_runs.has(run_id):
 		_settled = true
 	else:
@@ -1176,7 +1203,46 @@ func _try_claim_heat_bounty(boss_slot: String) -> Dictionary:
 		heat_bounty_claimed.emit(result)
 		if is_instance_valid(current_stage) and current_stage.has_method("notify_bounty_claimed"):
 			current_stage.call("notify_bounty_claimed", result)
+	elif str(result.get("reason", "")) == "save_failed":
+		_queue_pending_bounty(run_weapon_id, run_total_heat, boss_slot, run_bounty_tier)
 	return result
+
+
+func _queue_pending_bounty(weapon_id: String, total_heat: int, boss_slot: String, tier: int) -> void:
+	for entry in pending_bounty_claims:
+		if str(entry.get("weapon_id", "")) == weapon_id \
+				and int(entry.get("tier", 0)) == tier \
+				and str(entry.get("boss_slot", "")) == boss_slot:
+			return
+	pending_bounty_claims.append({
+		"weapon_id": weapon_id,
+		"run_total_heat": total_heat,
+		"boss_slot": boss_slot,
+		"tier": tier,
+	})
+
+
+## Retries any first-clear bounty claims that previously hit a transient disk write failure.
+## Idempotent: once claimed or already present in the ledger, the queued entry is cleared.
+func flush_pending_bounties() -> bool:
+	if pending_bounty_claims.is_empty():
+		return true
+	var remaining: Array[Dictionary] = []
+	for entry in pending_bounty_claims:
+		var wid := str(entry.get("weapon_id", ""))
+		var total_h := int(entry.get("run_total_heat", 0))
+		var slot := str(entry.get("boss_slot", ""))
+		var tier := int(entry.get("tier", 0))
+		var res := MetaProgression.claim_heat_bounty(wid, total_h, slot, tier, true)
+		if bool(res.get("claimed", false)):
+			run_bounties_claimed_this_run.append(res)
+			heat_bounty_claimed.emit(res)
+			if is_instance_valid(current_stage) and current_stage.has_method("notify_bounty_claimed"):
+				current_stage.call("notify_bounty_claimed", res)
+		elif str(res.get("reason", "")) == "save_failed":
+			remaining.append(entry)
+	pending_bounty_claims = remaining
+	return pending_bounty_claims.is_empty()
 
 
 func hp_scale(depth: int = -1) -> float:

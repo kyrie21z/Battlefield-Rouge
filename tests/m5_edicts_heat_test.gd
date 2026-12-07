@@ -6,6 +6,9 @@ extends Node
 const HUB_SCENE := preload("res://levels/stasis_hub/stasis_hub.tscn")
 const SLOTH_1 := preload("res://maps/realms/sloth_1.tscn")
 const SLOTH_BOSS := preload("res://maps/realms/sloth_boss.tscn")
+const WRATH_2 := preload("res://maps/realms/wrath_2.tscn")
+const THRESHOLD := preload("res://levels/climax/threshold_corridor.tscn")
+const SORROW_ENEMY := preload("res://actors/enemy/sorrow/sorrow_realm_enemy.tscn")
 const ENEMY_SCENE := preload("res://actors/enemy/enemy.tscn")
 
 var _failures: Array[String] = []
@@ -27,6 +30,7 @@ func _ready() -> void:
 	await _test_h6_elite_doubling_and_affixes()
 	await _test_h8_h9_h10_stage_offers_shop_and_healing()
 	await _test_stasis_hub_altar_and_ui()
+	await _test_r1_p1_regressions()
 	_test_v2_backward_compat_migration()
 
 	RunDirector.reset_run()
@@ -347,6 +351,142 @@ func _test_stasis_hub_altar_and_ui() -> void:
 	await _frames(2)
 	hub.queue_free()
 	await _frames(2)
+
+
+func _test_r1_p1_regressions() -> void:
+	# R1-P1#1a: Wrath divided kiln keeps h3 floor timer ticking & dealing overtime true damage after entering deep kiln
+	var snap_h3 := EdictCatalog.active_snapshot({"h3": 3}, true)
+	var wrath := WRATH_2.instantiate() as RealmStage
+	wrath.campaign = true
+	wrath.depth = 0
+	wrath.room_index = 1
+	wrath.skip_entry_reward = true
+	wrath.edict_snapshot = snap_h3
+	wrath.floor_timer_remaining = 0.05
+	add_child(wrath)
+	await _frames(4)
+	# Step into deep kiln to spawn wave 2
+	wrath.player.global_position = Vector3(0.0, 0.2, -16.0)
+	await _frames(4)
+	_check(wrath._waves_spawned >= 2, "R1-P1#1a: entering deep kiln spawns wave 2")
+	var hp_before := wrath.player.health.health
+	var rem_before := wrath.floor_timer.remaining_seconds
+	# Wait 75 physics frames (~1.25s) to verify timer keeps ticking & emits overtime true damage
+	for _i in 75:
+		await get_tree().physics_frame
+	_check(wrath.floor_timer.is_overtime() and wrath.floor_timer.overtime_seconds >= 0.8, "R1-P1#1a: h3 timer continues after deep kiln transition")
+	_check(wrath.player.health.health <= hp_before - 5.0 + 0.01, "R1-P1#1a: h3 overtime true damage fires after deep kiln transition (before=%.1f after=%.1f)" % [hp_before, wrath.player.health.health])
+
+	# R1-P1#1b: Pausing get_tree().paused does not deduct paused time on resume
+	wrath.floor_timer.configure(300.0, 200.0, 5.0)
+	wrath.floor_timer.set_paused(false, SimClock.now())
+	await get_tree().physics_frame
+	var rem_pre_pause := wrath.floor_timer.remaining_seconds
+	get_tree().paused = true
+	for _i in 30:
+		await get_tree().physics_frame
+	get_tree().paused = false
+	await get_tree().physics_frame
+	_check(absf(rem_pre_pause - wrath.floor_timer.remaining_seconds) < 0.12, "R1-P1#1b: resuming from tree pause does not deduct paused duration (pre=%.3f post=%.3f)" % [rem_pre_pause, wrath.floor_timer.remaining_seconds])
+	wrath.queue_free()
+	await _frames(2)
+
+	# R1-P1#2: FlawlessDoppelganger (Pride) projectiles and slash honor h4 (+30% speed) and h5 (+45% damage)
+	var snap_pride := EdictCatalog.active_snapshot({"h4": 2, "h5": 3, "h7": 4}, true)
+	var corridor := THRESHOLD.instantiate()
+	corridor.set("edict_snapshot", snap_pride)
+	corridor.set("extreme_measures_rank", 4)
+	add_child(corridor)
+	await _frames(4)
+	corridor.call("_start_duel")
+	await _frames(3)
+	var pride_boss := corridor.get("encounter").get("boss") as FlawlessDoppelganger
+	_check(pride_boss != null, "R1-P1#2: Pride boss instantiated")
+	_check(is_equal_approx(pride_boss.realm_damage_scale, 1.45), "R1-P1#2: Pride boss receives h5 rank3 damage scale 1.45")
+	_check(is_equal_approx(pride_boss.effective_projectile_speed_scale(), 1.30), "R1-P1#2: Pride boss receives h4 rank2 speed scale 1.30")
+	var spawned_bullets: Array[Node] = []
+	var on_reg := func(p: Node) -> void:
+		if is_instance_valid(p) and "source" in p and p.get("source") == pride_boss:
+			spawned_bullets.append(p)
+	Events.projectile_registered.connect(on_reg)
+	pride_boss.locked_point = pride_boss.global_position + Vector3(0.0, 1.5, 10.0)
+	pride_boss._fire()
+	Events.projectile_registered.disconnect(on_reg)
+	_check(spawned_bullets.size() == 1, "R1-P1#2: Pride boss _fire emits 1 FlawlessBullet")
+	if not spawned_bullets.is_empty():
+		var b := spawned_bullets[0]
+		_check(is_equal_approx(float(b.get("speed")), 42.0 * 1.30), "R1-P1#2: Pride bullet speed scaled +30%% (got %.2f)" % float(b.get("speed")))
+		_check(is_equal_approx(float(b.get("damage")), FlawlessDoppelganger.GUN_DAMAGE * 1.45), "R1-P1#2: Pride bullet damage scaled +45%% (got %.2f)" % float(b.get("damage")))
+	corridor.queue_free()
+	await _frames(2)
+
+	# R1-P1#3: Real realm enemy (SorrowRealmEnemy) honors h6 split_shot, h4 speed, and h6 blink cooldown
+	var holder := Node3D.new()
+	add_child(holder)
+	var dummy_player := preload("res://actors/player/player.tscn").instantiate() as Player
+	dummy_player.position = Vector3(0, 0.1, 8.0)
+	holder.add_child(dummy_player)
+	var sorrow_split := SORROW_ENEMY.instantiate() as Enemy
+	sorrow_split.position = Vector3(0, 0.1, 0)
+	holder.add_child(sorrow_split)
+	await _frames(3)
+	sorrow_split.setup(dummy_player, [])
+	sorrow_split.apply_edict_haste(1.30)
+	sorrow_split.apply_elite(0.65, 1.25, 1.10, &"split_shot")
+	var sorrow_projs: Array[Node] = []
+	var on_sorrow := func(p: Node) -> void:
+		if is_instance_valid(p) and "source" in p and p.get("source") == sorrow_split:
+			sorrow_projs.append(p)
+	Events.projectile_registered.connect(on_sorrow)
+	sorrow_split.call("spit")
+	Events.projectile_registered.disconnect(on_sorrow)
+	_check(sorrow_projs.size() == 3, "R1-P1#3: SorrowRealmEnemy split_shot emits 3 projectiles (got %d)" % sorrow_projs.size())
+	if not sorrow_projs.is_empty():
+		_check(is_equal_approx(float(sorrow_projs[0].get("speed")), 11.0 * 1.30), "R1-P1#3: SorrowGlob speed scaled +30%% by h4 (got %.2f)" % float(sorrow_projs[0].get("speed")))
+
+	var sorrow_blink := SORROW_ENEMY.instantiate() as Enemy
+	sorrow_blink.position = Vector3(3.0, 0.1, 0.0)
+	holder.add_child(sorrow_blink)
+	await _frames(3)
+	sorrow_blink.setup(dummy_player, [])
+	sorrow_blink.apply_elite(0.65, 1.25, 1.10, &"blink")
+	sorrow_blink.begin_hunt()
+	var cd_start: float = sorrow_blink._blink_cooldown
+	for _i in 30:
+		await get_tree().physics_frame
+	_check(sorrow_blink._blink_cooldown < cd_start - 0.3, "R1-P1#3: SorrowRealmEnemy blink cooldown advances under subclass _physics_process (start=%.2f now=%.2f)" % [cd_start, sorrow_blink._blink_cooldown])
+	holder.queue_free()
+	await _frames(2)
+
+	# R1-P1#4: Transient save failure during boss kill queues pending bounty and flushes cleanly on next floor advance + reload
+	MetaProgression.reset_profile()
+	MetaProgression.record_archive(-1, false, true)
+	MetaProgression.set_edict_rank("h3", 1, true)  # Heat 1
+	RunDirector.begin_run(9988, false)
+	var anchors_start := MetaProgression.reality_anchors
+	var target_realm := RunDirector.current_realm()
+	var target_slot := EdictCatalog.boss_slot_for_realm(target_realm)
+	RunDirector.room_index = RunDirector.ROOM_BOSS
+	# Block .tmp save write by creating a directory at save_path() + ".tmp"
+	var tmp_abs := ProjectSettings.globalize_path(MetaProgression.save_path() + ".tmp")
+	DirAccess.make_dir_recursive_absolute(tmp_abs)
+	var def_ok := RunDirector.defeat_realm(target_realm)
+	_check(def_ok, "R1-P1#4: defeat_realm succeeds during transient disk failure")
+	_check(not MetaProgression.bounty_slot_claimed(RunDirector.run_weapon_id, 1, target_slot), "R1-P1#4: bounty not falsely marked during write block")
+	_check(RunDirector.pending_bounty_claims.size() == 1, "R1-P1#4: failed bounty claim queued in pending_bounty_claims")
+	# Restore disk writeability, grant shard, advance to next floor, and reload from disk
+	DirAccess.remove_absolute(tmp_abs)
+	RunDirector.shards.append(target_realm)
+	var adv_ok := RunDirector.advance_room()
+	_check(adv_ok, "R1-P1#4: advance_room succeeds after disk recovers")
+	_check(RunDirector.pending_bounty_claims.is_empty(), "R1-P1#4: pending_bounty_claims flushed on advance_room")
+	_check(MetaProgression.load_save(), "R1-P1#4: save reloads cleanly")
+	_check(MetaProgression.bounty_slot_claimed(RunDirector.run_weapon_id, 1, target_slot), "R1-P1#4: bounty checkbox persisted after recovery")
+	_check(MetaProgression.reality_anchors == anchors_start + 1, "R1-P1#4: reality_anchors incremented by 1 after recovery")
+	# Flushing again or reloading never double-grants
+	RunDirector.flush_pending_bounties()
+	_check(MetaProgression.reality_anchors == anchors_start + 1, "R1-P1#4: idempotent flush never double-grants")
+	RunDirector.reset_run()
 
 
 func _test_v2_backward_compat_migration() -> void:

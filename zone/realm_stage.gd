@@ -103,6 +103,17 @@ var rift_reward_claimed := false
 var rift_reroll_count := 0
 var _rift_entry_rollback_hp := -1.0
 var active_keepsake_id: String = KeepsakeCatalog.DEFAULT_KEEPSAKE_ID
+class EdictTimerDriver extends Node:
+	var host: RealmStage
+
+	func _ready() -> void:
+		process_mode = Node.PROCESS_MODE_ALWAYS
+
+	func _physics_process(_delta: float) -> void:
+		if is_instance_valid(host):
+			host._step_edict_floor_timer()
+
+
 var keepsake_free_rift := false
 var keepsake_rift_rarity_bonus := 0.0
 ## M5-1 Edicts of Perfection runtime contract & per-floor SimClock timer.
@@ -111,6 +122,7 @@ var floor_timer_remaining: float = -1.0
 var extreme_measures_rank: int = 0
 var floor_timer: EdictFloorTimer
 var edict_overlay: EdictRunOverlay
+var _edict_timer_driver: EdictTimerDriver
 var keepsake_sin_rare_bonus: Dictionary = {}
 var boss_keepsake_swap_available := true
 var keepsake_box: KeepsakeBox
@@ -732,7 +744,6 @@ func _physics_process(_delta: float) -> void:
 	if fallen or transitioning:
 		set_physics_process(false)
 		return
-	_step_edict_floor_timer()
 	if shop_room:
 		_update_shop_pedestals()
 	if is_instance_valid(rift_portal) and is_instance_valid(player):
@@ -742,7 +753,8 @@ func _physics_process(_delta: float) -> void:
 			and not is_instance_valid(keepsake_selection) and keepsake_box.is_in_range(player)
 		keepsake_box.set_prompt_visible(show_box_prompt)
 	if awaiting_deep_kiln() and _divided_kiln.is_inside_deep_kiln(player.global_position):
-		if not shop_room and not is_instance_valid(rift_portal) and not is_instance_valid(keepsake_box):
+		if not shop_room and not is_instance_valid(rift_portal) and not is_instance_valid(keepsake_box) \
+				and (floor_timer == null or not floor_timer.enabled):
 			set_physics_process(false)
 		_spawn_wave(1)
 
@@ -1267,16 +1279,21 @@ func _setup_edict_runtime() -> void:
 		add_child(edict_overlay)
 		edict_overlay.update_state(total_h, floor_timer, get_extreme_measures_rank())
 	if floor_timer.enabled:
-		set_physics_process(true)
+		if not is_instance_valid(_edict_timer_driver):
+			_edict_timer_driver = EdictTimerDriver.new()
+			_edict_timer_driver.name = "EdictTimerDriver"
+			_edict_timer_driver.host = self
+			add_child(_edict_timer_driver)
 
 
 func _step_edict_floor_timer() -> void:
 	if floor_timer == null or not floor_timer.enabled:
 		return
 	var now_sec := SimClock.now()
-	var should_pause := is_floor_timer_paused_room() or get_tree().paused \
+	var should_pause := fallen or transitioning or is_floor_timer_paused_room() or get_tree().paused \
 		or is_instance_valid(selection) or is_instance_valid(resonance_selection) \
-		or is_instance_valid(hammer_selection) or is_instance_valid(rift_selection)
+		or is_instance_valid(hammer_selection) or is_instance_valid(rift_selection) \
+		or is_instance_valid(keepsake_selection)
 	if should_pause:
 		floor_timer.set_paused(true, now_sec)
 	else:

@@ -10,6 +10,17 @@ var _settings: GameSettings
 var reconstituted := false
 var duel_started := false
 var encounter: Node3D
+class CorridorTimerDriver extends Node:
+	var host: Node
+
+	func _ready() -> void:
+		process_mode = Node.PROCESS_MODE_ALWAYS
+
+	func _physics_process(_delta: float) -> void:
+		if is_instance_valid(host):
+			host.call("_step_edict_floor_timer")
+
+
 var ending_sequence: Node3D
 var _end_wall: StaticBody3D
 ## M5-1 Edicts of Perfection runtime contract (incl. h7 extreme_measures_rank for M5-3 Pride P3).
@@ -18,6 +29,7 @@ var extreme_measures_rank: int = 0
 var floor_timer_remaining: float = -1.0
 var floor_timer: EdictFloorTimer
 var edict_overlay: EdictRunOverlay
+var _edict_timer_driver: CorridorTimerDriver
 func _ready()->void:
 	CrystalBurst.prepare(self)
 	var world:=WorldEnvironment.new()
@@ -81,7 +93,6 @@ func _setup_pause_menu()->void:
 
 func _physics_process(_delta:float)->void:
 	if not is_instance_valid(player) or player.health.is_dead():return
-	_step_edict_floor_timer()
 	if player.position.z < -4 and reassembly.phase==BodyReassembly.Phase.IDLE and player.fragments.shards.size()==4:
 		reassembly.begin()
 	if reconstituted and not duel_started and player.position.z < -38:
@@ -141,13 +152,19 @@ func _setup_edict_runtime() -> void:
 		edict_overlay.name = "EdictRunOverlay"
 		add_child(edict_overlay)
 		edict_overlay.update_state(total_h, floor_timer, get_extreme_measures_rank())
+	if floor_timer.enabled and not is_instance_valid(_edict_timer_driver):
+		_edict_timer_driver = CorridorTimerDriver.new()
+		_edict_timer_driver.name = "CorridorTimerDriver"
+		_edict_timer_driver.host = self
+		add_child(_edict_timer_driver)
 
 
 func _step_edict_floor_timer() -> void:
 	if floor_timer == null or not floor_timer.enabled:
 		return
 	var now_sec := SimClock.now()
-	var active_combat := duel_started and ending_sequence == null and not get_tree().paused
+	var active_combat := is_instance_valid(player) and not player.health.is_dead() \
+		and duel_started and ending_sequence == null and not get_tree().paused
 	if not active_combat:
 		floor_timer.set_paused(true, now_sec)
 	else:

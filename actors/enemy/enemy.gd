@@ -165,6 +165,33 @@ var _base_max_health := -1.0
 
 ## Additive tempo layers beside the boon status and realm depth axes. Boon
 ## refreshes and set_realm_tempo() never write them.
+class EliteAffixDriver extends Node:
+	var host: Enemy
+
+	func _enter_tree() -> void:
+		if not Events.projectile_registered.is_connected(_on_projectile_registered):
+			Events.projectile_registered.connect(_on_projectile_registered)
+
+	func _exit_tree() -> void:
+		if Events.projectile_registered.is_connected(_on_projectile_registered):
+			Events.projectile_registered.disconnect(_on_projectile_registered)
+
+	func _physics_process(delta: float) -> void:
+		if not is_instance_valid(host):
+			return
+		if host.elite_affix == &"blink" and host.state != Enemy.State.IDLE \
+				and host.state != Enemy.State.DEAD and host.state != Enemy.State.FLEE \
+				and not host.boon_stunned and host.boon_time_scale > 0.0:
+			host._tick_elite_blink(delta * host.boon_time_scale)
+
+	func _on_projectile_registered(projectile: Node) -> void:
+		if not is_instance_valid(host) or not is_instance_valid(projectile):
+			return
+		if not ("source" in projectile) or projectile.get("source") != host:
+			return
+		host._handle_registered_projectile(projectile)
+
+
 var is_elite := false
 var is_miniboss_elite := false
 var miniboss_title := ""
@@ -179,6 +206,7 @@ var _elite_model_scale := ELITE_MODEL_SCALE
 var _elite_pending := false
 var _elite_visual_scaled := false
 var _elite_halo: MeshInstance3D
+var _affix_driver: EliteAffixDriver
 var _blink_cooldown := 0.0
 
 const ELITE_SHIELD_REGEN_DELAY := 5.5
@@ -200,6 +228,8 @@ func _notification(what: int) -> void:
 		ensure_hit_reaction()
 		if not is_equal_approx(realm_tempo_scale, 1.0):
 			set_realm_tempo(realm_tempo_scale)
+		if not is_equal_approx(edict_haste_scale, 1.0):
+			apply_edict_haste(edict_haste_scale)
 		if _elite_pending:
 			_elite_pending = false
 			_finalize_elite()
@@ -339,8 +369,6 @@ func _physics_process(delta: float) -> void:
 		return
 
 	_seek_retry = maxf(_seek_retry - delta, 0.0)
-	if elite_affix == &"blink" and state != State.IDLE and state != State.DEAD and state != State.FLEE and not boon_stunned:
-		_tick_elite_blink(delta)
 	_sight_timer -= delta
 	if _sight_timer <= 0.0:
 		_sight_timer = 0.1
@@ -725,22 +753,54 @@ func apply_edict_haste(scale: float) -> void:
 	edict_haste_scale = clampf(scale, 0.25, 3.0)
 	if is_node_ready():
 		_refresh_tempo_speed()
+		_ensure_affix_driver()
 
 
-## Hook called by Projectile.spawn when this enemy fires a non-split shot.
-func on_projectile_spawned(projectile: Projectile, from: Vector3, direction: Vector3, p_damage: float,
-		p_speed: float, p_exclude: Array[RID], p_tint: Color) -> void:
+func _ensure_affix_driver() -> void:
+	var needed := elite_affix == &"blink" or elite_affix == &"split_shot" or not is_equal_approx(edict_haste_scale, 1.0)
+	if not needed or is_instance_valid(_affix_driver):
+		return
+	var driver := EliteAffixDriver.new()
+	driver.name = "EliteAffixDriver"
+	driver.host = self
+	add_child(driver)
+	_affix_driver = driver
+
+
+## Unified handler for every projectile emitted by this enemy or any realm subclass
+## (Projectile, SorrowGlob, SlothRealmProjectile, WrathRicochet, FlawlessBullet, etc.).
+func _handle_registered_projectile(projectile: Node) -> void:
+	if not is_instance_valid(projectile):
+		return
+	if not bool(projectile.get_meta("edict_speed_scaled", false)) and not is_equal_approx(edict_haste_scale, 1.0) and "speed" in projectile:
+		projectile.set("speed", float(projectile.get("speed")) * edict_haste_scale)
+		projectile.set_meta("edict_speed_scaled", true)
 	if elite_affix != &"split_shot" or state == State.DEAD or not is_inside_tree():
 		return
-	var parent_node := projectile.get_parent() if is_instance_valid(projectile) and projectile.get_parent() != null else get_parent()
+	if bool(projectile.get_meta("elite_split_child", false)):
+		return
+	if not (projectile is Node3D) or not ("speed" in projectile) or not ("damage" in projectile):
+		return
+	var parent_node := projectile.get_parent() if projectile.get_parent() != null else get_parent()
 	if parent_node == null:
 		return
-	var split_dmg := p_damage * ELITE_SPLIT_DAMAGE_MULT
-	var split_ctx := {"elite_split_child": true}
+	var p3d := projectile as Node3D
+	var from := p3d.global_position
+	var direction := (-p3d.global_transform.basis.z).normalized()
+	if direction.length_squared() < 0.0001:
+		return
+	var split_dmg := float(projectile.get("damage")) * ELITE_SPLIT_DAMAGE_MULT
+	var split_speed := float(projectile.get("speed"))
+	var split_exclude: Array[RID] = _hitbox_rids.duplicate()
+	if "exclude" in projectile and projectile.get("exclude") is Array:
+		split_exclude = (projectile.get("exclude") as Array[RID]).duplicate()
+	var split_tint: Color = projectile.get("tint") if "tint" in projectile else Color(1.0, 0.55, 0.2)
+	var split_max_dist: float = float(projectile.get("max_distance")) if "max_distance" in projectile else sight_range
+	var split_ctx := {"elite_split_child": true, "skip_edict_speed_scale": true}
 	for sign_dir in [-1.0, 1.0]:
 		var rotated := direction.rotated(Vector3.UP, deg_to_rad(ELITE_SPLIT_ANGLE_DEG * sign_dir)).normalized()
-		var child_proj := Projectile.spawn(parent_node, from, rotated, self, split_dmg, p_speed, p_exclude, p_tint, split_ctx)
-		child_proj.max_distance = sight_range
+		var child_proj := Projectile.spawn(parent_node, from, rotated, self, split_dmg, split_speed, split_exclude, split_tint, split_ctx)
+		child_proj.max_distance = split_max_dist
 
 
 func _tick_elite_blink(delta: float) -> void:
@@ -839,6 +899,7 @@ func apply_elite(shield_ratio := 0.65, hp_bonus := 1.25, tempo_bonus := 1.10, af
 			if health != null:
 				_sync_elite_shield(health, health.shield_points / maxf(health.max_shield, 0.001))
 			_ensure_elite_halo()
+			_ensure_affix_driver()
 		return
 	_elite_shield_ratio = clampf(shield_ratio,0.0,1.0)
 	_elite_hp_bonus = maxf(hp_bonus,1.0)
@@ -863,6 +924,7 @@ func _finalize_elite() -> void:
 	_sync_elite_shield(hp, 1.0)
 	_refresh_tempo_speed()
 	_ensure_elite_halo()
+	_ensure_affix_driver()
 	var model := get_node_or_null("Model") as Node3D
 	if model != null and not _elite_visual_scaled:
 		_elite_visual_scaled = true

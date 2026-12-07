@@ -2078,6 +2078,24 @@ func _valid_active_run(run: Dictionary,settled: Dictionary,legacy_rooms := false
 		var rft: Variant = run.get("run_floor_timer_remaining")
 		if not (rft is int or rft is float) or not is_finite(float(rft)) or float(rft) < -1.0 or float(rft) > 3600.0:
 			return false
+	if run.has("pending_bounty_claims"):
+		var raw_pbc: Variant = run.get("pending_bounty_claims")
+		if not raw_pbc is Array or (raw_pbc as Array).size() > 8:
+			return false
+		for item in raw_pbc:
+			if not item is Dictionary:
+				return false
+			var d := item as Dictionary
+			var wid: Variant = d.get("weapon_id")
+			var slot: Variant = d.get("boss_slot")
+			if not wid is String or not WeaponCatalog.is_valid(wid):
+				return false
+			if not slot is String or not EdictCatalog.is_valid_boss_slot(slot):
+				return false
+			if not _valid_integer(d.get("tier"), 1, EdictCatalog.MAX_BOUNTY_TIER):
+				return false
+			if not _valid_integer(d.get("run_total_heat"), 1, EdictCatalog.max_possible_heat()):
+				return false
 	return true
 
 func _boon_by_id(id: String) -> BoonData:

@@ -409,9 +409,10 @@ func _test_rifle_aspects() -> void:
 		var slam_cb := func(_pos: Vector3, _cnt: int): slammed[0] = true
 		p.weapon.aspect_behaviors.ember_slam_detonated.connect(slam_cb)
 		var b_hp_before := (bystander.health as Health).health
-		# Simulate wall-slam detonation directly through the Ember SpiteStatus pipeline
+		# Simulate wall-slam detonation directly through the Ember SpiteStatus pipeline (real WORLD wall collider)
 		p.weapon.aspect_behaviors._on_ember_wall_slammed({
 			"position": Vector3(0.0, 1.0, -11.5),
+			"collider": wall,
 			"base_damage": base_dmg,
 			"blast_mul": WeaponAspectCatalog.rank_value("rifle_ember", r),
 			"source": p,
@@ -422,6 +423,20 @@ func _test_rifle_aspects() -> void:
 		_check("Rifle Ember Rank %d wall-slam AoE blast deals exact %.1fx damage to nearby enemy" % [r, ember_muls[r - 1]],
 			slammed[0] and absf(aoe_dealt - exp_aoe) < 0.6,
 			"dealt=%.2f exp=%.2f" % [aoe_dealt, exp_aoe])
+
+	# R1 P1#5: Enemy-to-enemy collision must NOT trigger wall-slam explosion
+	var other_enemy := _spawn_dummy(Vector3(1.0, 0.0, -11.0), 1000.0, 0.0, true)
+	var b_hp_e2e := (bystander.health as Health).health
+	p.weapon.aspect_behaviors._on_ember_wall_slammed({
+		"position": Vector3(0.0, 1.0, -11.0),
+		"collider": other_enemy.node,
+		"base_damage": base_dmg,
+		"blast_mul": 1.7,
+		"source": p,
+	})
+	_check("R1 P1#5: Rifle Ember ignores enemy-to-enemy slam (requires WORLD wall)",
+		is_equal_approx((bystander.health as Health).health, b_hp_e2e))
+	other_enemy.node.queue_free()
 
 	# Verify last 6 rounds flag triggers only when ammo <= 6
 	p.weapon.ammo = 10
@@ -496,16 +511,18 @@ func _test_shotgun_aspects() -> void:
 		proj.set_physics_process(false)
 		await _frames(1)
 		_aim_player_at(p, Vector3(0, 1.2, -6.0))
+		# R1 P1#6: Coexisting Sloth Time-Lag field (0.8x) must not overwrite Shotgun Stasis 0.35x slow
+		p.boons.set_projectile_scale(proj, &"sloth_time_field", 0.8, 5.0)
 		p.weapon.try_fire()
 		var slowed_scale := proj.boon_time_scale
-		p.weapon.aspect_behaviors.step_aspect(stasis_durs[r - 1] - 0.1)
+		p.boons._tick_statuses(p.boons._projectile_statuses, stasis_durs[r - 1] - 0.1, true)
 		var still_slowed := proj.boon_time_scale
-		p.weapon.aspect_behaviors.step_aspect(0.2)
+		p.boons._tick_statuses(p.boons._projectile_statuses, 0.2, true)
 		var restored_scale := proj.boon_time_scale
-		_check("Shotgun Stasis Rank %d slows enemy bullet to 0.35x for %.1fs then restores 1.0x" % [r, stasis_durs[r - 1]],
+		_check("Shotgun Stasis Rank %d slows enemy bullet to 0.35x for %.1fs under Sloth 0.8x field then restores 0.8x" % [r, stasis_durs[r - 1]],
 			absf(slowed_scale - 0.35) < 0.01
 			and absf(still_slowed - 0.35) < 0.01
-			and absf(restored_scale - 1.0) < 0.01,
+			and absf(restored_scale - 0.8) < 0.01,
 			"slow=%.2f mid=%.2f end=%.2f" % [slowed_scale, still_slowed, restored_scale])
 		proj.queue_free()
 
@@ -664,7 +681,7 @@ func _test_laser_aspects() -> void:
 	var freeze_host := Node3D.new()
 	freeze_host.position = Vector3(0, 0, -8.0)
 	var f_script := GDScript.new()
-	f_script.source_code = "extends Node3D\nvar boon_stunned := false\nvar boon_time_scale := 1.0\nvar is_boss := false\n"
+	f_script.source_code = "extends Node3D\nvar boon_stunned := false\nvar boon_time_scale := 1.0\nvar boon_movement_scale := 1.0\nvar is_boss := false\n"
 	f_script.reload()
 	freeze_host.set_script(f_script)
 	var fh := Health.new()
@@ -720,7 +737,14 @@ func _test_laser_aspects() -> void:
 			and is_equal_approx(float(freeze_host.boon_time_scale), 0.0)
 			and st.has_vulnerability())
 
-		# Next burst hit consumes +60% vulnerability (100 -> 160 damage)
+		# R1 P1#8: Continuous primary beam ticks must NOT consume +60% next-burst vulnerability
+		var hp_beam_pre := fh.health
+		fh.apply_damage(10.0, Hitbox.BodyPart.BODY, p, {"kind": &"gun", "beam": true})
+		var beam_dealt := hp_beam_pre - fh.health
+		_check("R1 P1#8: Laser Slumber Rank %d continuous beam tick does not eat +60%% vulnerability" % r,
+			absf(beam_dealt - 10.0) < 0.1 and st.has_vulnerability())
+
+		# Next discrete burst hit consumes +60% vulnerability (100 -> 160 damage)
 		var hp_pre := fh.health
 		fh.apply_damage(100.0, Hitbox.BodyPart.BODY, p, {"kind": &"blade"})
 		var burst_dealt := hp_pre - fh.health
@@ -728,10 +752,30 @@ func _test_laser_aspects() -> void:
 			absf(burst_dealt - 160.0) < 0.1 and not st.has_vulnerability(),
 			"dealt=%.2f" % burst_dealt)
 
-		# Freeze expires after 1.5s
-		st._physics_process(1.55)
+		# Freeze expires after 1.5s via BoonManager status timer
+		p.boons._tick_statuses(p.boons._statuses, 1.55, false)
+		st._physics_process(0.05)
 		_check("Laser Slumber Rank %d unfreezes enemy cleanly after 1.5s" % r,
 			not st.is_frozen() and not bool(freeze_host.boon_stunned) and is_equal_approx(float(freeze_host.boon_time_scale), 1.0))
+
+	# R1 P1#9: Boss Hard CC DR enforces 1.5s -> 0.75s on 2nd freeze within 12s
+	freeze_host.is_boss = true
+	var boss_st := freeze_host.get_node_or_null("CrystalSlumberStatus") as CrystalSlumberStatus
+	if boss_st != null:
+		freeze_host.remove_child(boss_st)
+		boss_st.queue_free()
+	p.equip_weapon("laser", 1, "laser_slumber", 3)
+	p.weapon.beam_heat = 1.0
+	p.weapon._aspect(&"beam_tick", {"delta": 2.0, "collider": fhb, "heat": 1.0, "ramp_scale": 2.2, "fx_tick": false})
+	boss_st = freeze_host.get_node_or_null("CrystalSlumberStatus") as CrystalSlumberStatus
+	var first_boss_freeze := boss_st.frozen_remaining if boss_st != null else -1.0
+	p.boons._tick_statuses(p.boons._statuses, 1.6, false)
+	boss_st._physics_process(0.05)
+	p.weapon._aspect(&"beam_tick", {"delta": 2.0, "collider": fhb, "heat": 1.0, "ramp_scale": 2.2, "fx_tick": false})
+	var second_boss_freeze := boss_st.frozen_remaining if boss_st != null else -1.0
+	_check("R1 P1#9: Laser Slumber enforces Boss Hard CC DR (1.5s -> 0.75s on 2nd freeze)",
+		absf(first_boss_freeze - 1.5) < 0.05 and absf(second_boss_freeze - 0.75) < 0.05,
+		"first=%.3f second=%.3f" % [first_boss_freeze, second_boss_freeze])
 
 	freeze_host.queue_free()
 	floor_body.queue_free()
@@ -764,6 +808,54 @@ func _test_orthogonality_lv_and_hammers() -> void:
 	p.weapon._end_fan_hammer()
 	dummy.node.queue_free()
 	p.queue_free()
+
+	# R1 P1#2: Metronome preserves stacks on burst_followup and resets on held auto-repeat (manual_tap=false)
+	var pr := _spawn_combat_rig("rifle", "rifle_metronome", 3)
+	pr.weapon.aspect_behaviors.reset_runtime_state()
+	var c1 := {"manual_tap": true, "damage_multiplier": 1.0}
+	pr.weapon._aspect(&"fire_before", c1)
+	pr.weapon.aspect_behaviors.step_aspect(0.22)
+	var c2 := {"manual_tap": true, "damage_multiplier": 1.0}
+	pr.weapon._aspect(&"fire_before", c2)
+	var c_follow := {"manual_tap": true, "burst_followup": true, "damage_multiplier": 1.0}
+	pr.weapon._aspect(&"fire_before", c_follow)
+	var stacks_after_followup := pr.weapon.aspect_behaviors.metronome_stacks
+	pr.weapon.aspect_behaviors.step_aspect(0.28)
+	var c_auto := {"manual_tap": false, "damage_multiplier": 1.0}
+	pr.weapon._aspect(&"fire_before", c_auto)
+	_check("R1 P1#2: Rifle Metronome keeps stacks across burst_followup and resets on held auto-repeat",
+		stacks_after_followup == 2 and pr.weapon.aspect_behaviors.metronome_stacks == 0)
+	pr.queue_free()
+
+	# R1 P1#4: Split-Eye locks target via FearPulseMark child even without active PanicFlaw facets
+	var ps := _spawn_combat_rig("obsidian_pistol", "pistol_split_eye", 2)
+	var fmarked := _spawn_dummy(Vector3(2.8, 0, -10.0), 1000.0)
+	var fmark_node := Node3D.new()
+	fmark_node.name = "FearPulseMark"
+	fmarked.node.add_child(fmark_node)
+	await _physics_frames(2)
+	_aim_player_at(ps, Vector3(0.0, 1.4, -10.0))
+	var fctx := {"origin": ps.weapon.camera.global_position, "direction": -ps.weapon.camera.global_basis.z, "fan_hammer": true}
+	ps.weapon._aspect(&"fan_shot_before", fctx)
+	_check("R1 P1#4: Pistol Split-Eye locks FearPulseMark target even after flaw facet breaks",
+		bool(fctx.get("split_eye_locked", false)))
+	fmarked.node.queue_free()
+	ps.queue_free()
+
+	# R1 P1#7: Laser Refractor defers tower spawn on deferred_landing PULSE and spawns on pulse_landed
+	var pl := _spawn_combat_rig("laser", "laser_refractor", 3)
+	pl.weapon.aspect_behaviors.reset_runtime_state()
+	pl.boons.pulse_casted.emit(null, {"deferred_landing": true, "origin": Vector3.ZERO, "direction": Vector3.FORWARD})
+	var tower_before_land := pl.weapon.aspect_behaviors.active_tower
+	pl.boons.notify_pulse_landed(Vector3(0.0, 0.5, -12.0))
+	var tower_after_land := pl.weapon.aspect_behaviors.active_tower
+	_check("R1 P1#7: Laser Refractor waits for pulse_landed on deferred projectile PULSE and spawns at landing",
+		tower_before_land == null
+		and is_instance_valid(tower_after_land)
+		and absf(tower_after_land.global_position.z - (-12.0)) < 0.25)
+	if is_instance_valid(tower_after_land):
+		tower_after_land.queue_free()
+	pl.queue_free()
 	await _frames(2)
 
 

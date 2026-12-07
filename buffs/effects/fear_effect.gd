@@ -55,6 +55,7 @@ func on_event(event: StringName, context: Dictionary) -> void:
 		&"pulse_cast":
 			if manager.has(PULSE):
 				context["handled"] = true
+				context["deferred_landing"] = true
 				context["cooldown"] = _parameter(PULSE, "cooldown", 7.0)
 				context["vfx_node"] = _launch_pulse_shuttle(context.get("origin", manager.player.global_position + Vector3.UP), context.get("direction", -manager.player.global_basis.z))
 		&"pulse_unequipped":
@@ -447,7 +448,7 @@ func _tick_pulse_shuttles(delta: float) -> void:
 					if owner_node != manager.player and manager.is_enemy(owner_node):
 						hit_enemy = owner_node
 						hit_point = hit.position
-				else:
+				elif not (is_instance_valid(collider) and collider.has_meta(&"prism_refractor_tower")):
 					hit_world = true
 					hit_point = hit.position
 		if hit_enemy == null and not hit_world:
@@ -471,11 +472,13 @@ func _tick_pulse_shuttles(delta: float) -> void:
 				"proc_depth": 0,
 			})
 			manager.feedback(hit_point, PanicFlawStatus.COLOR, 0.85)
+			manager.notify_pulse_landed(hit_point)
 			if is_instance_valid(shuttle.node):
 				shuttle.node.queue_free()
 			_pulse_shuttles.remove_at(index)
 		elif hit_world or float(shuttle.traveled) >= float(shuttle.max_distance):
 			manager.feedback(hit_point, PanicFlawStatus.COLOR, 0.45)
+			manager.notify_pulse_landed(hit_point)
 			if is_instance_valid(shuttle.node):
 				shuttle.node.queue_free()
 			_pulse_shuttles.remove_at(index)

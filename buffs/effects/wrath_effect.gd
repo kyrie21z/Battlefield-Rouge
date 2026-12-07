@@ -60,6 +60,7 @@ func on_event(event: StringName, ctx: Dictionary) -> void:
 		&"pulse_cast":
 			if manager.has(PULSE):
 				ctx["handled"] = true
+				ctx["deferred_landing"] = true
 				ctx["cooldown"] = _parameter(PULSE, "cooldown", 8.0)
 				ctx["vfx_node"] = _launch_pulse_bomb(ctx.get("origin", manager.player.global_position + Vector3.UP), ctx.get("direction", -manager.player.global_basis.z))
 		&"pulse_unequipped":
@@ -317,7 +318,8 @@ func _tick_pulse_bombs(delta: float) -> void:
 		var hit := space.intersect_ray(query)
 		if not hit.is_empty():
 			var collider: Object = hit.get("collider")
-			if not (collider is Hitbox and collider.get_parent() == manager.player):
+			if not (collider is Hitbox and collider.get_parent() == manager.player) \
+					and not (is_instance_valid(collider) and collider.has_meta(&"prism_refractor_tower")):
 				impact = hit.position
 				exploded = true
 		if not exploded:
@@ -343,6 +345,7 @@ func _tick_pulse_bombs(delta: float) -> void:
 
 
 func _detonate_pulse_bomb(bomb: Dictionary, impact: Vector3) -> void:
+	manager.notify_pulse_landed(impact)
 	var radius := float(bomb.blast_radius)
 	var damage := float(bomb.damage)
 	var shield_mult := float(bomb.shield_multiplier)

@@ -75,11 +75,17 @@ func bind(owner_weapon: Weapon) -> void:
 
 
 func sync_boons(boons: BoonManager) -> void:
-	if is_instance_valid(_bound_boons) and _bound_boons.pulse_casted.is_connected(_on_pulse_casted):
-		_bound_boons.pulse_casted.disconnect(_on_pulse_casted)
+	if is_instance_valid(_bound_boons):
+		if _bound_boons.pulse_casted.is_connected(_on_pulse_casted):
+			_bound_boons.pulse_casted.disconnect(_on_pulse_casted)
+		if _bound_boons.pulse_landed.is_connected(_on_pulse_landed):
+			_bound_boons.pulse_landed.disconnect(_on_pulse_landed)
 	_bound_boons = boons
-	if is_instance_valid(_bound_boons) and not _bound_boons.pulse_casted.is_connected(_on_pulse_casted):
-		_bound_boons.pulse_casted.connect(_on_pulse_casted)
+	if is_instance_valid(_bound_boons):
+		if not _bound_boons.pulse_casted.is_connected(_on_pulse_casted):
+			_bound_boons.pulse_casted.connect(_on_pulse_casted)
+		if not _bound_boons.pulse_landed.is_connected(_on_pulse_landed):
+			_bound_boons.pulse_landed.connect(_on_pulse_landed)
 
 
 func set_aspect(new_aspect_id: String, new_rank: int = WeaponAspectCatalog.MIN_RANK) -> void:
@@ -92,6 +98,8 @@ func set_aspect(new_aspect_id: String, new_rank: int = WeaponAspectCatalog.MIN_R
 	var changed_id := aspect_id != resolved_id
 	aspect_id = resolved_id
 	aspect_rank = resolved_rank
+	if weapon != null and weapon.boons != _bound_boons:
+		sync_boons(weapon.boons)
 	if changed_id:
 		reset_runtime_state()
 	_sync_thermostat_overlay()
@@ -239,13 +247,16 @@ func _on_fire_before(ctx: Dictionary) -> void:
 				ctx["duelist_crit"] = true
 				ctx["duelist_multiplier"] = WeaponAspectCatalog.rank_value("pistol_duelist", aspect_rank)
 		"rifle_metronome":
-			if _metronome_elapsed < 0.0 or _metronome_elapsed >= METRONOME_TIMEOUT:
-				metronome_stacks = 1
-			elif _metronome_elapsed >= METRONOME_MIN_INTERVAL and _metronome_elapsed <= METRONOME_MAX_INTERVAL:
-				metronome_stacks = mini(metronome_stacks + 1, METRONOME_MAX_STACKS)
-			else:
-				metronome_stacks = 0
-			_metronome_elapsed = 0.0
+			if not bool(ctx.get("burst_followup", false)):
+				if not bool(ctx.get("manual_tap", true)):
+					metronome_stacks = 0
+				elif _metronome_elapsed < 0.0 or _metronome_elapsed >= METRONOME_TIMEOUT:
+					metronome_stacks = 1
+				elif _metronome_elapsed >= METRONOME_MIN_INTERVAL and _metronome_elapsed <= METRONOME_MAX_INTERVAL:
+					metronome_stacks = mini(metronome_stacks + 1, METRONOME_MAX_STACKS)
+				else:
+					metronome_stacks = 0
+				_metronome_elapsed = 0.0
 			if metronome_stacks > 0:
 				var per_stack := WeaponAspectCatalog.rank_value("rifle_metronome", aspect_rank)
 				ctx["damage_multiplier"] = float(ctx.get("damage_multiplier", 1.0)) * (1.0 + per_stack * float(metronome_stacks))
@@ -350,7 +361,8 @@ func _on_beam_tick(ctx: Dictionary) -> void:
 					var split_count := int(round(WeaponAspectCatalog.rank_value("laser_refractor", aspect_rank)))
 					tower.notify_beam_hit(delta, beam_dps_base, ramp_scale, heat, weapon.shooter, weapon, split_count, fx_tick)
 		"laser_slumber":
-			if weapon.beam_heat < SLUMBER_FULL_HEAT_THRESHOLD:
+			var effective_heat := float(ctx.get("heat", weapon.beam_heat))
+			if effective_heat < SLUMBER_FULL_HEAT_THRESHOLD:
 				return
 			if is_instance_valid(collider) and collider is Hitbox:
 				var hb := collider as Hitbox
@@ -425,7 +437,8 @@ func _marked_weakpoint_of(enemy: Node3D, from_origin: Vector3) -> Vector3:
 					best_facet = facet.global_position
 		if best_facet != Vector3.INF:
 			return best_facet
-	var has_mark := enemy.has_meta(&"fear_marked") or enemy.has_meta(&"weakpoint_marked") \
+	var has_mark := enemy.get_node_or_null("FearPulseMark") != null \
+		or enemy.has_meta(&"fear_marked") or enemy.has_meta(&"weakpoint_marked") \
 		or enemy.has_meta("fear_marked") or enemy.has_meta("weakpoint_marked")
 	if not has_mark:
 		return Vector3.INF
@@ -466,6 +479,9 @@ func _arm_ember_knockback(enemy: CharacterBody3D, direction: Vector3, base_damag
 
 
 func _on_ember_wall_slammed(result: Dictionary) -> void:
+	var collider := result.get("collider", null) as CollisionObject3D
+	if collider == null or (collider.collision_layer & CollisionLayers.WORLD) == 0:
+		return
 	var pos: Vector3 = result.get("position", Vector3.ZERO)
 	var base_dmg := float(result.get("base_damage", 24.0))
 	var blast_mul := float(result.get("blast_mul", WeaponAspectCatalog.rank_value("rifle_ember", aspect_rank)))
@@ -602,16 +618,19 @@ func _trigger_shotgun_stasis(ctx: Dictionary) -> void:
 			continue
 		if not ("boon_time_scale" in proj):
 			continue
-		var pid := proj.get_instance_id()
-		if not _slowed_projectiles.has(pid):
-			_slowed_projectiles[pid] = {
-				"proj": proj,
-				"remaining": duration,
-				"orig_scale": float(proj.boon_time_scale),
-			}
-			proj.boon_time_scale = minf(float(proj.boon_time_scale), STASIS_SLOW_FACTOR)
+		if is_instance_valid(weapon.boons):
+			weapon.boons.set_projectile_scale(proj, &"aspect_shotgun_stasis", STASIS_SLOW_FACTOR, duration)
 		else:
-			(_slowed_projectiles[pid] as Dictionary)["remaining"] = maxf(float((_slowed_projectiles[pid] as Dictionary)["remaining"]), duration)
+			var pid := proj.get_instance_id()
+			if not _slowed_projectiles.has(pid):
+				_slowed_projectiles[pid] = {
+					"proj": proj,
+					"remaining": duration,
+					"orig_scale": float(proj.boon_time_scale),
+				}
+				proj.boon_time_scale = minf(float(proj.boon_time_scale), STASIS_SLOW_FACTOR)
+			else:
+				(_slowed_projectiles[pid] as Dictionary)["remaining"] = maxf(float((_slowed_projectiles[pid] as Dictionary)["remaining"]), duration)
 
 
 func _step_slowed_projectiles(delta: float) -> void:
@@ -685,9 +704,46 @@ func _trigger_gatling_surge() -> void:
 func _on_pulse_casted(_card: BoonData, ctx: Dictionary) -> void:
 	notify_ability_switched()
 	if aspect_id == "laser_refractor":
+		if bool(ctx.get("deferred_landing", false)):
+			return
 		var origin: Vector3 = ctx.get("origin", weapon.camera.global_position if weapon != null and weapon.camera != null else Vector3.ZERO)
 		var dir: Vector3 = (ctx.get("direction", -weapon.camera.global_basis.z if weapon != null and weapon.camera != null else Vector3.FORWARD) as Vector3).normalized()
 		_deploy_prism_tower(origin, dir)
+
+
+func _on_pulse_landed(landing_pos: Vector3) -> void:
+	if aspect_id == "laser_refractor":
+		_deploy_prism_tower_at(landing_pos)
+
+
+func _deploy_prism_tower_at(landing_pos: Vector3) -> WeaponAspectVFX.PrismRefractorTower:
+	if weapon == null or weapon.get_world_3d() == null:
+		return null
+	var space := weapon.get_world_3d().direct_space_state
+	var exclude: Array[RID] = []
+	if is_instance_valid(weapon.shooter):
+		exclude.append(weapon.shooter.get_rid())
+	var resolved := landing_pos
+	var down_start := landing_pos + Vector3.UP * 2.5
+	var down_end := landing_pos - Vector3.UP * 14.0
+	var floor_hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(down_start, down_end, CollisionLayers.WORLD, exclude))
+	if not floor_hit.is_empty():
+		resolved = floor_hit.position
+	elif is_instance_valid(weapon.shooter):
+		resolved.y = weapon.shooter.global_position.y
+	if is_instance_valid(active_tower):
+		active_tower.queue_free()
+	var tower := WeaponAspectVFX.PrismRefractorTower.new()
+	tower.shooter = weapon.shooter
+	var parent := weapon._effects_parent()
+	if not is_instance_valid(parent):
+		tower.queue_free()
+		return null
+	parent.add_child(tower)
+	tower.global_position = resolved
+	active_tower = tower
+	refractor_tower_deployed.emit(tower)
+	return tower
 
 
 func _deploy_prism_tower(origin: Vector3, direction: Vector3) -> WeaponAspectVFX.PrismRefractorTower:
@@ -897,8 +953,11 @@ func _update_thermostat_overlay(heat: float, in_zone: bool, overheated: bool) ->
 func _exit_tree() -> void:
 	if Events.projectile_registered.is_connected(_on_projectile_registered):
 		Events.projectile_registered.disconnect(_on_projectile_registered)
-	if is_instance_valid(_bound_boons) and _bound_boons.pulse_casted.is_connected(_on_pulse_casted):
-		_bound_boons.pulse_casted.disconnect(_on_pulse_casted)
+	if is_instance_valid(_bound_boons):
+		if _bound_boons.pulse_casted.is_connected(_on_pulse_casted):
+			_bound_boons.pulse_casted.disconnect(_on_pulse_casted)
+		if _bound_boons.pulse_landed.is_connected(_on_pulse_landed):
+			_bound_boons.pulse_landed.disconnect(_on_pulse_landed)
 	_clear_all_judgment_marks()
 	_restore_all_slowed_projectiles()
 	if is_instance_valid(active_tower):

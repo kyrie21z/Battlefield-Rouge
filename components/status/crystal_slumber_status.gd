@@ -13,6 +13,8 @@ const PROGRESS_DECAY_DELAY := 1.2
 const PROGRESS_DECAY_RATE := 0.18
 const VULNERABILITY_GRACE_TIME := 0.08
 
+const FREEZE_SOURCE := &"aspect_slumber_freeze"
+
 var actor: Node3D
 var health: Health
 var progress := 0.0
@@ -21,9 +23,9 @@ var vulnerability_armed := false
 var vulnerability_multiplier := 1.0 + NEXT_BURST_VULNERABILITY
 var freeze_count := 0
 var _since_stack := 0.0
-var _vuln_grace := 0.0
 var _previous_time_scale := 1.0
 var _applied_stun := false
+var _managed_boons: BoonManager
 var _shell_visual: Node3D
 
 
@@ -65,19 +67,28 @@ func has_vulnerability() -> bool:
 func _trigger_freeze(boons: BoonManager) -> void:
 	freeze_count += 1
 	var duration := FREEZE_DURATION
-	if boons != null and boons.has_method("apply_hard_cc") and actor != null and "is_boss" in actor and bool(actor.is_boss):
-		duration = maxf(float(boons.call("apply_hard_cc", actor, FREEZE_DURATION)), 0.0)
-	if duration > 0.0:
-		if not _applied_stun and actor != null and "boon_stunned" in actor and "boon_time_scale" in actor:
-			_previous_time_scale = float(actor.boon_time_scale)
-			actor.boon_stunned = true
-			actor.boon_time_scale = 0.0
-			_applied_stun = true
-		frozen_remaining = maxf(frozen_remaining, duration)
-		_spawn_crystal_shell()
+	if is_instance_valid(boons) and actor != null and "boon_time_scale" in actor:
+		# Route through BoonManager.set_status so Boss Hard CC DR (1.0 -> 0.5 -> 0.25 -> immune) is enforced.
+		_managed_boons = boons
+		boons.set_status(actor, FREEZE_SOURCE, FREEZE_DURATION, 1.0, 0.0, true)
+		duration = boons.status_remaining(actor, FREEZE_SOURCE)
+		if duration > 0.0:
+			frozen_remaining = duration
+			_spawn_crystal_shell()
+		else:
+			_clear_freeze()
+	else:
+		_managed_boons = null
+		if duration > 0.0:
+			if not _applied_stun and actor != null and "boon_stunned" in actor and "boon_time_scale" in actor:
+				_previous_time_scale = float(actor.boon_time_scale)
+				actor.boon_stunned = true
+				actor.boon_time_scale = 0.0
+				_applied_stun = true
+			frozen_remaining = maxf(frozen_remaining, duration)
+			_spawn_crystal_shell()
 	vulnerability_armed = true
 	vulnerability_multiplier = 1.0 + NEXT_BURST_VULNERABILITY
-	_vuln_grace = VULNERABILITY_GRACE_TIME
 	crystallized.emit(actor, duration)
 
 
@@ -88,10 +99,11 @@ func _physics_process(delta: float) -> void:
 		_clear_freeze()
 		queue_free()
 		return
-	if _vuln_grace > 0.0:
-		_vuln_grace = maxf(_vuln_grace - delta, 0.0)
 	if frozen_remaining > 0.0:
-		frozen_remaining = maxf(frozen_remaining - delta, 0.0)
+		if is_instance_valid(_managed_boons):
+			frozen_remaining = _managed_boons.status_remaining(actor, FREEZE_SOURCE)
+		else:
+			frozen_remaining = maxf(frozen_remaining - delta, 0.0)
 		if is_instance_valid(_shell_visual):
 			_shell_visual.rotate_y(delta * 0.45)
 		if frozen_remaining <= 0.0:
@@ -105,9 +117,9 @@ func _physics_process(delta: float) -> void:
 func _on_before_damage(ctx: Dictionary) -> void:
 	if not vulnerability_armed or ctx.get("cancelled", false):
 		return
-	if bool(ctx.get("slumber_freeze_tick", false)):
-		return
-	if bool(ctx.get("beam", false)) and _vuln_grace > 0.0:
+	# Continuous primary beam ticks never consume the +60% next-burst vulnerability;
+	# only discrete bursts (melee, pulse, charged pulse cannon, non-beam shots, explosions) consume it.
+	if bool(ctx.get("beam", false)) and not bool(ctx.get("pulse_burst", false)):
 		return
 	var base := maxf(float(ctx.get("damage", 0.0)), 0.0)
 	if base <= 0.0:
@@ -121,6 +133,9 @@ func _on_before_damage(ctx: Dictionary) -> void:
 
 func _clear_freeze() -> void:
 	frozen_remaining = 0.0
+	if is_instance_valid(_managed_boons) and is_instance_valid(actor):
+		_managed_boons.clear_status(actor, FREEZE_SOURCE)
+	_managed_boons = null
 	if _applied_stun and is_instance_valid(actor) and "boon_stunned" in actor and "boon_time_scale" in actor:
 		actor.boon_stunned = false
 		actor.boon_time_scale = maxf(_previous_time_scale, 0.01) if _previous_time_scale > 0.0 else 1.0

@@ -102,6 +102,7 @@ var _fan_shots_fired := 0
 var _fan_spread := 0.0
 var _overheat_left := 0.0
 var _trigger_held_override := false
+var _auto_repeat_shot := false
 var _beam_origin := Vector3.ZERO
 var _beam_end := Vector3.ZERO
 var _beam_hitting := false
@@ -612,7 +613,9 @@ func _process(delta: float) -> void:
 	var trigger := fire_held if data.fire_mode == WeaponData.FireMode.AUTO \
 		else (captured and Input.is_action_just_pressed("fire"))
 	if trigger and trigger_enabled:
+		_auto_repeat_shot = data.fire_mode == WeaponData.FireMode.AUTO and not (captured and Input.is_action_just_pressed("fire"))
 		try_fire()
+		_auto_repeat_shot = false
 
 
 ## ADS / hip position, plus whatever the shot spring is still doing on top.
@@ -708,6 +711,7 @@ func try_fire() -> bool:
 		"damage_multiplier": 1.0,
 		"proc_depth": 0,
 		"tag": &"gun",
+		"manual_tap": not _auto_repeat_shot,
 	}
 	_boon(&"shoot_before", _shot_context)
 	_hammer(&"fire_before", _shot_context)

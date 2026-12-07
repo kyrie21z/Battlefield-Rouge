@@ -611,9 +611,13 @@ func _test_codex_r1_regressions() -> void:
 	rift_stage.queue_free()
 	await _frames(2)
 	RunDirector.reset_run()
-	RunDirector.restore_snapshot(MetaProgression.active_run)
-	_check("R1 #5: Reload after Rift reroll preserves rerolls == 1 and rift_reroll_count == 1",
-		RunDirector.rerolls == 1 and RunDirector.rift_reroll_count == 1)
+	var fresh_meta := MetaProgressionStore.new()
+	fresh_meta.override_path = tmp
+	var loaded_disk := fresh_meta.load_save()
+	RunDirector.restore_snapshot(fresh_meta.active_run)
+	_check("R1 #5: Cold disk JSON load after Rift reroll preserves rerolls == 1 and rift_reroll_count == 1",
+		loaded_disk and RunDirector.rerolls == 1 and RunDirector.rift_reroll_count == 1)
+	fresh_meta.free()
 	var rift_stage_2 := preload("res://maps/realms/sloth_rest.tscn").instantiate() as RealmStage
 	rift_stage_2.campaign = true
 	rift_stage_2.rest_room = false
@@ -694,14 +698,18 @@ func _test_codex_r1_regressions() -> void:
 		absf(new_sb_dmg - base_sb_dmg * 1.45) < 0.01 and absf(new_sb_rad - base_sb_rad * 1.45) < 0.01,
 		"dmg=%s rad=%s" % [new_sb_dmg, new_sb_rad])
 
-	# R1 #9: Direct Health hits (e.g. ReloadCharge) roll aftershock_crit in _enemy_before_damage.
+	# R1 #9: Real direct Health.apply_damage path (as used by ReloadCharge) triggers aftershock_crit.
 	rm7.clear()
 	for _k in 5:
 		rm7.grant_completed_blessing("aftershock_crit", RiftManager.TIER_EPIC)
-	var direct_ctx := {"source": stage7.player, "damage": 50.0, "proc_depth": 0, "critical": false}
-	stage7.player.boons._enemy_before_damage(direct_ctx)
-	_check("R1 #9: Direct Health damage path (ReloadCharge) triggers aftershock_crit",
-		bool(direct_ctx.critical) and float(direct_ctx.damage) > 50.0)
+	var real_enemy: Enemy = stage7.enemies[0] if not stage7.enemies.is_empty() else null
+	var real_direct_ok := false
+	if is_instance_valid(real_enemy) and real_enemy.health != null:
+		real_enemy.health.max_health = 500.0
+		real_enemy.health.health = 500.0
+		var dealt_direct := real_enemy.health.apply_damage(50.0, Hitbox.BodyPart.BODY, stage7.player)
+		real_direct_ok = bool(real_enemy.health.last_damage_context.get("critical", false)) and dealt_direct >= 99.0
+	_check("R1 #9: Real direct Health.apply_damage path (ReloadCharge) triggers aftershock_crit", real_direct_ok)
 
 	# R1 #10: Final duel kill will_shards uses abundant_fissure multiplier (5*1.45=7 + 20*1.45=29 = 36).
 	RunDirector.reset_run()

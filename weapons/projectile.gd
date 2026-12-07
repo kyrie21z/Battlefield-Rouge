@@ -42,17 +42,25 @@ var _tracer_length := TRACER_MIN_LENGTH
 
 
 static func spawn(parent: Node, from: Vector3, direction: Vector3, p_source: Node, p_damage: float,
-		p_speed: float, p_exclude: Array[RID], p_tint: Color = Color(1.0, 0.55, 0.2)) -> Projectile:
+		p_speed: float, p_exclude: Array[RID], p_tint: Color = Color(1.0, 0.55, 0.2),
+		p_context: Dictionary = {}) -> Projectile:
 	var projectile := Projectile.new()
 	projectile.source = p_source
 	projectile.damage = p_damage
-	projectile.speed = p_speed
+	var speed_mult := 1.0
+	if p_source != null and p_source.has_method("effective_projectile_speed_scale"):
+		speed_mult = maxf(0.1, float(p_source.call("effective_projectile_speed_scale")))
+	projectile.speed = p_speed * speed_mult
 	projectile.exclude = p_exclude
 	projectile.tint = p_tint
+	if not p_context.is_empty():
+		projectile.boon_context = p_context.duplicate(true)
 	parent.add_child(projectile)
 	projectile.global_position = from
 	projectile.look_at(from + direction, Vector3.UP if absf(direction.y) < 0.99 else Vector3.FORWARD)
 	Events.projectile_registered.emit(projectile)
+	if p_source != null and p_source.has_method("on_projectile_spawned") and not bool(projectile.boon_context.get("elite_split_child", false)):
+		p_source.call("on_projectile_spawned", projectile, from, direction, p_damage, p_speed, p_exclude, p_tint)
 	return projectile
 
 

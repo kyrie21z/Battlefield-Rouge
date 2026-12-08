@@ -680,6 +680,8 @@ func deactivate() -> void:
 	_reload_left = 0.0
 	_overheat_left = 0.0
 	spin_progress = 0.0
+	overheat_heat = 0.0
+	beam_heat = 0.0
 	beam_overheat_pressure = 0.0
 	_beam_ammo_accum = 0.0
 	_beam_sway_time = 0.0
@@ -987,6 +989,8 @@ func _step_overheat_lockout(delta: float) -> void:
 			beam_overheat_pressure = 0.0
 			_overheat_left = 0.0
 			_state = ActionState.IDLE
+			if ammo <= 0 and reserve != 0 and data.magazine_size > 0 and trigger_enabled:
+				try_reload(true)
 		return
 	if data.overheat_cooldown_time > 0.0:
 		_overheat_left = maxf(_overheat_left - delta, 0.0)
@@ -1177,6 +1181,8 @@ func _step_beam(delta: float) -> void:
 			"ramp_scale": ramp_scale,
 		})
 
+	var will_overheat := data.beam_overheat_dwell > 0.0 \
+		and beam_overheat_pressure >= 1.0 - 0.0001 and not lockout_blocked
 	if data.magazine_size > 0:
 		_beam_ammo_accum += delta / tick_interval * _level_special_mul("beam_heat_mul")
 		var spend := int(_beam_ammo_accum + COOLDOWN_EPSILON)
@@ -1184,13 +1190,12 @@ func _step_beam(delta: float) -> void:
 			_beam_ammo_accum = maxf(_beam_ammo_accum - float(spend), 0.0)
 			ammo = maxi(ammo - spend, 0)
 			ammo_changed.emit(ammo, reserve)
-			if ammo <= 0:
+			if ammo <= 0 and not will_overheat:
 				_stop_beam()
 				if reserve != 0:
 					try_reload(true)
 
-	if is_beam_active() and data.beam_overheat_dwell > 0.0 \
-			and beam_overheat_pressure >= 1.0 - 0.0001 and not lockout_blocked:
+	if will_overheat and is_beam_active():
 		_enter_beam_overheat_lockout()
 
 

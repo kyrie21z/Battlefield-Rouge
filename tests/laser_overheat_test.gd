@@ -79,6 +79,8 @@ func _ready() -> void:
 	await _test_lv5_beam_heat_mul_extends_redline_and_keeps_dps()
 	await _test_high_heat_micro_sway_and_hit_stability()
 	await _test_hud_panels_and_crosshair_thermal_sync()
+	await _test_empty_mag_and_overheat_same_tick()
+	await _test_deactivate_clears_thermal_state_and_fx()
 
 	print("laser_overheat_test: %d/%d passed" % [checks - failures, checks])
 	get_tree().quit(0 if failures == 0 else 1)
@@ -363,3 +365,72 @@ func _test_hud_panels_and_crosshair_thermal_sync() -> void:
 	check("Crosshair syncs laser overheated state and cooldown arc fraction",
 		crosshair.overheated
 		and absf(crosshair.overheat_fraction - 0.75) < 0.03)
+
+
+func _test_empty_mag_and_overheat_same_tick() -> void:
+	var sb := await _reset_sandbox()
+	var cam := _make_camera(sb)
+	var w := _make_weapon(sb, cam, 1)
+	await _sync_physics()
+
+	# Exact Codex R1 P1#1 repro: 120 Hz, 36 frames fire, 19 frames release, 420 frames fire ->
+	# ammo hits 0 on the exact tick beam_overheat_pressure hits 1.0.
+	var dt := 1.0 / 120.0
+	w.set_trigger_held(true)
+	for _i in 36:
+		w._process(dt)
+	w.set_trigger_held(false)
+	for _i in 19:
+		w._process(dt)
+	w.set_trigger_held(true)
+	for _i in 420:
+		w._process(dt)
+	check("R1 P1#1: same-tick empty mag + full overheat pressure enters OVERHEATED lockout (not reload)",
+		w.ammo == 0
+		and w.is_overheated()
+		and not w.is_reloading()
+		and w._handling_voice != null
+		and w._handling_voice.stream == ProceduralAudio.generate("laser_overheat_vent"))
+
+	# Step past the 1.6s overheat lockout -> empty magazine automatically starts reassembly reload.
+	w.set_trigger_held(false)
+	for _i in 17:
+		w._process(0.1)
+	check("R1 P1#1: finishing overheat lockout with empty mag automatically starts reload",
+		not w.is_overheated() and w.is_reloading() and w.ammo == 0)
+
+
+func _test_deactivate_clears_thermal_state_and_fx() -> void:
+	var sb := await _reset_sandbox()
+	var cam := _make_camera(sb)
+	var laser := _make_weapon(sb, cam, 1)
+	await _sync_physics()
+
+	laser._enter_beam_overheat_lockout()
+	var laser_light := laser._view.get_node_or_null("BeamThermalFX/ThermalLight") as OmniLight3D
+	check("laser thermal light is visible during OVERHEATED before deactivate()",
+		laser_light != null and laser_light.visible and is_equal_approx(laser.get_beam_heat(), 1.0))
+	laser.deactivate()
+	check("R1 P1#2: laser deactivate() clears beam_heat/pressure and hides view thermal light",
+		is_equal_approx(laser.get_beam_heat(), 0.0)
+		and is_equal_approx(laser.get_beam_overheat_pressure(), 0.0)
+		and not laser.is_overheated()
+		and laser_light != null and not laser_light.visible)
+
+	var gatling := Weapon.new()
+	gatling.data = (preload("res://weapons/gatling/gatling.tres") as WeaponData).duplicate(true)
+	gatling.camera = cam
+	sb.add_child(gatling)
+	await _sync_physics()
+	gatling.overheat_heat = 1.0
+	gatling._state = Weapon.ActionState.OVERHEATED
+	gatling._overheat_left = 1.5
+	gatling._sync_view_thermal_state()
+	var gatling_light := gatling._view.get_node_or_null("BeamThermalFX/ThermalLight") as OmniLight3D
+	check("gatling thermal light is visible during OVERHEATED before deactivate()",
+		gatling_light != null and gatling_light.visible and is_equal_approx(gatling.overheat_heat, 1.0))
+	gatling.deactivate()
+	check("R1 P1#2: gatling deactivate() clears overheat_heat and hides view thermal light",
+		is_equal_approx(gatling.overheat_heat, 0.0)
+		and not gatling.is_overheated()
+		and gatling_light != null and not gatling_light.visible)

@@ -491,6 +491,20 @@ const HAMMER_COPY: Dictionary = {
 }
 
 
+## Code-verified detail overrides where raw .tres descriptions omit runtime conditions.
+## Keeps BoonData.description untouched for external callers while showing exact rules in the drawer.
+const BOON_DETAIL_OVERRIDES: Dictionary = {
+	"sloth_dash_ripple": "冲刺时在起点与落点各留一圈 2.5 米光环，踩入敌人定身 1 秒并挂上时钟。\n冲刺落地后需站定 0.5 秒，下一枪或下一刀伤害才提升 +50%。",
+	"fear_paranoia": "发慌的敌人开火时，有 35% 概率使该发敌弹对玩家无伤，并自动转向视野内（无遮挡）最近的一名存活同伴。",
+	"sorrow_dash_ribbon": "冲刺落地时在落点炸开 5.2 米水波，按固定基数 40×30% = 12 伤结算，不直接叠加溶蚀。",
+	"sorrow_echo": "每拾取一颗泪晶，在脚下炸开 4 米水波，按固定基数 40×20% = 8 伤结算。",
+	"dual_slumber_magma": "你的出手速度 ×0.8。\n时钟爆炸时，全场带钟敌人以 3.0× 击退力轰向墙体；仅在实际撞墙处升起半径 4 米、45 伤地刺。",
+	"dual_tearful_panic": "打碎实体弱点面时砸出半径 5 米、持续 2 秒的深潭（普通部位暴击不触发）。\n深潭以 12 吸力聚拢周围敌人并灌满 5 层溶蚀。",
+	"dual_suffocating_mire": "泥沼内的敌人攻速 ×0.5，敌弹速度仅剩 5%。\n敌人在泥沼内触发死亡泪晶掉落时，掉落数量翻倍（不凭空为零溶蚀敌人生成泪晶）。",
+	"dual_spiteful_deluge": "当前版本中水债延迟扣血与挥刃击碎泪晶事件均已停用，仅保留双重共鸣挂钩（无主动触发）。",
+}
+
+
 static func highlight_hex_for_boon(data: BoonData) -> String:
 	if data == null:
 		return HL_DUAL
@@ -607,9 +621,7 @@ static func build_boon_payload(data: BoonData, replaced: BoonData = null) -> Dic
 			new_line,
 		]
 	var meta := "%s · %s" % [BoonPresentation.identity(data), BoonPresentation.SLOT_NAMES[data.slot]]
-	var detail_text := data.description.strip_edges()
-	if data.id == "dual_spiteful_deluge":
-		detail_text = "当前版本中水债延迟扣血与挥刃击碎泪晶事件均已停用，仅保留双重共鸣挂钩（无主动触发）。"
+	var detail_text := String(BOON_DETAIL_OVERRIDES.get(data.id, data.description.strip_edges()))
 	var show_detail := replaced == null and not detail_text.is_empty()
 	return {
 		"key": "boon:" + data.id,

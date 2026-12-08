@@ -97,6 +97,18 @@ func _test_glossary_coverage() -> void:
 			missing_hammers.append(spec.id)
 	_check("every authored Hammer has a concise headline in MechanicGlossary", missing_hammers.is_empty())
 
+	# Verify Round-2 detail_body overrides match runtime trigger conditions
+	var dash_ripple := load("res://buffs/resources/sloth/sloth_dash_ripple.tres") as BoonData
+	var magma := load("res://buffs/resources/dual/slumber_magma.tres") as BoonData
+	var tearful := load("res://buffs/resources/dual/tearful_panic.tres") as BoonData
+	var mire := load("res://buffs/resources/dual/suffocating_mire.tres") as BoonData
+	var paranoia := load("res://buffs/resources/fear/paranoia.tres") as BoonData
+	_check("sloth_dash_ripple detail specifies 0.5s settle requirement", String(MechanicGlossary.build_boon_payload(dash_ripple).get("detail_body", "")).contains("0.5"))
+	_check("dual_slumber_magma detail specifies wall-impact trigger", String(MechanicGlossary.build_boon_payload(magma).get("detail_body", "")).contains("撞墙"))
+	_check("dual_tearful_panic detail specifies physical flaw break", String(MechanicGlossary.build_boon_payload(tearful).get("detail_body", "")).contains("实体弱点"))
+	_check("dual_suffocating_mire detail specifies death-drop doubling", String(MechanicGlossary.build_boon_payload(mire).get("detail_body", "")).contains("死亡泪晶掉落"))
+	_check("fear_paranoia detail specifies visible alive ally filter", String(MechanicGlossary.build_boon_payload(paranoia).get("detail_body", "")).contains("视野内") and String(MechanicGlossary.build_boon_payload(paranoia).get("detail_body", "")).contains("存活同伴"))
+
 
 func _test_boon_picker_hades_rows_and_panel() -> void:
 	var player := preload("res://actors/player/player.tscn").instantiate() as Player
@@ -206,6 +218,14 @@ func _test_rift_picker_hades_rows_and_panel() -> void:
 	_assert_three_horizontal_rows("RiftPicker", picker._buttons)
 	_check("RiftPicker right mechanic panel starts hidden", not picker.is_mechanic_panel_visible() and not picker.mechanic_panel().visible)
 
+	# First Tab on freshly opened RiftPicker focuses row 0 and reveals glossary
+	_send_key(KEY_TAB)
+	await _frames(2)
+	_check("RiftPicker first Tab focuses row 0 and opens glossary", picker._buttons[0].has_focus() and picker.is_mechanic_panel_visible())
+	picker._buttons[0].release_focus()
+	picker._clear_inspect(true)
+	await _frames(1)
+
 	# Hover row 1 (stagnant_pulse + runaway_pulse) -> shows rift_curse, rift_blessing, pulse_slot
 	picker._buttons[1].mouse_entered.emit()
 	await _frames(3)
@@ -268,6 +288,14 @@ func _test_hammer_picker_hades_rows_and_panel() -> void:
 	_assert_three_horizontal_rows("HammerPicker", picker._buttons)
 	_check("HammerPicker right mechanic panel starts hidden", not picker.is_mechanic_panel_visible() and not picker.mechanic_panel().visible)
 
+	# First Tab on freshly opened HammerPicker focuses row 0 and reveals glossary
+	_send_key(KEY_TAB)
+	await _frames(2)
+	_check("HammerPicker first Tab focuses row 0 and opens glossary", picker._buttons[0].has_focus() and picker.is_mechanic_panel_visible())
+	picker._buttons[0].release_focus()
+	picker._clear_inspect(true)
+	await _frames(1)
+
 	# Hover row 0 (pistol_wild_fan, mutually exclusive with pistol_rail_hammer)
 	picker._buttons[0].mouse_entered.emit()
 	await _frames(3)
@@ -294,5 +322,18 @@ func _test_hammer_picker_hades_rows_and_panel() -> void:
 
 	_check("HammerPicker offers_snapshot contract preserved", picker.offers_snapshot().size() == 3)
 	picker.dismiss_for_transition()
+	get_tree().paused = false
+	await _frames(2)
+
+	# Empty-pool HammerPicker Tab focuses visible ContinueButton
+	var empty_hammer := HAMMER_PICKER_SCENE.instantiate() as HammerPicker
+	add_child(empty_hammer)
+	var no_offers: Array[WeaponHammerCatalog.HammerSpec] = []
+	empty_hammer.setup(no_offers, "obsidian_pistol", ["pistol_wild_fan", "pistol_finale_six"])
+	await _frames(3)
+	_send_key(KEY_TAB)
+	await _frames(2)
+	_check("HammerPicker empty-pool Tab focuses ContinueButton", empty_hammer._continue_button.has_focus())
+	empty_hammer.dismiss_for_transition()
 	get_tree().paused = false
 	await _frames(2)

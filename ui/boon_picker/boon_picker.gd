@@ -778,17 +778,38 @@ func _refresh_owned() -> void:
 	_owned.text = "    ·    ".join(parts)
 
 
+func _focusable_controls() -> Array[Control]:
+	var out: Array[Control] = []
+	for btn in _buttons:
+		if is_instance_valid(btn) and btn.visible and not btn.disabled:
+			out.append(btn)
+	for footer_btn in [_reroll, _continue]:
+		if is_instance_valid(footer_btn) and footer_btn.visible and not footer_btn.disabled:
+			out.append(footer_btn)
+	return out
+
+
 func _input(event: InputEvent) -> void:
-	if _selected or _pending != null or _buttons.is_empty():
+	if _selected or _pending != null:
 		return
-	if event.is_action_pressed("ui_focus_next") or event.is_action_pressed("ui_focus_prev"):
-		_keyboard_nav_armed = true
-		return
+	var is_tab := event.is_action_pressed("ui_focus_next") or event.is_action_pressed("ui_focus_prev")
+	var is_shift_tab := event.is_action_pressed("ui_focus_prev")
 	if event is InputEventKey and event.pressed and not event.echo:
 		var tab_ev := event as InputEventKey
 		if tab_ev.physical_keycode == KEY_TAB or tab_ev.keycode == KEY_TAB:
-			_keyboard_nav_armed = true
-			return
+			is_tab = true
+			is_shift_tab = tab_ev.shift_pressed
+	if is_tab:
+		_keyboard_nav_armed = true
+		if get_viewport().gui_get_focus_owner() == null:
+			var focusables := _focusable_controls()
+			if not focusables.is_empty():
+				var target := focusables[focusables.size() - 1] if is_shift_tab else focusables[0]
+				target.grab_focus()
+				get_viewport().set_input_as_handled()
+		return
+	if _buttons.is_empty():
+		return
 	if event.is_action_pressed("ui_down"):
 		_step_keyboard_focus(1)
 		get_viewport().set_input_as_handled()

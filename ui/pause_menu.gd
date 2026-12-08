@@ -624,7 +624,7 @@ func _refresh_build_summary() -> void:
 			w_name = _player.weapon.data.resource_name
 		if not w_name.is_empty():
 			parts.append("武装 " + w_name)
-	var boon_count: int = RunState.boons.size()
+	var boon_count: int = _player.boons.all_equipped().size() if _player.boons != null else RunState.boons.size()
 	var buff_count: int = RunState.buffs.size()
 	parts.append("恩赐 %d · 强化 %d" % [boon_count, buff_count])
 	if RunDirector.active:

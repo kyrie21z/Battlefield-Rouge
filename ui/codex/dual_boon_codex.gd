@@ -203,15 +203,16 @@ func _build() -> void:
 	_list_scroll.add_child(_grid)
 
 	var detail := PanelContainer.new()
-	detail.custom_minimum_size.y = 215
+	detail.custom_minimum_size.y = 250
 	detail.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	detail.size_flags_stretch_ratio = 1.2
 	_detail_slab = CrystalStyle.attach_crystal_card(detail, ACCENT_DUAL, {
 		"cuts": Vector4(10.0, 4.0, 10.0, 4.0),
 		"bevel_width": 4.8,
 		"shadow_pad": 10.0,
 		"accent_inlay_width": 2.5,
 		"pad_x": 18.0,
-		"pad_y": 14.0,
+		"pad_y": 12.0,
 	})
 	right.add_child(detail)
 
@@ -223,7 +224,7 @@ func _build() -> void:
 
 	var content := VBoxContainer.new()
 	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	content.add_theme_constant_override("separation", 6)
+	content.add_theme_constant_override("separation", 4)
 	_detail_scroll.add_child(content)
 
 	_detail_title = CrystalStyle.make_etched_label("", 24, TEXT_PRIMARY, 800)

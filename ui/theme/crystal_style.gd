@@ -280,6 +280,8 @@ static func create_crystal_slab(
 	bg.size = rect.size + Vector2(shadow_pad * 2.0, shadow_pad * 2.0)
 	bg.color = Color.WHITE
 	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bg.set_meta(&"shadow_pad", shadow_pad)
+	bg.set_meta(&"pad_offset", Vector2.ZERO)
 	bg.material = make_slab_material(
 		rect.size,
 		cuts,

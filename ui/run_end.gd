@@ -86,8 +86,7 @@ func _ready() -> void:
 	_box.add_child(hint_wrap)
 
 	_apply_accent()
-	_box.resized.connect(_sync_slab)
-	_center.resized.connect(_sync_slab)
+	_box.item_rect_changed.connect(_sync_slab)
 	_sync_slab.call_deferred()
 	_button.grab_focus()
 

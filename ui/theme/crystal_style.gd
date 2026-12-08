@@ -371,6 +371,11 @@ static func attach_crystal_slab(owner: Control, opts: Dictionary = {}) -> ColorR
 			return
 		sync_slab_rect(bg, Rect2(Vector2.ZERO, owner.size))
 
+	if owner.has_meta(&"_crystal_slab_sync_cb"):
+		var prev_cb: Variant = owner.get_meta(&"_crystal_slab_sync_cb")
+		if prev_cb is Callable and owner.resized.is_connected(prev_cb):
+			owner.resized.disconnect(prev_cb)
+	owner.set_meta(&"_crystal_slab_sync_cb", sync_fn)
 	owner.resized.connect(sync_fn)
 	sync_fn.call()
 	return bg
@@ -714,6 +719,11 @@ static func attach_crystal_groove(owner: Control, opts: Dictionary = {}) -> Colo
 		if m != null:
 			m.set_shader_parameter("panel_size", sz)
 
+	if owner.has_meta(&"_crystal_groove_sync_cb"):
+		var prev_cb: Variant = owner.get_meta(&"_crystal_groove_sync_cb")
+		if prev_cb is Callable and owner.resized.is_connected(prev_cb):
+			owner.resized.disconnect(prev_cb)
+	owner.set_meta(&"_crystal_groove_sync_cb", sync_fn)
 	owner.resized.connect(sync_fn)
 	sync_fn.call()
 	return g

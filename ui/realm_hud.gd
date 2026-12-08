@@ -607,19 +607,12 @@ func _build_exit_and_death_feedback() -> void:
 	_death_panel.offset_right = 270
 	_death_panel.offset_top = -150
 	_death_panel.offset_bottom = 150
-	CrystalStyle.attach_crystal_slab(_death_panel, {
-		"cuts": Vector4(14.0, 5.0, 14.0, 5.0),
-		"bevel_width": 5.5,
-		"shadow_pad": 20.0,
-		"accent": CrystalStyle.HP_CRIMSON_CORE,
-		"accent_inlay_width": 3.0,
-		"use_card_depth": true,
-		"inner_groove_alpha": 0.36,
-		"pad_left": 36.0,
-		"pad_right": 36.0,
-		"pad_top": 32.0,
-		"pad_bottom": 32.0,
-	})
+	var death_style := CrystalStyle.make_flat_stylebox(
+		CrystalStyle.OBSIDIAN_CARD, CrystalStyle.DIVIDER_SLATE, 2, 36, 32, 3
+	)
+	death_style.border_width_top = 4
+	death_style.border_color = CrystalStyle.HP_CRIMSON_CORE
+	_death_panel.add_theme_stylebox_override("panel", death_style)
 
 	var column := VBoxContainer.new()
 	column.alignment = BoxContainer.ALIGNMENT_CENTER

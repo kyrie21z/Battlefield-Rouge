@@ -138,17 +138,25 @@ func _request_reroll() -> void:
 func _input(event: InputEvent) -> void:
 	if _resolved or _card_buttons.is_empty():
 		return
-	if event.is_action_pressed("ui_down") or event.is_action_pressed("ui_focus_next"):
+	if event.is_action_pressed("ui_focus_next") or event.is_action_pressed("ui_focus_prev"):
+		_keyboard_nav_armed = true
+		return
+	if event is InputEventKey and event.pressed and not event.echo:
+		var tab_ev := event as InputEventKey
+		if tab_ev.physical_keycode == KEY_TAB or tab_ev.keycode == KEY_TAB:
+			_keyboard_nav_armed = true
+			return
+	if event.is_action_pressed("ui_down"):
 		_step_keyboard_focus(1)
 		get_viewport().set_input_as_handled()
 		return
-	if event.is_action_pressed("ui_up") or event.is_action_pressed("ui_focus_prev"):
+	if event.is_action_pressed("ui_up"):
 		_step_keyboard_focus(-1)
 		get_viewport().set_input_as_handled()
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		var ke := event as InputEventKey
-		if ke.physical_keycode in [KEY_DOWN, KEY_S, KEY_TAB] or ke.keycode in [KEY_DOWN, KEY_S, KEY_TAB]:
+		if ke.physical_keycode in [KEY_DOWN, KEY_S] or ke.keycode in [KEY_DOWN, KEY_S]:
 			_step_keyboard_focus(1)
 			get_viewport().set_input_as_handled()
 			return
@@ -284,6 +292,7 @@ func _build_shell() -> void:
 	_reroll_button.name = "RerollButton"
 	_reroll_button.custom_minimum_size = Vector2(246, 42)
 	_reroll_button.pressed.connect(_request_reroll)
+	_reroll_button.focus_entered.connect(_on_footer_focus_entered)
 	CrystalStyle.style_button(_reroll_button, false, CrystalStyle.MUTED_BRONZE, 15)
 	footer.add_child(_reroll_button)
 
@@ -440,13 +449,23 @@ func _on_row_mouse_entered(index: int) -> void:
 	_hovered_index = index
 	_keyboard_nav_armed = false
 	_show_inspect(index, InspectSource.HOVER)
+	if index < _card_buttons.size() and is_instance_valid(_card_buttons[index]) and not _card_buttons[index].disabled:
+		_card_buttons[index].grab_focus()
 
 
 func _on_row_mouse_exited(index: int) -> void:
 	if _hovered_index == index:
 		_hovered_index = -1
 	if _inspect_source == InspectSource.HOVER and _inspect_index == index:
+		if index < _card_buttons.size() and is_instance_valid(_card_buttons[index]) and _card_buttons[index].has_focus():
+			_card_buttons[index].release_focus()
 		_clear_inspect()
+
+
+func _on_footer_focus_entered() -> void:
+	if _resolved:
+		return
+	_clear_inspect()
 
 
 func _on_row_focus_entered(index: int) -> void:

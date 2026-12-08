@@ -31,7 +31,7 @@ const TERMS: Dictionary = {
 		"tag": "怠惰控制",
 		"accent": Color("9a7946"),
 		"rim": Color("d4b886"),
-		"body": "压低敌人与敌弹时间流速（琥珀球 4.5m 降至 [b][color=#efe6d5]0.45×[/color][/b]）。首领硬控 12s 内递减 [b][color=#d4b886]1.0×→0.5×→0.25×→免疫[/color][/b]（单次上限 2s），软控下限 0.45×。",
+		"body": "压低敌人时间流速（琥珀球 4.5m 内仅敌人降至 [b][color=#efe6d5]0.45×[/color][/b]；时滞场域与永恒停滞同时减速/冻结敌弹）。首领硬控 12s 内递减 [b][color=#d4b886]1.0×→0.5×→0.25×→免疫[/color][/b]（单次上限 2s），软控下限 0.45×。",
 	},
 	&"panic": {
 		"id": &"panic",
@@ -39,7 +39,7 @@ const TERMS: Dictionary = {
 		"tag": "恐惧核心",
 		"accent": Color("6e5a94"),
 		"rim": Color("b8a4e0"),
-		"body": "命中令敌人发慌 [b][color=#efe6d5]4s[/color][/b] 并显露紫色弱点面；命中弱点必暴击（基础 [b][color=#efe6d5]200%[/color][/b]，凝视穿刺 [b][color=#efe6d5]260%[/color][/b]），碎裂后弱点移至后背。",
+		"body": "命中令敌人发慌 [b][color=#efe6d5]4s[/color][/b] 并显露紫色弱点面；命中弱点必暴击（基础 [b][color=#efe6d5]200%[/color][/b]，凝视穿刺 [b][color=#efe6d5]260%[/color][/b]）；持有「枪·凝视穿刺」枪击打碎且目标存活时弱点移至后背。",
 	},
 	&"decoy": {
 		"id": &"decoy",
@@ -63,7 +63,7 @@ const TERMS: Dictionary = {
 		"tag": "暴怒核心",
 		"accent": Color("964044"),
 		"rim": Color("df9498"),
-		"body": "强击退将敌人轰向墙体时触发 [b][color=#efe6d5]60[/color][/b] 伤与 [b][color=#efe6d5]3m[/color][/b] 溅射（副目标半伤）；未撞墙不触发爆裂（灾厄怒潮除外）。",
+		"body": "强击退撞击墙体触发 [b][color=#efe6d5]60[/color][/b] 伤与 [b][color=#efe6d5]3m[/color][/b] 溅射（副目标半伤）；持有「连锁震荡」撞击同伴或「灾厄怒潮」滞空亦可引爆。",
 	},
 	&"shrapnel": {
 		"id": &"shrapnel",
@@ -87,7 +87,7 @@ const TERMS: Dictionary = {
 		"tag": "悲伤核心",
 		"accent": Color("476e94"),
 		"rim": Color("8ec0e6"),
-		"body": "水波溅射并施加溶蚀（最高 [b][color=#efe6d5]5[/color][/b] 层、持续 [b][color=#efe6d5]5s[/color][/b]，每 [b][color=#efe6d5]0.5s[/color][/b] 跳 [b][color=#efe6d5]4×层数[/color][/b] 伤）；水波击杀或 ≥2 层死亡掉落泪晶。",
+		"body": "枪/刀/脉冲施加溶蚀（最高 [b][color=#efe6d5]5[/color][/b] 层、持续 [b][color=#efe6d5]5s[/color][/b]）：每层使目标承伤 [b][color=#8ec0e6]+10%[/color][/b]，每 [b][color=#efe6d5]0.5s[/color][/b] 跳 [b][color=#efe6d5]4×层数[/color][/b] 基础伤（受自身增伤，5 层单跳 [b][color=#efe6d5]30[/color][/b] 伤）；水波击杀或 ≥2 层死亡掉泪晶。",
 	},
 	&"tear_crystal": {
 		"id": &"tear_crystal",
@@ -127,7 +127,7 @@ const TERMS: Dictionary = {
 		"tag": "裂隙代价",
 		"accent": Color("b84448"),
 		"rim": Color("e69ea4"),
-		"body": "签下契约立即生效，每清完 1 场普通/首领战斗减少 1 格计数；商店、静息室与裂隙室不消耗倒计时。",
+		"body": "签下契约立即生效，每清完 1 场普通战斗或中 Boss 房减少 1 格计数；正式首领房、商店、静息室与裂隙室不消耗倒计时。",
 	},
 	&"rift_blessing": {
 		"id": &"rift_blessing",
@@ -168,7 +168,7 @@ const BOON_COPY: Dictionary = {
 		"terms": [&"clock"],
 	},
 	"sloth_dash_ripple": {
-		"line": "冲刺起落点留 {n}2.5m{/n} 光环{h}定身 1s{/h} 并挂钟，下一次攻伤 {n}+50%{/n}",
+		"line": "冲刺起落点留 {n}2.5m{/n} 光环{h}定身 1s{/h} 并挂钟；落地站定 {n}0.5s{/n} 后下击 {n}+50%{/n}",
 		"terms": [&"clock", &"time_field"],
 	},
 	"sloth_pulse_amber": {
@@ -234,7 +234,7 @@ const BOON_COPY: Dictionary = {
 		"terms": [&"panic"],
 	},
 	"fear_paranoia": {
-		"line": "{h}发慌{/h}的敌人开火时有 {n}35%{/n} 概率弹道偏转并命中同伴",
+		"line": "{h}发慌{/h}敌人开火有 {n}35%{/n} 概率弹道无伤化并转向视野内最近存活同伴",
 		"terms": [&"panic"],
 	},
 	"fear_sixth_sense": {
@@ -330,7 +330,7 @@ const BOON_COPY: Dictionary = {
 		"terms": [&"splash", &"tear_crystal"],
 	},
 	"sorrow_dash_ribbon": {
-		"line": "冲刺落点炸开 {n}5.2m{/n} {h}水波{/h}造成 {n}30%{/n} 伤并挂{h}溶蚀{/h}",
+		"line": "冲刺落点炸开 {n}5.2m{/n} {h}水波{/h}（基数 {n}40×30% = 12{/n} 伤，不直接挂溶蚀）",
 		"terms": [&"splash", &"tear_crystal"],
 	},
 	"sorrow_pulse_surge": {
@@ -338,7 +338,7 @@ const BOON_COPY: Dictionary = {
 		"terms": [&"pulse_slot", &"splash", &"tear_crystal"],
 	},
 	"sorrow_echo": {
-		"line": "每拾取一颗{h}泪晶{/h}，脚下立刻炸开 {n}4m{/n} {h}水波{/h}（{n}20%{/n} 伤）",
+		"line": "每拾取一颗{h}泪晶{/h}，脚下炸开 {n}4m{/n} {h}水波{/h}（基数 {n}40×20% = 8{/n} 伤）",
 		"terms": [&"tear_crystal", &"splash"],
 	},
 	"sorrow_gravity": {
@@ -434,19 +434,19 @@ const BOON_COPY: Dictionary = {
 		"terms": [&"panic", &"wall_slam", &"dual_resonance"],
 	},
 	"dual_slumber_magma": {
-		"line": "出手 {n}×0.8{/n}；{h}时钟{/h}爆炸轰飞全场带钟敌（{n}×3.0{/n}）并升起 {n}45{/n} 伤地刺",
+		"line": "出手 {n}×0.8{/n}；{h}时钟{/h}爆炸轰飞带钟敌（{n}×3.0{/n}），实际{h}撞墙{/h}处升起 {n}4m / 45{/n} 伤地刺",
 		"terms": [&"clock", &"wall_slam", &"dual_resonance"],
 	},
 	"dual_spiteful_deluge": {
-		"line": "水债 {n}×2{/n} 化作 {n}6m{/n} 绯红尖刺；{h}泪晶{/h}破裂追加 {n}5m / 90{/n} 伤熔岩爆",
+		"line": "暴怒×悲伤双重共鸣（原水债反击与击碎泪晶机制已在悲伤重做中停用）",
 		"terms": [&"wall_slam", &"tear_crystal", &"dual_resonance"],
 	},
 	"dual_suffocating_mire": {
-		"line": "泥沼内敌攻速 {n}×0.5{/n}、敌弹仅剩 {n}5%{/n} 速度，沼内击杀掉{h}双倍泪晶{/h}",
+		"line": "泥沼内敌攻速 {n}×0.5{/n}、敌弹仅剩 {n}5%{/n} 速，沼内触发死亡{h}泪晶{/h}掉落时数量 {n}×2{/n}",
 		"terms": [&"time_field", &"tear_crystal", &"dual_resonance"],
 	},
 	"dual_tearful_panic": {
-		"line": "{h}弱点{/h}暴击砸出 {n}5m / 2s{/n} 深潭聚敌（吸力 {n}12{/n}）并直灌 {n}5{/n} 层{h}溶蚀{/h}",
+		"line": "打碎实体{h}弱点{/h}砸出 {n}5m / 2s{/n} 深潭聚敌（吸力 {n}12{/n}）并灌满 {n}5{/n} 层{h}溶蚀{/h}",
 		"terms": [&"panic", &"splash", &"dual_resonance"],
 	},
 }
@@ -454,7 +454,7 @@ const BOON_COPY: Dictionary = {
 ## Concise 1-line headlines & mechanic tags for all 30 WeaponHammerCatalog specs.
 const HAMMER_COPY: Dictionary = {
 	# Obsidian Pistol
-	"pistol_finale_six": {"line": "第 {n}6{/n} 发必暴击、穿透 {n}2{/n} 敌并分裂 {n}3{/n} 枚回响弹（含右键扇射）", "terms": [&"hammer_reforge"]},
+	"pistol_finale_six": {"line": "弹匣{h}清空末发{/h}必暴击、穿透 {n}2{/n} 敌并分裂 {n}3{/n} 枚回响弹（含右键扇射）", "terms": [&"hammer_reforge"]},
 	"pistol_wild_fan": {"line": "右键改为 {n}0.03s{/n} 瞬倾余弹且移除 {n}0.85×{/n} 衰减，贴脸爆发霰射", "terms": [&"hammer_reforge", &"hammer_exclusive"]},
 	"pistol_rail_hammer": {"line": "右键改为 {n}0.65s{/n} 蓄力磁轨（耗 {n}3{/n} 弹、{n}3.4×{/n} 伤）穿透并直碎晶盾", "terms": [&"hammer_reforge", &"hammer_exclusive"]},
 	"pistol_deflect_reload": {"line": "换弹前 {n}0.35s{/n} 展开弹反弧光，成功弹反立即满弹且下发 {n}+80%{/n} 伤", "terms": [&"hammer_reforge"]},
@@ -607,7 +607,10 @@ static func build_boon_payload(data: BoonData, replaced: BoonData = null) -> Dic
 			new_line,
 		]
 	var meta := "%s · %s" % [BoonPresentation.identity(data), BoonPresentation.SLOT_NAMES[data.slot]]
-	var show_detail := replaced == null and not data.description.strip_edges().is_empty()
+	var detail_text := data.description.strip_edges()
+	if data.id == "dual_spiteful_deluge":
+		detail_text = "当前版本中水债延迟扣血与挥刃击碎泪晶事件均已停用，仅保留双重共鸣挂钩（无主动触发）。"
+	var show_detail := replaced == null and not detail_text.is_empty()
 	return {
 		"key": "boon:" + data.id,
 		"eyebrow": "MECHANICS // 机制词条",
@@ -619,7 +622,7 @@ static func build_boon_payload(data: BoonData, replaced: BoonData = null) -> Dic
 		"callout_body": callout_body,
 		"callout_accent": callout_accent,
 		"detail_title": "完整效果" if show_detail else "",
-		"detail_body": data.description.strip_edges() if show_detail else "",
+		"detail_body": detail_text if show_detail else "",
 		"terms": terms,
 	}
 
@@ -735,6 +738,9 @@ static func build_hammer_payload(spec: WeaponHammerCatalog.HammerSpec) -> Dictio
 
 	var w_spec := WeaponCatalog.get_spec(spec.weapon_id)
 	var w_name := w_spec.display_name if w_spec != null else spec.weapon_id
+	var detail_text := spec.description
+	if spec.id == "pistol_finale_six":
+		detail_text = "清空弹匣的最后一发（随满匣升级同步）必暴击、穿透 2 名敌人并分裂 3 枚扇形回响弹，右键扇射耗空同样触发。"
 	return {
 		"key": "hammer:" + spec.id,
 		"eyebrow": "REFORGE SPEC // 重铸细则",
@@ -746,6 +752,6 @@ static func build_hammer_payload(spec: WeaponHammerCatalog.HammerSpec) -> Dictio
 		"callout_body": callout_body,
 		"callout_accent": callout_accent,
 		"detail_title": "完整改造效果",
-		"detail_body": spec.description,
+		"detail_body": detail_text,
 		"terms": terms,
 	}

@@ -34,9 +34,10 @@ func _frames(count: int) -> void:
 		await get_tree().process_frame
 
 
-func _send_key(keycode: Key) -> void:
+func _send_key(keycode: Key, shift := false) -> void:
 	var ev := InputEventKey.new()
 	ev.pressed = true
+	ev.shift_pressed = shift
 	ev.keycode = keycode
 	ev.physical_keycode = keycode
 	Input.parse_input_event(ev)
@@ -174,6 +175,17 @@ func _test_boon_picker_hades_rows_and_panel() -> void:
 	await _frames(1)
 	_check("BoonPicker keeps keyboard-focused panel visible on unrelated mouse_exited", picker.is_mechanic_panel_visible())
 
+	# P1 #2: Shift+Tab from row 1 moves backwards to row 0 (not forward to row 2), and Tab reaches Reroll
+	_send_key(KEY_TAB, true)
+	await _frames(2)
+	_check("BoonPicker Shift+Tab moves focus backwards to row 0", picker._buttons[0].has_focus())
+	_send_key(KEY_TAB)
+	_send_key(KEY_TAB)
+	_send_key(KEY_TAB)
+	await _frames(2)
+	_check("BoonPicker Tab from last row reaches footer Reroll button", picker._reroll.has_focus())
+	_check("BoonPicker focusing footer button hides right mechanic panel", not picker.is_mechanic_panel_visible())
+
 	picker.dismiss_for_transition()
 	get_tree().paused = false
 	player.queue_free()
@@ -217,8 +229,28 @@ func _test_rift_picker_hades_rows_and_panel() -> void:
 	await _frames(2)
 	_check("RiftPicker keyboard KEY_DOWN opens right mechanic panel", picker.is_mechanic_panel_visible())
 
+	# P1 #2: Tab from row 2 reaches RerollButton
+	_send_key(KEY_DOWN)
+	_send_key(KEY_DOWN)
+	await _frames(1)
+	_send_key(KEY_TAB)
+	await _frames(2)
+	_check("RiftPicker Tab from last row reaches RerollButton", picker._reroll_button.has_focus())
+	_check("RiftPicker focusing RerollButton hides right mechanic panel", not picker.is_mechanic_panel_visible())
+
+	# P1 #1: Down twice (row 1), then hover row 0, then Enter -> must choose row 0!
+	_send_key(KEY_DOWN)
+	_send_key(KEY_DOWN)
+	await _frames(1)
+	picker._buttons[0].mouse_entered.emit()
+	await _frames(1)
+	_check("RiftPicker hover syncs keyboard focus to hovered row 0", picker._buttons[0].has_focus())
+	var picked_curse := [""]
+	picker.chosen.connect(func(offer: Dictionary) -> void: picked_curse[0] = String(offer.get("curse_id", "")))
 	_check("RiftPicker offers_snapshot contract preserved", picker.offers_snapshot().size() == 3)
-	picker.close()
+	_send_key(KEY_ENTER)
+	await _frames(2)
+	_check("RiftPicker Enter after hovering row 0 confirms row 0 (not stale row 1)", picked_curse[0] == "weightless_cadence")
 	await _frames(2)
 
 

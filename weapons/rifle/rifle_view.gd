@@ -11,7 +11,7 @@ const FIRE_KICK_TIME := 0.08
 const FIRE_KICK_Z := 0.016
 const DUST_CENTER := Vector3(0.015, 0.085, -0.17)
 const DUST_RADIUS := Vector3(0.052, 0.055, 0.11)
-const CORE_POS := Vector3(0.0, 0.098, -0.15)
+const CORE_POS := Vector3(0.004, 0.114, -0.155)
 
 const CLUSTER_ORDER := [
 	&"magazine",
@@ -32,11 +32,11 @@ const CLUSTER_NAMES := {
 }
 
 const CLUSTER_ANIM := {
-	&"magazine": [Vector3(0.020, -0.082, -0.018), Vector3(0.14, 0.08, -0.12), 0.0025],
-	&"top_rail": [Vector3(0.018, 0.044, -0.012), Vector3(-0.08, 0.04, -0.10), 0.0022],
-	&"barrel_front": [Vector3(0.008, 0.006, -0.064), Vector3(0.0, 0.0, 0.22), 0.0020],
-	&"left_shroud": [Vector3(-0.034, 0.010, -0.018), Vector3(0.04, 0.08, 0.14), 0.0018],
-	&"right_shroud": [Vector3(0.056, 0.016, -0.018), Vector3(0.04, -0.08, -0.16), 0.0018],
+	&"magazine": [Vector3(0.024, -0.086, -0.018), Vector3(0.14, 0.08, -0.12), 0.0025],
+	&"top_rail": [Vector3(0.022, 0.058, -0.014), Vector3(-0.09, 0.05, -0.11), 0.0022],
+	&"barrel_front": [Vector3(0.010, 0.008, -0.082), Vector3(0.0, 0.0, 0.24), 0.0020],
+	&"left_shroud": [Vector3(-0.036, 0.012, -0.022), Vector3(0.04, 0.08, 0.14), 0.0018],
+	&"right_shroud": [Vector3(0.060, 0.018, -0.022), Vector3(0.04, -0.08, -0.16), 0.0018],
 }
 
 var reassembly_progress := 1.0
@@ -113,11 +113,11 @@ static func _classify_island(
 		return &"magazine"
 	if centroid.z < -0.29:
 		return &"barrel_front"
-	if centroid.y > 0.128 and centroid.z >= -0.29 and centroid.z < 0.02:
+	if centroid.y > 0.112 and centroid.z >= -0.29 and centroid.z < 0.02:
 		return &"top_rail"
-	if centroid.x < -0.016 and centroid.y >= 0.045 and centroid.z < -0.03:
+	if centroid.x < -0.012 and centroid.y >= 0.045 and centroid.z < -0.03:
 		return &"left_shroud"
-	if centroid.x > 0.016 and centroid.y >= 0.045 and centroid.z < -0.03:
+	if centroid.x > 0.012 and centroid.y >= 0.045 and centroid.z < -0.03:
 		return &"right_shroud"
 	return &"chassis"
 

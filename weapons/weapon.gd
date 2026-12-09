@@ -1263,8 +1263,7 @@ func _step_beam(delta: float) -> void:
 		if collider is Hitbox:
 			var hitbox := collider as Hitbox
 			var distance := ray_origin.distance_to(hit.position)
-			var range_mul := maxf(float(_shot_context.get("range_multiplier", 1.0)), 0.1)
-			var damage := data.beam_dps * delta * ramp_scale * _level_damage_mul() * _stat(Stats.DAMAGE) * _stat(Stats.PRIMARY_DAMAGE) * _effective_fire_rate() * _falloff(distance / range_mul)
+			var damage := data.beam_dps * delta * ramp_scale * _level_damage_mul() * _stat(Stats.DAMAGE) * _stat(Stats.PRIMARY_DAMAGE) * _effective_fire_rate() * _falloff(distance)
 			primary_beam_damage = damage
 			if damage > 0.0:
 				if can_ads() and aiming and hitbox.body_part == Hitbox.BodyPart.HEAD:

@@ -411,7 +411,7 @@ func _run_suite() -> void:
 			var dealt_s: float = b_hp - std_head.health.health
 			var expect_s := wdata.damage * float(wdata.pellets) * exp_m
 			if id == "shotgun":
-				# Multi-pellet hitscan deduplicates per Health or hits at least one pellet; verify exact per-pellet/shot ratio via Health directly
+				# Shotgun has hip_spread = 5.4 deg, so isolate exact single-pellet weakpoint ratio via Health directly.
 				var direct_d: float = (std_head.health as Health).apply_damage(wdata.damage, Hitbox.BodyPart.HEAD, player, {"weakpoint_multiplier": wdata.weakpoint_multiplier})
 				if not is_equal_approx(direct_d, wdata.damage * exp_m):
 					wp_all_ok = false
@@ -441,6 +441,41 @@ func _run_suite() -> void:
 	)
 	boss_head.root.queue_free()
 	player.stats.remove_modifier(&"bench_no_crit")
+
+	# Regression P1-1: pistol_duelist guaranteed crit + 100% base crit must not double-crit
+	var duelist_target := _build_dummy(Vector3(0, 1.5, -5.0), 10000.0, Health.DEFAULT_HEADSHOT_MULTIPLIER, Hitbox.BodyPart.BODY)
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	player.equip_weapon("obsidian_pistol", 1, "pistol_duelist", 1)
+	player.weapon.ammo = player.weapon.magazine_capacity()
+	player.weapon._cooldown = 0.0
+	player.weapon._aspect(&"reload_finished", {"weapon": player.weapon})
+	player.stats.set_modifier(&"bench_force_crit", {Stats.CRIT_CHANCE: {"add": 1.0}})
+	var d_before: float = duelist_target.health.health
+	player.weapon.try_fire()
+	var d_dealt: float = d_before - duelist_target.health.health
+	_check(
+		"P3 Regression: pistol_duelist + 100% base crit upgrades idempotently without double-crit",
+		is_equal_approx(d_dealt, 40.0 * 1.4),
+		"dealt=%.2f expected=%.2f" % [d_dealt, 40.0 * 1.4]
+	)
+	player.stats.remove_modifier(&"bench_force_crit")
+	duelist_target.root.queue_free()
+
+	# Regression P1-2: EnergyHammerBehaviors._make_hit_ctx carries weapon weakpoint_multiplier
+	player.equip_weapon("gatling", 1)
+	player.weapon.set_active_hammers(["gatling_twin_ap"])
+	var ehb := player.weapon.get_energy_hammers()
+	var gat_head := _build_dummy(Vector3(0, 1.5, -5.0), 10000.0, Health.DEFAULT_HEADSHOT_MULTIPLIER, Hitbox.BodyPart.HEAD)
+	await get_tree().physics_frame
+	var h_ctx: Dictionary = ehb._make_hit_ctx(gat_head.hitbox, Vector3.ZERO, Vector3.FORWARD, 22.0, &"gatling_twin_ap", 0, false)
+	_check(
+		"P3 Regression: EnergyHammer _make_hit_ctx preserves weapon weakpoint_multiplier (1.25)",
+		is_equal_approx(float(h_ctx.get("weakpoint_multiplier", 0.0)), 1.25),
+		"wp=%.2f" % float(h_ctx.get("weakpoint_multiplier", 0.0))
+	)
+	player.weapon.clear_hammers()
+	gat_head.root.queue_free()
 	await get_tree().physics_frame
 
 	# ------------------------------------------------------------------

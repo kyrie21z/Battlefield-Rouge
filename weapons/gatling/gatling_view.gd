@@ -14,6 +14,8 @@ const DUST_CENTER := Vector3(0.0, -0.068, -0.46)
 const DUST_RADIUS := Vector3(0.082, 0.082, 0.22)
 const AMMO_PIVOT := Vector3(0.048, -0.146, -0.130)
 const THERMAL_POS := Vector3(0.0, -0.068, -0.52)
+const SPIN_CHARGE_COLOR := Color(0.36, 0.74, 0.92)
+const SPIN_CHARGE_THRESHOLD := 0.04
 
 var reassembly_progress := 1.0
 var _pieces: Array[CrystalReassemblyUtil.PieceSpec] = []
@@ -193,7 +195,7 @@ func _process(delta: float) -> void:
 	if _muzzle_light_left > 0.0:
 		_muzzle_light_left = maxf(_muzzle_light_left - delta, 0.0)
 		_apply_muzzle_light()
-	if _thermal_overheated or _thermal_heat > 0.35:
+	if _thermal_overheated or _thermal_heat > 0.35 or _thermal_spin > SPIN_CHARGE_THRESHOLD:
 		_thermal_pulse_time += delta
 		_apply_thermal_visuals()
 
@@ -223,7 +225,16 @@ func set_thermal_state(heat: float, spin: float, overheated: bool) -> void:
 	_thermal_heat = clampf(heat, 0.0, 1.0)
 	_thermal_spin = clampf(spin, 0.0, 1.0)
 	_thermal_overheated = overheated
-	if not _thermal_overheated and _thermal_heat <= 0.0001:
+	if not _thermal_overheated and _thermal_heat <= 0.0001 and _thermal_spin <= SPIN_CHARGE_THRESHOLD:
+		_thermal_pulse_time = 0.0
+	_apply_thermal_visuals()
+
+
+func set_barrel_spin(spin_progress: float, _spin_speed: float, spin_angle: float) -> void:
+	_thermal_spin = clampf(spin_progress, 0.0, 1.0)
+	if _thermal_core != null:
+		_thermal_core.rotation.z = wrapf(spin_angle, 0.0, TAU)
+	if not _thermal_overheated and _thermal_heat <= 0.0001 and _thermal_spin <= SPIN_CHARGE_THRESHOLD:
 		_thermal_pulse_time = 0.0
 	_apply_thermal_visuals()
 
@@ -251,12 +262,30 @@ func _extra_piece_offset(spec: CrystalReassemblyUtil.PieceSpec, _bloom: float) -
 func _apply_thermal_visuals() -> void:
 	if _thermal_light == null:
 		return
-	var active := _thermal_overheated or _thermal_heat > 0.35
-	if not active:
+	var heat_active := _thermal_overheated or _thermal_heat > 0.35
+	var spin_active := _thermal_spin > SPIN_CHARGE_THRESHOLD
+	if not heat_active and not spin_active:
 		_thermal_light.visible = false
 		_thermal_light.light_energy = 0.0
 		if _thermal_core != null:
 			_thermal_core.visible = false
+			_thermal_core.scale = Vector3.ONE
+		return
+
+	if not heat_active:
+		var spin_t := clampf((_thermal_spin - SPIN_CHARGE_THRESHOLD) / (1.0 - SPIN_CHARGE_THRESHOLD), 0.0, 1.0)
+		var spin_pulse := 0.5 + 0.5 * sin(_thermal_pulse_time * lerpf(5.0, 13.0, spin_t))
+		var spin_col := SPIN_CHARGE_COLOR
+		_thermal_light.visible = true
+		_thermal_light.light_color = spin_col
+		_thermal_light.light_energy = (0.18 + 0.64 * spin_t) * (0.90 + 0.10 * spin_pulse)
+		if _thermal_core != null and _thermal_core_mat != null:
+			_thermal_core.visible = true
+			var radial_scale := lerpf(0.75, 1.15, spin_t)
+			_thermal_core.scale = Vector3(radial_scale, radial_scale, 1.0)
+			_thermal_core_mat.albedo_color = Color(spin_col.r, spin_col.g, spin_col.b, 0.14 + 0.28 * spin_t)
+			_thermal_core_mat.emission = spin_col
+			_thermal_core_mat.emission_energy_multiplier = 0.75 + 1.10 * spin_t + 0.18 * spin_pulse * spin_t
 		return
 
 	var amber := Color(0.92, 0.56, 0.18)
@@ -274,6 +303,7 @@ func _apply_thermal_visuals() -> void:
 
 	if _thermal_core != null and _thermal_core_mat != null:
 		_thermal_core.visible = true
+		_thermal_core.scale = Vector3.ONE
 		_thermal_core_mat.albedo_color = Color(col.r, col.g, col.b, 0.18 + 0.34 * heat_t)
 		_thermal_core_mat.emission = col
 		_thermal_core_mat.emission_energy_multiplier = 1.1 + 1.5 * heat_t + (0.6 * pulse if _thermal_overheated else 0.0)

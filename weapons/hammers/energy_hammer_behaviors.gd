@@ -59,14 +59,14 @@ const PULSE_FULL_SCALE_FLOOR := 2.2
 const PULSE_BURST_EQUIV_SECONDS := 1.0
 const PULSE_AMMO_COST := 8
 const PULSE_MAX_PIERCE := 32
-const HEAT_LOCK_RAMP_RATIO := 1.1 / 2.5
+const HEAT_LOCK_TARGET_RAMP_TIME := 1.1
 const HEAT_LOCK_HOLD_TIME := 2.2
 const SCORCH_LIFETIME := 3.0
 const SCORCH_SPACING := 0.85
 const SCORCH_MAX_ACTIVE := 24
 const MIRROR_MAX_BOUNCES := 1
 const MIRROR_DAMAGE_MUL := 1.45
-const IMPLODE_MIN_SCALE := 1.8
+const IMPLODE_MIN_SCALE := 1.70
 const IMPLODE_DWELL_TIME := 0.8
 const IMPLODE_RADIUS := 4.0
 const IMPLODE_TRUE_DAMAGE := 140.0
@@ -535,7 +535,7 @@ func get_pulse_charge() -> float:
 func effective_beam_heat_rate(base_heat_rate: float) -> float:
 	if not _has(LASER_HEAT_LOCK):
 		return base_heat_rate
-	return base_heat_rate / HEAT_LOCK_RAMP_RATIO
+	return maxf(base_heat_rate, 1.0 / HEAT_LOCK_TARGET_RAMP_TIME)
 
 
 func on_beam_firing() -> void:

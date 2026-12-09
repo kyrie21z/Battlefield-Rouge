@@ -13,6 +13,9 @@ func frames(count: int) -> void:
 	for i in count: await get_tree().physics_frame
 
 func choose(stage: RealmStage) -> void:
+	if stage.awaiting_entry_boon and is_instance_valid(stage.talent_orb):
+		stage.claim_talent()
+		await frames(3)
 	if is_instance_valid(stage.selection):
 		var picker := stage.selection
 		if picker._offered.is_empty(): picker._skip_empty()
@@ -29,7 +32,7 @@ func choose(stage: RealmStage) -> void:
 			rpicker._choose(rpicker._offered[0])
 		else:
 			rpicker._skip_empty()
-	await frames(2)
+	await frames(3)
 
 func stop_attacks(stage: RealmStage) -> void:
 	for enemy in stage.enemies: enemy.set_physics_process(false)
@@ -121,6 +124,7 @@ func _ready() -> void:
 			break
 		stop_attacks(stage)
 		await choose(stage)
+		stop_attacks(stage)
 		check("Fear room %d retains intended progression" % room,stage.realm == 1 and stage.room_index == room and not stage.request_exit())
 		if stage.rest_room:
 			check("Fear sanctuary arrives empty with its altar waiting",stage.enemies.is_empty() and stage.rest_altar_pending())

@@ -248,6 +248,31 @@ func _run() -> void:
 	direct_player.queue_free()
 	await _frames(2)
 
+	# 8. Read-only save protection must still allow picking up the currently equipped showcase weapon and departing.
+	var prev_read_only := MetaProgression._read_only
+	MetaProgression._read_only = true
+	var ro_hub := preload("res://levels/stasis_hub/stasis_hub.tscn").instantiate() as StasisHub
+	add_child(ro_hub)
+	await _physics_frames(3)
+	var ro_armory := ro_hub.open_armory()
+	await _frames(2)
+	var eq_id := MetaProgression.equipped_weapon
+	var ro_btn := ro_armory._cards[eq_id].equip_button as Button
+	_check("read-only save protection still enables pickup button for currently equipped showcase weapon",
+		not ro_btn.disabled and ro_btn.text == "拿取")
+	ro_btn.pressed.emit()
+	await _frames(2)
+	var ro_display := ro_hub.get_node_or_null("ArmoryAltar/ArmoryDisplay") as Node3D
+	_check("read-only pickup clears ArmoryDisplay, raises weapon, and unblocks departure",
+		ro_hub.has_picked_weapon()
+		and ro_hub.player.is_weapon_held()
+		and ro_hub.player.weapon.visible
+		and ro_display != null and ro_display.get_child_count() == 0)
+	ro_armory.close()
+	ro_hub.queue_free()
+	MetaProgression._read_only = prev_read_only
+	await _frames(2)
+
 	_finish()
 
 

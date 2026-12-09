@@ -716,8 +716,8 @@ func _refresh() -> void:
 				equip_btn.disabled = true
 				equip_btn.text = "已手持"
 			elif equipped:
-				equip_btn.disabled = not eq_blocker.is_empty()
-				equip_btn.text = "拿取" if eq_blocker.is_empty() else eq_blocker
+				equip_btn.disabled = false
+				equip_btn.text = "拿取"
 			else:
 				equip_btn.disabled = not eq_blocker.is_empty()
 				equip_btn.text = ("拿取" if not holding_weapon else "装备") if eq_blocker.is_empty() else eq_blocker
@@ -888,7 +888,8 @@ func _equip(id: String) -> void:
 	var spec := WeaponCatalog.get_spec(id)
 	var label := spec.display_name if spec != null else id
 	var was_holding := _is_player_holding_weapon()
-	if store.equip_weapon(id):
+	var taking_current_weapon := not was_holding and store.is_weapon_unlocked(id) and store.equipped_weapon == id
+	if taking_current_weapon or store.equip_weapon(id):
 		selected_weapon_id = id
 		_rebuild_aspect_cards()
 		_sync_live_player()

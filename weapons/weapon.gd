@@ -51,11 +51,21 @@ const COOLDOWN_EPSILON := 0.000001
 const BARREL_CLUSTER_NODE := "BarrelCluster"
 const MAX_BARREL_SPIN_RAD_S := 26.0
 const BARREL_SPIN_CURVE_EXP := 1.35
+const SPIN_AUDIO_THRESHOLD := 0.02
+const SPIN_AUDIO_PITCH_MIN := 0.52
+const SPIN_AUDIO_PITCH_MAX := 1.38
+const SPIN_AUDIO_DB_MIN := -26.0
+const SPIN_AUDIO_DB_MAX := -11.5
 
 @export var data: WeaponData = preload("res://weapons/obsidian_pistol/obsidian_pistol.tres"):
 	set(value):
 		data = value
 		aiming = aiming and can_ads()
+		if not can_secondary_spin_up():
+			_secondary_spin_active = false
+			_secondary_spin_held_override = false
+		if data == null or data.spin_up_time <= 0.0:
+			_stop_spin_audio()
 @export_range(WeaponCatalog.MIN_LEVEL, WeaponCatalog.MAX_LEVEL) var weapon_level := WeaponCatalog.MIN_LEVEL:
 	set(value):
 		weapon_level = clampi(value, WeaponCatalog.MIN_LEVEL, WeaponCatalog.MAX_LEVEL)
@@ -106,6 +116,9 @@ var _fan_shots_fired := 0
 var _fan_spread := 0.0
 var _overheat_left := 0.0
 var _trigger_held_override := false
+var _secondary_spin_held_override := false
+var _secondary_spin_blocked := false
+var _secondary_spin_active := false
 var _auto_repeat_shot := false
 var _beam_origin := Vector3.ZERO
 var _beam_end := Vector3.ZERO
@@ -137,6 +150,9 @@ var _handling_voice: AudioStreamPlayer
 ## Low-ammo crystal tick. Its own voice, so it layers over a gunshot tail.
 var _low_ammo_sound: AudioStreamWAV
 var _low_ammo_voice: AudioStreamPlayer
+## Continuous rotary motor loop for spin-up weapons. Never shares a gunshot voice.
+var _spin_loop_sound: AudioStreamWAV
+var _spin_voice: AudioStreamPlayer
 var _spring := ViewSpring.new()
 var _view_base := Vector3.ZERO
 ## Impacts of the current shot that still get the full debris / droplet effect,
@@ -167,6 +183,8 @@ func _ready() -> void:
 	_low_ammo_voice = AudioStreamPlayer.new()
 	_low_ammo_voice.stream = _low_ammo_sound
 	add_child(_low_ammo_voice)
+	_spin_voice = AudioStreamPlayer.new()
+	add_child(_spin_voice)
 	for voice in SHOT_VOICES:
 		var player := AudioStreamPlayer.new()
 		add_child(player)
@@ -184,6 +202,8 @@ func _ready() -> void:
 		_overheat_vent_sound = ProceduralAudio.generate("laser_overheat_vent")
 	if data.secondary_mode == WeaponData.SecondaryMode.FAN_HAMMER:
 		ProceduralAudio.generate("gun_pistol_fan")
+	if data.spin_up_time > 0.0:
+		_spin_loop_sound = ProceduralAudio.generate("gatling_spin_loop")
 	_spring.stiffness = data.view_spring_stiffness
 	_spring.damping = data.view_spring_damping
 	_view_base = data.hip_position
@@ -215,12 +235,20 @@ func _exit_tree() -> void:
 	if _low_ammo_voice != null:
 		_low_ammo_voice.stop()
 		_low_ammo_voice.stream = null
+	if _spin_voice != null:
+		_spin_voice.stop()
+		_spin_voice.stream = null
 
 
 func can_ads() -> bool:
 	if is_instance_valid(ballistic_hammers) and ballistic_hammers.blocks_ads():
 		return false
 	return data != null and data.secondary_mode == WeaponData.SecondaryMode.ADS
+
+
+func can_secondary_spin_up() -> bool:
+	return data != null and data.secondary_mode == WeaponData.SecondaryMode.SPIN_UP \
+		and data.spin_up_time > 0.0
 
 
 ## World-space grip frame for the owning player's hand rig. The imported
@@ -230,7 +258,12 @@ func grip_transform() -> Transform3D:
 
 
 func fov_for(base_fov: float) -> float:
-	return data.ads_fov if can_ads() and aiming else base_fov
+	if can_ads() and aiming:
+		return data.ads_fov
+	if can_secondary_spin_up() and _secondary_spin_active \
+			and not is_zero_approx(data.spin_brace_fov_delta) and spin_progress > 0.0:
+		return base_fov + data.spin_brace_fov_delta * clampf(spin_progress, 0.0, 1.0)
+	return base_fov
 
 
 func set_weapon_level(level: int, refill_magazine := false) -> void:
@@ -406,6 +439,10 @@ func bind_view(new_view: Node3D) -> void:
 	_view = new_view
 	_barrel_spin_speed = 0.0
 	_barrel_spin_angle = 0.0
+	_secondary_spin_active = false
+	_stop_spin_audio()
+	if data != null and data.spin_up_time > 0.0 and _spin_loop_sound == null:
+		_spin_loop_sound = ProceduralAudio.generate("gatling_spin_loop")
 	if not is_instance_valid(_view):
 		_muzzle = null
 		_flash = null
@@ -444,6 +481,22 @@ func get_overheat_cooldown_fraction() -> float:
 
 func set_trigger_held(held: bool) -> void:
 	_trigger_held_override = held
+
+
+func set_secondary_spin_held(held: bool) -> void:
+	_secondary_spin_held_override = held
+
+
+func set_secondary_spin_blocked(blocked: bool) -> void:
+	_secondary_spin_blocked = blocked
+
+
+func is_secondary_spinning() -> bool:
+	return _secondary_spin_active
+
+
+func is_spin_audio_playing() -> bool:
+	return _spin_voice != null and _spin_voice.playing
 
 
 func get_move_speed_scale() -> float:
@@ -511,6 +564,9 @@ func spread_degrees() -> float:
 
 func _base_spread_degrees() -> float:
 	var total := (data.ads_spread if can_ads() and aiming else data.hip_spread) + _spread
+	if can_secondary_spin_up() and _secondary_spin_active and spin_progress > 0.0 \
+			and not is_equal_approx(data.spin_brace_spread_scale, 1.0):
+		total *= lerpf(1.0, data.spin_brace_spread_scale, clampf(spin_progress, 0.0, 1.0))
 	if airborne:
 		total *= data.airborne_spread_scale
 	elif moving:
@@ -522,6 +578,7 @@ func _base_spread_degrees() -> float:
 
 func _process(delta: float) -> void:
 	if get_tree().paused or data == null:
+		_stop_spin_audio()
 		return
 	_step_combat_process(delta)
 	_step_barrel_spin(delta)
@@ -541,6 +598,9 @@ func _step_combat_process(delta: float) -> void:
 		_flash.visible = _flash_left > 0.0
 	_spread = move_toward(_spread, 0.0, data.spread_recovery * delta)
 	var target := data.ads_position if can_ads() and aiming else data.hip_position
+	if can_secondary_spin_up() and _secondary_spin_active and spin_progress > 0.0 \
+			and data.spin_brace_offset != Vector3.ZERO:
+		target += data.spin_brace_offset * clampf(spin_progress, 0.0, 1.0)
 	if _melee_active:
 		target += Vector3(0.07, -0.015, 0.015)
 	_view_base = _view_base.lerp(target, minf(14.0 * delta, 1.0))
@@ -554,6 +614,7 @@ func _step_combat_process(delta: float) -> void:
 		_hammer(&"process", {"weapon": self, "delta": delta})
 
 	if is_reloading():
+		_secondary_spin_active = false
 		_step_spin_down(delta)
 		_cool_beam(delta)
 		_cool_overheat(delta)
@@ -609,6 +670,8 @@ func _step_combat_process(delta: float) -> void:
 		return
 
 	var fire_held := _trigger_held_override or (captured and Input.is_action_pressed("fire"))
+	var secondary_spin_held := can_secondary_spin_up() and not _secondary_spin_blocked \
+		and (_secondary_spin_held_override or (captured and Input.is_action_pressed("aim")))
 
 	if data.is_beam:
 		_step_spin_down(delta)
@@ -644,35 +707,47 @@ func _step_combat_process(delta: float) -> void:
 	_cool_beam(delta)
 
 	if data.spin_up_time > 0.0:
-		if fire_held and trigger_enabled and not is_overheated() and ammo > 0:
+		var can_spin := trigger_enabled and not is_overheated()
+		if fire_held and can_spin and ammo <= 0:
+			_secondary_spin_active = false
+			if _state == ActionState.SPINNING_UP:
+				_state = ActionState.IDLE
+			_step_spin_down(delta)
+			_cool_overheat(delta)
+			if reserve != 0:
+				try_reload()
+			elif captured and Input.is_action_just_pressed("fire"):
+				_play_handling(_dry_sound, -4.0)
+			_sync_view_thermal_state()
+			return
+		var wants_fire := fire_held and can_spin and ammo > 0
+		var wants_pre_spin := secondary_spin_held and can_spin
+		var spin_demanded := wants_fire or wants_pre_spin
+		_secondary_spin_active = wants_pre_spin
+		if spin_demanded:
 			if _energy_hammers != null and _energy_hammers.has_maglev_spin():
 				spin_progress = 1.0
-				if _state == ActionState.SPINNING_UP:
-					_state = ActionState.IDLE
-				try_fire()
 			else:
 				var effective_spin_up := maxf(data.spin_up_time * _level_special_mul("spin_up_mul"), 0.001)
 				spin_progress = minf(spin_progress + delta / effective_spin_up, 1.0)
-				if spin_progress < 1.0 - 0.0001:
-					_state = ActionState.SPINNING_UP
-					_cool_overheat(delta)
-				else:
-					if _state == ActionState.SPINNING_UP:
-						_state = ActionState.IDLE
-					try_fire()
+			if wants_fire and is_spun_up():
+				if _state == ActionState.SPINNING_UP:
+					_state = ActionState.IDLE
+				try_fire()
+				if is_reloading() or is_overheated():
+					_secondary_spin_active = false
+			else:
+				_state = ActionState.SPINNING_UP
+				_cool_overheat(delta)
 		else:
 			if _state == ActionState.SPINNING_UP:
 				_state = ActionState.IDLE
 			_step_spin_down(delta)
 			if not is_overheated():
 				_cool_overheat(delta)
-			if fire_held and trigger_enabled and not is_overheated() and ammo <= 0:
-				if reserve != 0:
-					try_reload()
-				elif captured and Input.is_action_just_pressed("fire"):
-					_play_handling(_dry_sound, -4.0)
 		_sync_view_thermal_state()
 		return
+	_secondary_spin_active = false
 
 	if not is_overheated() and not fire_held:
 		_cool_overheat(delta)
@@ -699,6 +774,9 @@ func _apply_view_pose(delta: float) -> void:
 func _step_barrel_spin(delta: float) -> void:
 	if data == null or data.spin_up_time <= 0.0 or spin_progress <= 0.0001:
 		_barrel_spin_speed = 0.0
+		_stop_spin_audio()
+		if is_instance_valid(_view) and _view.has_method("set_barrel_spin"):
+			_view.set_barrel_spin(0.0, 0.0, _barrel_spin_angle)
 		return
 	var clamped_spin := clampf(spin_progress, 0.0, 1.0)
 	_barrel_spin_speed = MAX_BARREL_SPIN_RAD_S * pow(clamped_spin, BARREL_SPIN_CURVE_EXP)
@@ -707,6 +785,28 @@ func _step_barrel_spin(delta: float) -> void:
 		_barrel_cluster.rotation.z = wrapf(_barrel_spin_angle, 0.0, TAU)
 	if is_instance_valid(_view) and _view.has_method("set_barrel_spin"):
 		_view.set_barrel_spin(clamped_spin, _barrel_spin_speed, _barrel_spin_angle)
+	_update_spin_audio(clamped_spin)
+
+
+func _update_spin_audio(clamped_spin: float) -> void:
+	if _spin_voice == null or not is_inside_tree():
+		return
+	if clamped_spin <= SPIN_AUDIO_THRESHOLD:
+		_stop_spin_audio()
+		return
+	if _spin_loop_sound == null:
+		_spin_loop_sound = ProceduralAudio.generate("gatling_spin_loop")
+	if _spin_voice.stream != _spin_loop_sound:
+		_spin_voice.stream = _spin_loop_sound
+	_spin_voice.pitch_scale = lerpf(SPIN_AUDIO_PITCH_MIN, SPIN_AUDIO_PITCH_MAX, pow(clamped_spin, 0.85))
+	_spin_voice.volume_db = lerpf(SPIN_AUDIO_DB_MIN, SPIN_AUDIO_DB_MAX, clamped_spin)
+	if not _spin_voice.playing:
+		_spin_voice.play()
+
+
+func _stop_spin_audio() -> void:
+	if _spin_voice != null and _spin_voice.playing:
+		_spin_voice.stop()
 
 
 ## Quick blade attacks keep the pistol in hand and only make room to the right.
@@ -720,6 +820,10 @@ func set_melee_active(active: bool) -> void:
 func deactivate() -> void:
 	trigger_enabled = false
 	_trigger_held_override = false
+	_secondary_spin_held_override = false
+	_secondary_spin_blocked = false
+	_secondary_spin_active = false
+	_stop_spin_audio()
 	if is_fan_hammering():
 		_end_fan_hammer()
 	if not active_hammers.is_empty():

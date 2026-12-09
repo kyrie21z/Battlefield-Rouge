@@ -234,6 +234,7 @@ func equip_weapon(weapon_id: String, weapon_level: int = -1, aspect_id: String =
 		weapon._cooldown = 0.0
 		weapon._spread = 0.0
 		weapon.aiming = false
+		weapon.set_secondary_spin_held(false)
 		weapon._flash_left = 0.0
 		weapon.data = scaled_data
 		if is_instance_valid(weapon._view):
@@ -468,6 +469,7 @@ func _physics_process(delta: float) -> void:
 	var aiming := combat_enabled and Input.is_action_pressed("aim") and not weapon.is_reloading() \
 		and not dashing
 	weapon.aiming = aiming
+	weapon.set_secondary_spin_blocked(not combat_enabled or dashing)
 	var input := movement_input()
 	var direction := (transform.basis * Vector3(input.x, 0.0, input.y)).normalized()
 	var speed := jog_speed * stats.get_value(Stats.MOVE_SPEED) * stasis_multiplier() * realm_effects.move_multiplier \

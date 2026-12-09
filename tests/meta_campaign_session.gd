@@ -45,12 +45,13 @@ func _run() -> void:
 	check("real Forge button transactions unlock talents and deduct saved currency",MetaProgression.maximum_health()==120 and MetaProgression.level("first_edge")==1 and MetaProgression.will_shards<2000 and MetaProgression.reality_anchors<30)
 	await capture("campaign-forge-upgraded.png")
 	forge.close()
+	hub.confirm_armory_pickup(false)
 	hub.player.position = Vector3(0, 0.02, -11.5)
 	while not is_instance_valid(RunDirector.current_stage): await frames(1)
 	await frames(4)
 	var stage: RealmStage = RunDirector.current_stage
 	check("talents and rerolls are prepared before first room",stage.player.health.max_health>=120 and stage.player.health.health==120 and RunDirector.rerolls==3)
-	check("production crit multiplier and dash receive upgrades",is_equal_approx(stage.player.stats.get_value(Stats.CRIT_MULTIPLIER),2.0*1.36) and stage.player.dash.max_charges==3)
+	check("production crit multiplier and dash receive upgrades",is_equal_approx(stage.player.stats.get_value(Stats.CRIT_MULTIPLIER),1.35*1.36) and stage.player.dash.max_charges==3)
 	# 新一局首房进场先放置初始天赋球，交互选完核心卡后才刷怪开战（#388）。
 	check("a fresh run places an opening entry orb before spawning enemies",
 		stage.selection == null and stage.awaiting_entry_boon and stage.living_enemies() == 0
@@ -90,7 +91,7 @@ func _run() -> void:
 	await frames(4)
 	stage=RunDirector.current_stage
 	stage.player.set_physics_process(false)
-	check("room transfer retains 37 HP and spent revival without talent stacking",stage.player.health.health==37 and MetaProgression.defiance_consumed and is_equal_approx(stage.player.stats.get_value(Stats.CRIT_MULTIPLIER),2.0*1.36))
+	check("room transfer retains 37 HP and spent revival without talent stacking",stage.player.health.health==37 and MetaProgression.defiance_consumed and is_equal_approx(stage.player.stats.get_value(Stats.CRIT_MULTIPLIER),1.35*1.36))
 	check("ordinary room transition suppresses historical voice repetition",stage.player.get_node("CrownVoiceSystem").played_keys.is_empty())
 	# Enter the actual boss map, then use its real Health death and pickup signals.
 	RunDirector.capture_player(stage.player)

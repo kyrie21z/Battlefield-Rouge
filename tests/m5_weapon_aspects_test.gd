@@ -345,6 +345,7 @@ func _test_rifle_aspects() -> void:
 	_check("Rifle Original deals baseline shot damage", base_dmg > 5.0)
 
 	# Rifle Metronome (Pride): 0.22s beat stacks to 10 (+4%/+6%/+8% per stack) & zero recoil; burst/timeout resets
+	p.stats.set_modifier(&"test_no_crit", {Stats.CRIT_CHANCE: {"add": -1.0}})
 	var per_stack_vals: Array[float] = [0.04, 0.06, 0.08]
 	for r in [1, 2, 3]:
 		p.equip_weapon("rifle", 1, "rifle_metronome", r)
@@ -370,6 +371,7 @@ func _test_rifle_aspects() -> void:
 			and recoil_events[0] == 0
 			and absf(last_dmg - expected_10) < 0.8,
 			"stacks=%d recoil=%d dmg=%.2f exp=%.2f" % [p.weapon.aspect_behaviors.metronome_stacks, recoil_events[0], last_dmg, expected_10])
+	p.stats.remove_modifier(&"test_no_crit")
 
 	# Rapid burst (<0.16s) resets Metronome stacks to 0
 	p.weapon.aspect_behaviors.step_aspect(0.08)
@@ -939,6 +941,10 @@ func _test_hub_armory_aspects_ui_and_materials() -> void:
 	add_child(hub)
 	await _physics_frames(3)
 
+	var display := hub.get_node_or_null("ArmoryAltar/ArmoryDisplay") as Node3D
+	_check("ArmoryDisplay showcases initial weapon before pickup",
+		display != null and display.get_child_count() == 1)
+
 	MetaProgression.settle_run("m5-2-hub-ui", 400, 40)
 	var armory := load("res://ui/weapon_armory/weapon_armory.tscn").instantiate() as WeaponArmory
 	hub.add_child(armory)
@@ -963,17 +969,17 @@ func _test_hub_armory_aspects_ui_and_materials() -> void:
 	(ref_card["equip_button"] as Button).pressed.emit()
 	await _frames(2)
 
-	var display := hub.get_node_or_null("ArmoryAltar/ArmoryDisplay") as Node3D
-	var display_model := display.get_child(0) as Node3D if (display != null and display.get_child_count() > 0) else null
-	_check("Armory UI unlock+upgrade+equip syncs MetaProgression, player weapon view, and Hub display materials",
+	_check("Armory UI unlock+upgrade+equip syncs MetaProgression, raises held weapon with aspect materials, and clears ArmoryDisplay",
 		MetaProgression.is_aspect_unlocked("laser_refractor")
 		and MetaProgression.get_aspect_rank("laser_refractor") == 2
 		and MetaProgression.get_equipped_aspect("laser") == "laser_refractor"
 		and hub.player.equipped_aspect_id == "laser_refractor"
 		and hub.player.equipped_aspect_rank == 2
+		and hub.player.is_weapon_held()
+		and hub.player.weapon.visible
 		and str(hub.player.weapon._view.get_meta(&"applied_aspect_id", "")) == "laser_refractor"
-		and display_model != null
-		and str(display_model.get_meta(&"applied_aspect_id", "")) == "laser_refractor")
+		and display != null
+		and display.get_child_count() == 0)
 
 	armory.close()
 	hub.queue_free()

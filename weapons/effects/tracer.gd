@@ -1,23 +1,23 @@
 class_name Tracer
 extends MeshInstance3D
-## A short bright streak that flies from the muzzle to where the shot ended, then
-## frees itself. One thin stretched box with an unshaded additive material; no
-## physics, no particles, no random numbers.
+## Volumetric shader-driven ballistic streak that flies from muzzle to impact
+## and frees itself. Uses a cached 3-fin crossed mesh with vfx_weapon_ballistic
+## (HDR incandescent core, axial plasma flow, noise-dissolving tail, electric
+## filaments). Zero physics, zero global RNG consumption (ADR 0005).
 
 const SPEED := 190.0
-const LENGTH := 5.0
-const THICKNESS := 0.020
+const LENGTH := 6.8
+const THICKNESS := 0.108
 ## Longest path drawn, so a shot into the sky does not chase the horizon.
 const MAX_PATH := 120.0
 ## The player's default tracer colour; realm tints come from Projectile.REALM_TINTS.
-const DEFAULT_TINT := Color(1.0, 0.86, 0.55, 0.75)
-
-static var _meshes := {}
+const DEFAULT_TINT := Color(1.0, 0.86, 0.55, 0.92)
 
 var _from := Vector3.ZERO
 var _direction := Vector3.FORWARD
 var _distance := 0.0
 var _travelled := 0.0
+var _width_scale := 1.0
 
 
 static func spawn(parent: Node, from: Vector3, to: Vector3,
@@ -29,7 +29,11 @@ static func spawn(parent: Node, from: Vector3, to: Vector3,
 	tracer._from = from
 	tracer._direction = path.normalized()
 	tracer._distance = minf(path.length(), MAX_PATH)
-	tracer.mesh = _shared_mesh(tint)
+	tracer._width_scale = float(WeaponVFXStyle.params()["tracer_width_scale"])
+	tracer.mesh = WeaponVFXStyle.cross_streak_mesh()
+	tracer.material_override = WeaponVFXStyle.make_ballistic_material(
+		tint, -1.0, 0.0, 1.0, 0.74, "tracer"
+	)
 	tracer.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(tracer)
 	tracer._place()
@@ -51,23 +55,10 @@ func _place() -> void:
 	var length := maxf(head - tail, 0.01)
 	var up := Vector3.UP if absf(_direction.dot(Vector3.UP)) < 0.99 else Vector3.RIGHT
 	var basis := Basis.looking_at(_direction, up)
+	var w := THICKNESS * _width_scale
+	basis.x *= w
+	basis.y *= w
 	# Stretch the local flight axis. World-axis scaling after rotation skews
 	# the streak away from its path when the player turns or pitches the gun.
 	basis.z *= length
 	global_transform = Transform3D(basis, _from + _direction * (head + tail) * 0.5)
-
-
-## One mesh/material per tint, cached so a new colour costs a single allocation.
-static func _shared_mesh(tint: Color) -> BoxMesh:
-	var key := tint.to_html()
-	if not _meshes.has(key):
-		var material := StandardMaterial3D.new()
-		material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		material.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-		material.albedo_color = tint
-		var mesh := BoxMesh.new()
-		mesh.size = Vector3(THICKNESS, THICKNESS, 1.0)
-		mesh.material = material
-		_meshes[key] = mesh
-	return _meshes[key]

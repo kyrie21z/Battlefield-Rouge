@@ -216,7 +216,7 @@ func chase_speed() -> float:
 
 
 func is_charging_attack() -> bool:
-	return (variant == Variant.PIERCER or variant == Variant.AGGRESSOR) \
+	return not is_boss and (variant == Variant.PIERCER or variant == Variant.AGGRESSOR) \
 		and (attack_phase == Attack.RUSH or attack_phase == Attack.WINDUP)
 
 

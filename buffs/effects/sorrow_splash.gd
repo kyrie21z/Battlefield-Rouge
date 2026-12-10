@@ -71,7 +71,7 @@ static func burst(manager: BoonManager, ctx: Dictionary, radius: float, ratio: f
 				has_fear = true
 				break
 	var effective_radius := radius * 1.45 if has_fear else radius
-	var effective_chain_radius := maxf(chain_radius, radius) * 1.45 if has_fear else chain_radius
+	var next_chain_radius := maxf(chain_radius, radius) if (has_fear and not is_chain) else chain_radius
 	var effective_chain_depth := (maxi(chain_depth, 0) + 1) if (has_fear and not is_chain) else chain_depth
 	var parent := manager.player.get_parent()
 	if parent != null:
@@ -108,7 +108,7 @@ static func burst(manager: BoonManager, ctx: Dictionary, radius: float, ratio: f
 		if hit_list.size() >= MAX_TARGETS:
 			break
 	# 连锁：每个被打中的敌人以自己为中心再炸一次（不会回头打已经中过的人）。
-	if effective_chain_radius > 0.0 and effective_chain_depth > 0 and not hit_list.is_empty():
+	if next_chain_radius > 0.0 and effective_chain_depth > 0 and not hit_list.is_empty():
 		var seen: Array[Node3D] = already.duplicate()
 		if is_instance_valid(source):
 			seen.append(source)
@@ -121,8 +121,8 @@ static func burst(manager: BoonManager, ctx: Dictionary, radius: float, ratio: f
 			if alive == null or alive.is_dead():
 				continue
 			burst(manager, {"target": enemy, "dealt": dealt, "proc_depth": 0},
-				effective_chain_radius, ratio * chain_ratio, tag,
-				effective_chain_radius, effective_chain_depth - 1, chain_ratio, seen, true)
+				next_chain_radius, ratio * chain_ratio, tag,
+				next_chain_radius, effective_chain_depth - 1, chain_ratio, seen, true)
 	return hit_list
 
 

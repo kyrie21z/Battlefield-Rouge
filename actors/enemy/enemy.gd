@@ -1359,7 +1359,7 @@ func apply_counter_vulnerability(duration: float, bonus: float, tag: StringName 
 
 
 func set_bastion_source(source: Object, reduction: float) -> void:
-	if source == null or not is_instance_valid(source):
+	if is_boss or source == null or not is_instance_valid(source):
 		return
 	var clamped := clampf(reduction, 0.0, 0.75)
 	var id := source.get_instance_id()
@@ -1389,7 +1389,7 @@ func _recompute_bastion_armor() -> void:
 
 
 func strip_bastion_armor(attacker: Node, wall_slammed := false) -> bool:
-	if bastion_armor_reduction <= 0.0 and _bastion_sources.is_empty():
+	if is_boss or bastion_stripped_left > 0.0 or bastion_armor_reduction <= 0.0:
 		return false
 	_bastion_sources.clear()
 	bastion_armor_reduction = 0.0
@@ -1416,7 +1416,7 @@ func strip_bastion_armor(attacker: Node, wall_slammed := false) -> bool:
 
 
 func notify_sloth_slow_applied(source_tag: StringName, slow_scale: float) -> bool:
-	if enemy_realm != &"wrath" or not is_charging_attack() or _sloth_interrupt_cooldown > 0.0:
+	if is_boss or enemy_realm != &"wrath" or not is_charging_attack() or _sloth_interrupt_cooldown > 0.0:
 		return false
 	_sloth_interrupt_cooldown = 0.6
 	return interrupt_charge_by_sloth(source_tag, slow_scale)

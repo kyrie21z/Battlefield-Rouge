@@ -79,6 +79,7 @@ func _physics_process(delta: float) -> void:
 		velocity.z = _impact_velocity.z
 		_impact_velocity = _impact_velocity.move_toward(Vector3.ZERO,IMPACT_DECAY*delta)
 		_boon_move_and_slide()
+		_sync_tidal_telegraph()
 		return
 	var flat := (target.global_position-global_position)*Vector3(1,0,1)
 	var distance := flat.length()
@@ -102,6 +103,7 @@ func _sunken_step(delta: float, distance: float, flat: Vector3) -> void:
 			(target as Player).clear_realm_effect(effect_key)
 	if action == 1:
 		_stop()
+		_sync_tidal_telegraph()
 		if is_instance_valid(_tidal_telegraph) and _tidal_telegraph.has_method("set_progress"):
 			var prog := 1.0 - clampf(action_left / maxf(_tidal_charge_total, 0.05), 0.0, 1.0)
 			_tidal_telegraph.call("set_progress", prog)
@@ -189,8 +191,15 @@ func release_tidal_burst() -> void:
 			(target as Player).apply_external_impulse(pull_dir, 8.5, 0.32)
 
 
+func _sync_tidal_telegraph() -> void:
+	if variant != 1 or not is_instance_valid(_tidal_telegraph) or get_parent() == null:
+		return
+	var y := BoonVfxStyle.surface_y(get_parent(), global_position, 0.04)
+	_tidal_telegraph.global_position = Vector3(global_position.x, y, global_position.z)
+
+
 func is_casting_channel() -> bool:
-	return (variant == 1 or variant == 2) and action == 1
+	return not is_boss and (variant == 1 or variant == 2) and action == 1
 
 
 func interrupt_cast_by_fear(_ctx: Dictionary) -> bool:

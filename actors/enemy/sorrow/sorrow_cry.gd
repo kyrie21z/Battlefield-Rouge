@@ -3,7 +3,7 @@ extends Node3D
 var source: Enemy
 var target: Player
 var effect_key: StringName
-var damage := 12.0
+var damage := 0.0
 var radius := 0.0
 var hit_player := false
 var ring: MeshInstance3D

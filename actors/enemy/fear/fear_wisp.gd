@@ -123,7 +123,8 @@ func _physics_process(delta: float) -> void:
 		var closest := Geometry3D.get_closest_point_to_segment(_target_point(),before,global_position)
 		if closest.distance_to(_target_point()) < 0.85 and _sight():
 			hits += 1
-			(target.get_node("Health") as Health).apply_damage(10.0*realm_damage_scale,Hitbox.BodyPart.BODY,self)
+			var lunge_damage := 10.0 if rally_left > 0.0 else 8.0
+			(target.get_node("Health") as Health).apply_damage(lunge_damage*realm_damage_scale,Hitbox.BodyPart.BODY,self)
 			dismiss()
 		elif attack_elapsed >= windup_time+0.25: dismiss()
 

@@ -2,7 +2,7 @@ class_name FearReaper
 extends Enemy
 ## Summons are temporary threats: the room counts their master, not the wisps.
 const WISP := preload("res://actors/enemy/fear/fear_wisp.tscn")
-const MAX_WISPS := 4
+const MAX_WISPS := 3
 const SUMMON_WINDUP := 0.95
 const SUMMON_COOLDOWN := 3.8
 const SCYTHE_WINDUP := 0.9

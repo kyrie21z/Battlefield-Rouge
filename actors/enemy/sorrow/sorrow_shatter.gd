@@ -39,9 +39,14 @@ func prepare(_source: ShaderMaterial) -> void:
 	if not fragments.is_empty():
 		return
 	prepare_shapes()
+	var source_base := Color(0.012, 0.08, 0.26)
+	if _source != null:
+		var param: Variant = _source.get_shader_parameter("base_color")
+		if param is Color:
+			source_base = param as Color
 	_shatter_mat = EnemyVfxStyle.make_shatter_material(
 		3,
-		Color(0.012, 0.08, 0.16),
+		source_base,
 		Color(0.10, 0.58, 0.96),
 		Color(0.74, 0.96, 1.0),
 		0.17

@@ -51,6 +51,8 @@ func configure(weapon_id: String) -> void:
 
 
 func trigger_shot(weapon_id: String = "", heat: float = 0.0, tint_override := Color(-1, 0, 0, 0)) -> void:
+	if _star_mat == null:
+		return
 	if not weapon_id.is_empty():
 		_weapon_id = weapon_id
 	_shot_seq += 1
@@ -60,6 +62,7 @@ func trigger_shot(weapon_id: String = "", heat: float = 0.0, tint_override := Co
 	var phase := fmod(float(_shot_seq) * 7.37, 60.0)
 	_star_mat.set_shader_parameter("mode", 0.0)
 	_star_mat.set_shader_parameter("seed_phase", phase)
+	_star_front.visible = true
 	_star_tilt.visible = true
 	_plume_mat.set_shader_parameter("seed_phase", phase + 3.1)
 	_smoke_mat.set_shader_parameter("seed_phase", phase * 0.5)
@@ -119,6 +122,8 @@ func freeze_at_peak(weapon_id: String, heat: float = 0.0) -> void:
 func set_continuous_beam(active: bool, heat: float) -> void:
 	_continuous = active
 	_continuous_heat = clampf(heat, 0.0, 1.0)
+	if _star_mat == null:
+		return
 	if not active:
 		if _flash_left <= 0.0:
 			_hide_all()
@@ -138,6 +143,7 @@ func set_continuous_beam(active: bool, heat: float) -> void:
 	var scale_boost := lerpf(0.62, 0.86, _continuous_heat)
 	_star_root.visible = true
 	_star_root.rotation = Vector3.ZERO
+	_star_front.visible = true
 	_star_tilt.visible = false
 	_star_root.scale = Vector3.ONE * scale_boost
 	# Hide axial plume during continuous beam so G-B laser lens stays razor-clean (no white blob)
@@ -193,6 +199,9 @@ func _process(delta: float) -> void:
 func _update_visuals(flash_ratio: float, smoke_prog: float, spark_prog: float) -> void:
 	var flash_on := flash_ratio > 0.001
 	_star_root.visible = flash_on
+	_star_front.visible = flash_on
+	if not flash_on:
+		_star_tilt.visible = false
 	_plume.visible = flash_on
 	if flash_on:
 		var pulse := pow(clampf(flash_ratio, 0.0, 1.0), 0.65)
@@ -225,6 +234,10 @@ func _hide_all() -> void:
 	visible = false
 	if _star_root != null:
 		_star_root.visible = false
+	if _star_front != null:
+		_star_front.visible = false
+	if _star_tilt != null:
+		_star_tilt.visible = false
 	if _plume != null:
 		_plume.visible = false
 	for j in _side_jets:

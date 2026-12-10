@@ -353,7 +353,7 @@ static func _draw(pool: Array[BoonData], rng: RandomNumberGenerator, count: int,
 				for card in remaining:
 					if not _would_replace(card, manager):
 						filtered_remaining.append(card)
-				if not filtered_remaining.is_empty():
+				if filtered_remaining.size() >= count - picked.size():
 					remaining = filtered_remaining
 	return picked
 

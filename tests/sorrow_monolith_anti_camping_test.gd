@@ -185,6 +185,7 @@ func _run() -> void:
 	# Counterplay A: Real physics Jump input clears the wall even at P2 high-tide water (0.95m)
 	player.set_physics_process(true)
 	player.health.health = player.health.max_health
+	realm.set_water_level(0.95)
 	player.recover_from_fall(Vector3(0.0, 0.05, 10.0))
 	await _frames(4)
 	var wall_jump := SorrowTsunamiWall.new()
@@ -208,6 +209,7 @@ func _run() -> void:
 		peak_y >= 0.65 and not wall_jump.hit_player and player.health.health == hp_before
 	)
 	wall_jump.queue_free()
+	realm.set_water_level(boss.raised_water)
 	await _frames(2)
 
 	# Counterplay B: Dashing through wave wall avoids all damage

@@ -182,21 +182,31 @@ func _run() -> void:
 	wall_hit.queue_free()
 	await _frames(2)
 
-	# Counterplay A: Jumping above crest clears the wall cleanly
+	# Counterplay A: Real physics Jump input clears the wall even at P2 high-tide water (0.95m)
+	player.set_physics_process(true)
 	player.health.health = player.health.max_health
-	var clear_y := BoonVfxStyle.surface_y(self, Vector3(0.0, 0.05, 10.0), 0.03) + SorrowTsunamiWall.WALL_HEIGHT + 0.25
-	player.global_position = Vector3(0.0, clear_y, 10.0)
+	player.recover_from_fall(Vector3(0.0, 0.05, 10.0))
+	await _frames(4)
 	var wall_jump := SorrowTsunamiWall.new()
 	wall_jump.source = boss
 	wall_jump.target = player
 	wall_jump.arena = realm
-	wall_jump.water_level = boss.raised_water
+	wall_jump.water_level = 0.95
 	wall_jump.travel_dir = Vector3.BACK
 	add_child(wall_jump)
-	wall_jump.global_position = Vector3(0.0, 0.05, 4.0)
+	wall_jump.global_position = Vector3(0.0, 0.05, 6.2)
 	hp_before = player.health.health
-	await _frames(35)
-	_check("jumping above tsunami wave crest avoids all damage", not wall_jump.hit_player and player.health.health == hp_before)
+	Input.action_press("jump")
+	await _frames(1)
+	Input.action_release("jump")
+	var peak_y := player.global_position.y
+	for _jf in 34:
+		await _frames(1)
+		peak_y = maxf(peak_y, player.global_position.y)
+	_check(
+		"real physics jump input clears P2 high-tide tsunami wave wall with zero damage (peak_y=%.2f)" % peak_y,
+		peak_y >= 0.65 and not wall_jump.hit_player and player.health.health == hp_before
+	)
 	wall_jump.queue_free()
 	await _frames(2)
 

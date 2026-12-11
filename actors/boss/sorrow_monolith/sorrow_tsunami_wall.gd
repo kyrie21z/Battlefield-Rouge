@@ -5,12 +5,13 @@ extends Node3D
 ## and ground foam wake (SHADER_SORROW_RIPPLE), lifted via BoonVfxStyle.surface_y().
 
 const WALL_WIDTH := 28.0
-const WALL_HEIGHT := 1.35
+const WALL_HEIGHT := 1.05
 const WALL_THICKNESS := 1.4
 const WALL_SPEED := 14.5
 const WALL_DAMAGE := 26.0
 const MAX_TRAVEL := 52.0
-const JUMP_CLEAR_MARGIN := 0.15
+const WATER_JUMP_CLEARANCE := 0.58
+const AIRBORNE_JUMP_CLEARANCE := 0.45
 
 static var _cached_crest_meshes: Dictionary = {}
 
@@ -201,10 +202,22 @@ func _check_player_hit(step: float) -> void:
 	var half_thick := wall_thickness * 0.5
 	if along > half_thick or prev_along < -half_thick:
 		return
-	# Counterplay 1: Jumping cleanly above the wave crest clears the wall.
+	# Counterplay 1: Jumping cleanly above the low wave crest clears the wall
+	# (works both from elevated refuges/shallow water and when wading on the pool floor at P2 high tide).
 	var sy := _resolve_surface_y(0.03)
-	if target.global_position.y >= sy + wall_height - JUMP_CLEAR_MARGIN:
+	if target.global_position.y >= sy + WATER_JUMP_CLEARANCE:
 		return
+	if not target.is_on_floor():
+		var space := get_world_3d().direct_space_state if get_world_3d() != null else null
+		if space != null:
+			var probe := PhysicsRayQueryParameters3D.create(
+				target.global_position + Vector3.UP * 0.25,
+				target.global_position - Vector3.UP * 3.0,
+				CollisionLayers.WORLD
+			)
+			var floor_hit := space.intersect_ray(probe)
+			if not floor_hit.is_empty() and target.global_position.y - float(floor_hit.position.y) >= AIRBORNE_JUMP_CLEARANCE:
+				return
 	# Counterplay 2: Dashing through the wave wall grants clean counterplay.
 	var player_dashing := (target.dash != null and target.dash.is_dashing()) or target.health.dash_invulnerable
 	if player_dashing:

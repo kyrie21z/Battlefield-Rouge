@@ -940,11 +940,11 @@ func _summon_tidal_escort(threshold: float) -> void:
 			continue
 		minion.variant = variant_id
 		minion.arena = arena
-		minion.realm_damage_scale = realm_damage_scale
 		minion.warnings_enabled = warnings_enabled
 		minion.position = spawn_pos
 		get_parent().add_child(minion)
 		minion.global_position = spawn_pos
+		minion.apply_realm_scaling(minf(realm_hp_scale, 2.05), realm_damage_scale, realm_tempo_scale)
 		minion.setup(target, [])
 		_tidal_minions.append(weakref(minion))
 		minions_summoned += 1

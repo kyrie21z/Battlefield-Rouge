@@ -559,6 +559,10 @@ func _fire_sniper_lock_beam() -> void:
 		exclude_rids.append(mirror.get_rid())
 		for box in mirror.find_children("*", "Hitbox", true, false):
 			exclude_rids.append((box as Hitbox).get_rid())
+	for wisp in living_wisps():
+		exclude_rids.append(wisp.get_rid())
+		for box in wisp.find_children("*", "Hitbox", true, false):
+			exclude_rids.append((box as Hitbox).get_rid())
 
 	var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(
 		origin, origin + _locked_direction * max_dist,

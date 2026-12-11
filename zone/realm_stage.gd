@@ -1202,20 +1202,22 @@ func can_interact_rest() -> bool:
 	return get_world_3d().direct_space_state.intersect_ray(ray).is_empty()
 
 
-## Fixed 50% max-HP heal amount available at the sanctuary altar, clamped to missing HP.
+## Effective HP recovered by the sanctuary's 50% max-HP heal (matches Health.heal()).
 func rest_heal_amount() -> float:
-	if not is_instance_valid(player) or player.health == null:
+	if not is_instance_valid(player) or player.health == null or player.health.is_dead():
 		return 0.0
-	var heal_cap := ceilf(player.health.max_health * REST_HEAL_FRACTION)
+	var raw_cap := ceilf(player.health.max_health * REST_HEAL_FRACTION)
+	var effective := raw_cap * clampf(player.health.healing_multiplier, 0.0, 10.0)
 	var missing := maxf(0.0, player.health.max_health - player.health.health)
-	return minf(heal_cap, missing)
+	return minf(effective, missing)
 
 
 ## Single-use 50% max-HP heal at the sanctuary altar (Hades fountain parity).
 func request_rest() -> bool:
 	if not can_interact_rest():
 		return false
-	var healed := player.health.heal(rest_heal_amount())
+	var raw_cap := ceilf(player.health.max_health * REST_HEAL_FRACTION)
+	var healed := player.health.heal(raw_cap)
 	rest_used = true
 	if geometry.has_method("set_rest_consumed"):
 		geometry.call("set_rest_consumed",true)

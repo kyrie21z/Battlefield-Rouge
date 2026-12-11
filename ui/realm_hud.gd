@@ -736,10 +736,11 @@ func _update_exit_and_death_feedback() -> void:
 			return
 	if stage.rest_altar_pending():
 		if stage.can_interact_rest():
-			var max_health := int(ceil(stage.player.health.max_health))
-			var current := int(ceil(stage.player.health.health))
-			var gain := roundi(stage.rest_heal_amount())
-			var target := mini(max_health, current + gain)
+			var max_health := roundi(stage.player.health.max_health)
+			var current := roundi(stage.player.health.health)
+			var expected_gain := stage.rest_heal_amount()
+			var gain := roundi(expected_gain)
+			var target := mini(max_health, roundi(stage.player.health.health + expected_gain))
 			_exit_hint.size = Vector2(540, 92)
 			_exit_hint.position = Vector2(viewport_size.x * 0.5 - 270.0, viewport_size.y * 0.72)
 			_exit_hint.add_theme_stylebox_override("normal", _exit_hint_style_orb)
@@ -747,6 +748,8 @@ func _update_exit_and_death_feedback() -> void:
 			_exit_hint.add_theme_color_override("font_color", CrystalStyle.TEXT_PRIMARY)
 			if gain > 0:
 				_exit_hint.text = "[ %s ]  恢复 50%% 最大生命（+%d HP · %d → %d）" % [KeyHint.of("interact"), gain, current, target]
+			elif current < max_health:
+				_exit_hint.text = "[ %s ]  静息片刻  (+0 HP)" % KeyHint.of("interact")
 			else:
 				_exit_hint.text = "[ %s ]  静息片刻  (生命已满)" % KeyHint.of("interact")
 			return

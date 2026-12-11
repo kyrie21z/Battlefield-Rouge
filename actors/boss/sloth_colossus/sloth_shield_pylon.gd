@@ -38,7 +38,7 @@ var _spin := 0.0
 func _init() -> void:
 	process_mode = Node.PROCESS_MODE_PAUSABLE
 	collision_layer = CollisionLayers.WORLD
-	collision_mask = 0
+	collision_mask = CollisionLayers.NONE
 
 
 func _ready() -> void:

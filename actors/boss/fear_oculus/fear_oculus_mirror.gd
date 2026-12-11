@@ -295,9 +295,9 @@ func dismiss() -> void:
 	if state == State.DEAD and is_queued_for_deletion():
 		return
 	state = State.DEAD
-	collision_layer = 0
+	collision_layer = CollisionLayers.NONE
 	for box in find_children("*", "Hitbox", true, false):
-		(box as Hitbox).collision_layer = 0
+		(box as Hitbox).collision_layer = CollisionLayers.NONE
 	_free_projectiles()
 	set_physics_process(false)
 	hide()

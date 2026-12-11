@@ -20,7 +20,7 @@ func _ready() -> void:
 func _build_spacious_arena() -> void:
 	var floor_body := StaticBody3D.new()
 	floor_body.collision_layer = CollisionLayers.WORLD
-	floor_body.collision_mask = 0
+	floor_body.collision_mask = CollisionLayers.NONE
 	var collision := CollisionShape3D.new()
 	var box := BoxShape3D.new()
 	box.size = Vector3(64.0, 1.0, 64.0)

@@ -205,9 +205,9 @@ func dismiss() -> void:
 		return
 	_dismissed = true
 	state = State.DEAD
-	collision_layer = 0
+	collision_layer = CollisionLayers.NONE
 	for box in find_children("*", "Hitbox", true, false):
-		(box as Hitbox).collision_layer = 0
+		(box as Hitbox).collision_layer = CollisionLayers.NONE
 	_clear_bullets()
 	if is_instance_valid(_dash_wake):
 		_dash_wake.visible = false
@@ -433,9 +433,9 @@ func _on_died(_source: Node) -> void:
 		return
 	state = State.DEAD
 	_stop()
-	collision_layer = 0
+	collision_layer = CollisionLayers.NONE
 	for box in find_children("*", "Hitbox", true, false):
-		(box as Hitbox).collision_layer = 0
+		(box as Hitbox).collision_layer = CollisionLayers.NONE
 	if is_instance_valid(_dash_wake):
 		_dash_wake.visible = false
 	_clear_bullets()

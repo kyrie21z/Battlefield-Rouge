@@ -127,12 +127,25 @@ func _check_rest_guards() -> void:
 
 	stage.player.health.health = stage.player.health.max_health * 0.4
 	var before := stage.player.health.health
+	var expected_heal := minf(ceilf(stage.player.health.max_health * RealmStage.REST_HEAL_FRACTION), stage.player.health.max_health - before)
+	var expected_after := before + expected_heal
 	stage.player.position = altar + Vector3(0, 0.1, 2.3)
 	stage.player.aim_at(altar + Vector3.UP * 1.35)
+	await frames(2)
+	await process_frames(2)
+	check("the altar prompt states 50% max-HP heal and exact HP gain",
+		stage.hud._exit_hint.visible
+		and stage.hud._exit_hint.text.contains("50%")
+		and stage.hud._exit_hint.text.contains("+%d HP" % roundi(expected_heal))
+		and (stage.geometry.get("altar_label") as Label3D).text.contains("50%"))
 	await _capture(stage, "sloth-rest-prompt.png")
 	check("the first nearby interaction rests", stage.request_rest() and stage.rest_used)
-	check("the rest heals exactly to full", is_equal_approx(stage.player.health.health, stage.player.health.max_health)
+	check("the rest heals exactly 50% max HP (40 -> 90 on 100 max)",
+		is_equal_approx(stage.player.health.health, expected_after)
 		and stage.player.health.health > before)
+	check("the rest toast reports 50% max-HP heal and gained HP",
+		stage.hud._wave_notice.text.contains("50%")
+		and stage.hud._wave_notice.text.contains("+%d HP" % roundi(expected_heal)))
 	check("a second interaction cannot heal again", not stage.request_rest())
 	check("the altar dims and its label changes after resting",
 		(stage.geometry.get("altar_label") as Label3D).text.contains("心绪已平复")
@@ -141,6 +154,26 @@ func _check_rest_guards() -> void:
 	await _capture(stage, "sloth-rest-healed.png")
 	stage.queue_free()
 	await frames(2)
+
+	# Verify 50% max-HP heal boundary cases: 20/100 -> 70/100 and 80/100 -> 100/100 (clamped).
+	for pair in [[20.0, 70.0, 50.0, "20/100 -> 70/100"], [80.0, 100.0, 20.0, "80/100 -> 100/100 (clamped)"]]:
+		var bound_stage := (load(REST_SCENES[PsycheFragments.SLOTH]) as PackedScene).instantiate() as RealmStage
+		bound_stage.campaign = false
+		add_child(bound_stage)
+		await frames(4)
+		bound_stage.player.set_physics_process(false)
+		var bound_altar: Vector3 = bound_stage.geometry.to_global(bound_stage.geometry.call("rest_position"))
+		bound_stage.player.health.max_health = 100.0
+		bound_stage.player.health.health = float(pair[0])
+		bound_stage.player.position = bound_altar + Vector3(0, 0.1, 2.0)
+		var rested := bound_stage.request_rest()
+		check("rest 50%% max-HP case %s" % str(pair[3]),
+			rested
+			and is_equal_approx(bound_stage.player.health.health, float(pair[1]))
+			and bound_stage.player.health.health <= bound_stage.player.health.max_health
+			and bound_stage.hud._wave_notice.text.contains("+%d HP" % roundi(float(pair[2]))))
+		bound_stage.queue_free()
+		await frames(2)
 
 
 func _check_pre_sloth_route() -> void:

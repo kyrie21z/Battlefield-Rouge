@@ -225,18 +225,31 @@ func summon_piercers(count: int) -> Array[WrathRealmEnemy]:
 
 
 func _resolve_summon_ground(offset: Vector3, world: World3D) -> Vector3:
-	for mult: float in [1.0, 0.65, 0.35]:
-		var probe := global_position + offset * mult
-		if world == null:
-			return probe + Vector3.UP * 0.08
-		var query := PhysicsRayQueryParameters3D.create(
-			probe + Vector3.UP * 4.0,
-			probe - Vector3.UP * 6.0,
-			CollisionLayers.WORLD
-		)
-		var hit := world.direct_space_state.intersect_ray(query)
-		if not hit.is_empty() and (hit.normal as Vector3).y >= 0.72:
-			return hit.position + Vector3.UP * 0.08
+	var space := world.direct_space_state if world != null else null
+	var rim_mask := CollisionLayers.WORLD | CollisionLayers.WRATH_BOSS_BOUNDARY
+	var candidates: Array[Vector3] = [offset, -offset]
+	for cand in candidates:
+		for mult: float in [1.0, 0.65, 0.35]:
+			var probe := global_position + cand * mult
+			if space == null:
+				return probe + Vector3.UP * 0.08
+			var los := PhysicsRayQueryParameters3D.create(
+				global_position + Vector3.UP * 1.0,
+				probe + Vector3.UP * 1.0,
+				rim_mask,
+				[get_rid()]
+			)
+			if not space.intersect_ray(los).is_empty():
+				continue
+			var query := PhysicsRayQueryParameters3D.create(
+				probe + Vector3.UP * 2.5,
+				probe - Vector3.UP * 2.0,
+				CollisionLayers.WORLD
+			)
+			var hit := space.intersect_ray(query)
+			if not hit.is_empty() and (hit.normal as Vector3).y >= 0.72 \
+					and absf((hit.position as Vector3).y - global_position.y) <= 0.9:
+				return hit.position + Vector3.UP * 0.08
 	return global_position + Vector3.UP * 0.12
 
 
@@ -644,8 +657,11 @@ func _show_aim_tell() -> void:
 	)
 	_aim_tell.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	get_parent().add_child(_aim_tell)
-	_aim_tell.global_position = (from + to) * 0.5
-	_aim_tell.look_at(to)
+	var dir := (to - from).normalized()
+	var up := Vector3.UP if absf(dir.y) < 0.98 else Vector3.RIGHT
+	# crossed_trail_mesh spans z = 0..+span; look_at(from - dir) aligns +Z from boss to target.
+	_aim_tell.global_position = from
+	_aim_tell.look_at(from - dir, up)
 
 func _clear_aim_tell() -> void:
 	if is_instance_valid(_aim_tell): _aim_tell.queue_free()

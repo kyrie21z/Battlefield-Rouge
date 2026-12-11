@@ -223,14 +223,15 @@ func spawn_shield_pylons(count: int) -> Array[SlothShieldPylon]:
 		flat.y = 0.0
 		if flat.length_squared() > 0.04:
 			forward = flat.normalized()
-	var angles: Array = [-1.02, 1.02] if to_spawn == 2 else [-1.08, 1.08, 2.35]
-	if to_spawn == 1:
-		angles = [1.02 if pylons_spawned % 2 == 0 else -1.02]
+	var candidate_angles: Array = [-1.02, 1.02, 2.35, -2.35] if to_spawn == 2 else [-1.08, 1.08, 2.35, -2.35]
 	var world := get_world_3d()
-	for i in to_spawn:
-		var angle := float(angles[i % angles.size()])
-		var dir := forward.rotated(Vector3.UP, angle)
+	for angle_val in candidate_angles:
+		if spawned.size() >= to_spawn:
+			break
+		var dir := forward.rotated(Vector3.UP, float(angle_val))
 		var landing := _resolve_pylon_ground(dir, world)
+		if _pylon_overlaps_existing(landing):
+			continue
 		var pylon := SlothShieldPylon.new()
 		pylon.name = "SlothShieldPylon_%d" % (pylons_spawned + 1)
 		pylon.owner_boss = self
@@ -246,6 +247,16 @@ func spawn_shield_pylons(count: int) -> Array[SlothShieldPylon]:
 		spawned.append(pylon)
 		pylons_spawned += 1
 	return spawned
+
+
+func _pylon_overlaps_existing(point: Vector3) -> bool:
+	for existing in _pylons:
+		if not is_instance_valid(existing) or existing.is_destroyed or existing.is_queued_for_deletion():
+			continue
+		var diff := existing.global_position - point
+		if Vector2(diff.x, diff.z).length() < 3.0:
+			return true
+	return false
 
 
 func _resolve_pylon_ground(direction: Vector3, world: World3D) -> Vector3:

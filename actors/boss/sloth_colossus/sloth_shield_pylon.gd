@@ -37,7 +37,8 @@ var _spin := 0.0
 
 func _init() -> void:
 	process_mode = Node.PROCESS_MODE_PAUSABLE
-	collision_layer = CollisionLayers.WORLD
+	# Use ENEMIES layer (not WORLD) so player melee/blast WORLD LOS rays never self-occlude on the pylon body.
+	collision_layer = CollisionLayers.ENEMIES
 	collision_mask = CollisionLayers.NONE
 
 

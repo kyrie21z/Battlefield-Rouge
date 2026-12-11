@@ -166,6 +166,15 @@ func _test_sloth_anti_camp_and_pylons() -> void:
 		and (pylons[0] as SlothShieldPylon)._spire.material_override is ShaderMaterial
 		and (pylons[0] as SlothShieldPylon)._tether.material_override is ShaderMaterial
 		and (pylons[0] as SlothShieldPylon)._tether.visible)
+	var pylon_probe := pylons[0] as SlothShieldPylon
+	var los_query := PhysicsRayQueryParameters3D.create(
+		pylon_probe.global_position + Vector3(0.0, 1.5, 3.0),
+		pylon_probe.global_position + Vector3(0.0, 1.5, 0.0),
+		CollisionLayers.WORLD
+	)
+	_check("Shield Pylon uses ENEMIES layer and never self-occludes WORLD LOS rays for melee/blast",
+		pylon_probe.collision_layer == CollisionLayers.ENEMIES
+		and bench.get_world_3d().direct_space_state.intersect_ray(los_query).is_empty())
 
 	var hp_before_mit := boss.health.health
 	boss.health.apply_damage(100.0, Hitbox.BodyPart.BODY, player)
@@ -194,7 +203,16 @@ func _test_sloth_anti_camp_and_pylons() -> void:
 	_check("Sloth spawns 3 Shield Pylons at <=35%% HP with DR capped at 50%% (active=%d, dr=%.2f)" % [boss.active_pylon_count(), boss.pylon_damage_reduction()],
 		boss.active_pylon_count() == 3 and is_equal_approx(boss.pylon_damage_reduction(), 0.50))
 
-	var p35 := _find_nodes_of_script(bench, SlothShieldPylon)[0] as SlothShieldPylon
+	var p35_list := _find_nodes_of_script(bench, SlothShieldPylon)
+	var min_pylon_sep := 999.0
+	for i in p35_list.size():
+		for j in range(i + 1, p35_list.size()):
+			var a := (p35_list[i] as Node3D).global_position
+			var b := (p35_list[j] as Node3D).global_position
+			min_pylon_sep = minf(min_pylon_sep, Vector2(a.x - b.x, a.z - b.z).length())
+	_check("All 3 Shield Pylons maintain >=3.0m horizontal spacing without overlap (min=%.2fm)" % min_pylon_sep,
+		p35_list.size() == 3 and min_pylon_sep >= 3.0)
+	var p35 := p35_list[0] as SlothShieldPylon
 	p35.pulse_timer = 0.05
 	await _frames(8)
 	_check("Shield Pylon periodically emits an outward shockwave pulse", p35.pulses_emitted >= 1)
@@ -281,13 +299,28 @@ func _test_wrath_anti_camp_and_summons() -> void:
 	_check("Wrath P1 recovery is tightened into 0.45-0.65s (got %.2f)" % boss.attack_left,
 		boss.attack_phase == WrathRealmEnemy.Attack.RECOVER and boss.attack_left >= 0.45 and boss.attack_left <= 0.65)
 
-	# 2) 65% and 30% HP thresholds summon 2 Piercers each (capped at 4), cleared on Boss death.
+	# 2) 65% and 30% HP thresholds summon 2 Piercers each (capped at 4), staying on dry shelf near rim.
 	boss.set_physics_process(false)
+	boss.global_position = Vector3(-13.8, 0.05, 8.0)
+	player.global_position = Vector3(-8.0, 0.05, 11.0)
+	await _frames(2)
 	boss.health.apply_damage(boss.health.max_health * 0.36, Hitbox.BodyPart.BODY, player, {"true_damage": true})
 	await _frames(3)
 	_check("Wrath summons 2 Piercers at <=65%% HP (active=%d)" % boss.active_summon_count(),
 		boss.active_summon_count() == 2
 		and boss._summoned_piercers.all(func(p: WrathRealmEnemy): return p.variant == WrathRealmEnemy.Variant.PIERCER))
+	_check("Rim-edge Piercer summons stay on dry combat shelf (never in lava bed)",
+		boss._summoned_piercers.all(func(p: WrathRealmEnemy): return absf(p.global_position.y - boss.global_position.y) <= 0.9))
+
+	# Verify VOLLEY sightline anchors at muzzle and extends forward toward player.
+	boss.begin_move(WrathSpire.Move.VOLLEY)
+	var expected_from := boss.global_position + Vector3.UP * 1.9
+	var expected_dir := (player.global_position + Vector3.UP - expected_from).normalized()
+	_check("Wrath VOLLEY sightline anchors at muzzle and points forward toward player",
+		is_instance_valid(boss._aim_tell)
+		and boss._aim_tell.global_position.distance_to(expected_from) < 0.05
+		and boss._aim_tell.global_basis.z.dot(expected_dir) > 0.95)
+	boss._clear_aim_tell()
 
 	boss.health.apply_damage(boss.health.health - boss.health.max_health * 0.29, Hitbox.BodyPart.BODY, player, {"true_damage": true})
 	await _frames(3)

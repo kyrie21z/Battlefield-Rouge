@@ -2,6 +2,7 @@ class_name FearFlipTile
 extends AnimatableBody3D
 ## A warned bridge segment physically rotates away; it never teleports actors.
 signal flipped
+signal restored
 @export var warnings_enabled := true
 var elapsed := -1.0
 var warning_time := 0.85
@@ -76,6 +77,7 @@ func _physics_process(delta: float) -> void:
 	warning.visible = warnings_enabled and elapsed < warning_time
 	if previous < warning_time and elapsed >= warning_time:
 		set_meta("walkable_surface", false)
+		remove_from_group("navigation_geometry")
 		flipped.emit()
 	if elapsed < warning_time:
 		rotation.z = 0.018 * sin(elapsed * 42.0)
@@ -89,6 +91,8 @@ func _physics_process(delta: float) -> void:
 		rotation.z = 0.0
 		elapsed = -1.0
 		set_meta("walkable_surface", true)
+		add_to_group("navigation_geometry")
+		restored.emit()
 
 func _exit_tree() -> void:
 	if is_instance_valid(alarm):

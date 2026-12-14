@@ -209,11 +209,11 @@ func _ready() -> void:
 		if falling.player.health.health < before_fall: break
 		await get_tree().physics_frame
 	await frames(3)
-	check("Area-external fall costs exactly thirty HP despite immunity and shield",not falling.fallen and is_equal_approx(falling.player.health.health,before_fall-30) and falling.player.position.y > -1)
+	check("Area-external fall costs exactly twenty HP despite immunity and shield",not falling.fallen and is_equal_approx(falling.player.health.health,before_fall-20) and falling.player.position.y > -1)
 	await frames(45)
-	check("one fall cannot charge repeated HP penalties",is_equal_approx(falling.player.health.health,before_fall-30))
+	check("one fall cannot charge repeated HP penalties",is_equal_approx(falling.player.health.health,before_fall-20))
 	await capture("fall-recovered")
-	falling.player.health.health = 25
+	falling.player.health.health = 15
 	falling.player.position = Vector3(130,3,0)
 	for tick in 180:
 		if falling.fallen: break

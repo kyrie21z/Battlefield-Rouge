@@ -195,7 +195,7 @@ func _test_realm_hud_integration() -> void:
 	_check("RealmHUD transition suppression stops heartbeat and clears vignette immediately",
 		not feedback.low_hp and not feedback.heartbeat.playing and not hurt.visible)
 	await _seconds(0.38)
-	_check("RealmHUD transition suppression fades low_health_alpha back to 0",
+	_check("RealmHUD transition keeps low_health_alpha cleared at 0",
 		feedback.low_health_alpha == 0.0)
 	room.transitioning = false
 	await _seconds(0.06)

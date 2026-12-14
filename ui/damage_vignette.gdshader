@@ -29,7 +29,7 @@ void fragment() {
 	final_rgb = mix(final_rgb, obsidian_rim_tint, outer_rim * low_weight * (0.35 + 0.30 * critical_strength));
 
 	float facet_alpha = 0.0;
-	if (critical_strength > 0.001 && low_hp_strength > 0.001) {
+	if (critical_strength > 0.001 && low_hp_strength > 0.001 && dist > 0.84) {
 		float rim_band = smoothstep(0.84, 1.24, dist);
 		float angle = atan(from_centre.y, from_centre.x);
 		float sector = abs(fract(angle * (6.0 / 3.14159265) + 0.5) - 0.5) * 2.0;

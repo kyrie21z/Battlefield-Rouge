@@ -1,6 +1,6 @@
 class_name SlothChargeMage
 extends Enemy
-## Stationary caster. Its single shot becomes independent when it leaves the staff.
+## Advances along NavMesh into visible range, then holds ground to charge an independent homing orb.
 
 const CHARGE_SECONDS := 6.0
 const IMPACT_DAMAGE := 50.0

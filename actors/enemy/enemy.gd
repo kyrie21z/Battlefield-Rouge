@@ -271,6 +271,14 @@ func _notification(what: int) -> void:
 	if what == NOTIFICATION_READY:
 		ensure_hit_reaction()
 		_apply_ground_nav_defaults()
+		_ensure_counter_driver()
+		if not is_equal_approx(realm_tempo_scale, 1.0):
+			set_realm_tempo(realm_tempo_scale)
+		if not is_equal_approx(edict_haste_scale, 1.0):
+			apply_edict_haste(edict_haste_scale)
+		if _elite_pending:
+			_elite_pending = false
+			_finalize_elite()
 
 
 func _apply_ground_nav_defaults() -> void:
@@ -283,14 +291,6 @@ func _apply_ground_nav_defaults() -> void:
 		_agent.path_height_offset = maxf(_agent.path_height_offset, 0.5)
 		_agent.path_desired_distance = maxf(_agent.path_desired_distance, 0.6)
 		_agent.target_desired_distance = maxf(_agent.target_desired_distance, 0.6)
-		_ensure_counter_driver()
-		if not is_equal_approx(realm_tempo_scale, 1.0):
-			set_realm_tempo(realm_tempo_scale)
-		if not is_equal_approx(edict_haste_scale, 1.0):
-			apply_edict_haste(edict_haste_scale)
-		if _elite_pending:
-			_elite_pending = false
-			_finalize_elite()
 
 
 ## Every actor that has not authored its own HitReaction gets the shared one, so
@@ -637,13 +637,13 @@ func _find_firing_position() -> bool:
 			continue
 		if _firing_board != null and _firing_board.is_taken(point, seek_spacing, self):
 			continue
-		if not FiringPositionBoard.is_path_reachable(map, global_position, point):
-			continue
 		var query := PhysicsRayQueryParameters3D.create(point + Vector3.UP * eye_height, aim, CollisionLayers.WORLD)
 		rays += 1
 		if not get_world_3d().direct_space_state.intersect_ray(query).is_empty():
 			continue
-		var nav_path := NavigationServer3D.map_get_path(map, global_position, point, true)
+		var nav_path := FiringPositionBoard.reachable_path(map, global_position, point)
+		if nav_path.is_empty():
+			continue
 		var score := FiringPositionBoard.path_length(nav_path) if nav_path.size() >= 2 \
 			else Vector2(point.x - global_position.x, point.z - global_position.z).length()
 		if _cover_near(point):

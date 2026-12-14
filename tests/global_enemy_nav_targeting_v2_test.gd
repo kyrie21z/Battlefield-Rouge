@@ -489,6 +489,48 @@ func _run_dynamic_flip_tile_rebake() -> void:
 	stage.queue_free()
 	await _frames(3)
 
+	# P0 #2 regression: fear_2 broken-crossing FlipTiles intentionally start excluded from navigation_geometry
+	# and must remain excluded after flipping and restoring.
+	var stage2 := load("res://maps/realms/fear_2.tscn").instantiate() as RealmStage
+	add_child(stage2)
+	await _frames(4)
+	_freeze_player(stage2.player)
+	for enemy in stage2.enemies:
+		if is_instance_valid(enemy):
+			enemy.set_physics_process(false)
+	var realm2 := stage2.geometry as FearRealm
+	var tile2 := realm2.tiles[0]
+	_check("fear_2 broken-crossing FlipTile starts excluded from navigation_geometry",
+		not tile2.is_in_group("navigation_geometry"))
+	tile2.trigger()
+	await _frames(85)
+	await _frames(195)
+	_check("fear_2 broken-crossing FlipTile stays excluded from navigation_geometry after restore",
+		not tile2.is_in_group("navigation_geometry") and bool(tile2.get_meta("walkable_surface")))
+	stage2.queue_free()
+	await _frames(3)
+
+	# P0 #1 regression: flying and boss Enemy subclasses must still run shared NOTIFICATION_READY hooks.
+	var wisp := preload("res://actors/enemy/fear/fear_wisp.tscn").instantiate() as FearWisp
+	wisp.dormant = true
+	wisp.set_realm_tempo(1.30)
+	wisp.apply_edict_haste(1.20)
+	add_child(wisp)
+	await _frames(2)
+	_check("Flying Enemy subclass still initializes CounterStatusDriver, tempo, and edict haste",
+		is_instance_valid(wisp._counter_driver)
+		and is_instance_valid(wisp._affix_driver)
+		and wisp.health.before_damage.is_connected(wisp._on_counter_before_damage)
+		and wisp.run_speed > FearWisp.SPEED * 1.3,
+		"driver=%s affix=%s connected=%s speed=%.2f" % [
+			is_instance_valid(wisp._counter_driver),
+			is_instance_valid(wisp._affix_driver),
+			wisp.health.before_damage.is_connected(wisp._on_counter_before_damage),
+			wisp.run_speed,
+		])
+	wisp.queue_free()
+	await _frames(2)
+
 
 func _flat_dist(a: Vector3, b: Vector3) -> float:
 	return Vector2(a.x - b.x, a.z - b.z).length()

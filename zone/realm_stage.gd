@@ -2831,6 +2831,8 @@ func _wire_dynamic_navigation_sources() -> void:
 	if not is_instance_valid(geometry):
 		return
 	for node in geometry.find_children("*", "", true, false):
+		if not node.is_in_group("navigation_geometry"):
+			continue
 		if node.has_signal("flipped"):
 			var on_flip := Callable(self, "request_navigation_rebake")
 			if not node.is_connected("flipped", on_flip):

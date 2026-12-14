@@ -2,7 +2,7 @@ class_name RealmVoid
 extends Node3D
 ## 四领域共用的坠落边界。
 ##
-## 玩家掉出战场：扣固定的 30 点真实生命，并送回上一次站得稳的位置；扣到 0 才死。
+## 玩家掉出战场：扣固定的 20 点真实生命，并送回上一次站得稳的位置；扣到 0 才死。
 ## 其它角色（敌人）掉出去：直接死亡——走 environmental_fatal，绕过护盾、无敌与
 ## 伤害缓冲，因此不会出现"掉下去还活着"的敌人。
 ##
@@ -12,7 +12,7 @@ extends Node3D
 signal recovered
 signal fatal_fall(body: Node3D)
 
-const FALL_DAMAGE := 30.0
+const FALL_DAMAGE := 20.0
 ## 安全点复检间隔：每 0.15 秒确认一次脚下是否仍然有稳定支撑。
 const SAFE_CHECK_INTERVAL := 0.15
 

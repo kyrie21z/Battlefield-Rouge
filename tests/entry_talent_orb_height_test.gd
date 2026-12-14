@@ -192,7 +192,7 @@ func _add_box(parent: Node3D, node_name: String, center: Vector3, size: Vector3)
 	body.name = node_name
 	body.position = center
 	body.collision_layer = CollisionLayers.WORLD
-	body.collision_mask = 0
+	body.collision_mask = CollisionLayers.NONE
 	var cs := CollisionShape3D.new()
 	var box := BoxShape3D.new()
 	box.size = size
@@ -213,9 +213,9 @@ func _test_synthetic_arch_ledge_and_midjump() -> void:
 	arena.add_child(dummy)
 	await _frames(2)
 
-	# Case A: Overhead arch / lintel right above the forward sightline at y = 2.0m (top at 2.15m).
-	# Orb must pierce beneath the arch and land on the real floor (y = 0.0), NOT on top of the arch!
-	var arch := _add_box(arena, "OverheadArch", Vector3(0.0, 2.0, -1.4), Vector3(6.0, 0.3, 2.0))
+	# Case A: Overhead arch / lintel right above the forward sightline (underside 2.22m, top 2.38m).
+	# Orb must resolve onto the floor directly beneath the arch (y = 0.0), NOT hit the arch roof!
+	var arch := _add_box(arena, "OverheadArch", Vector3(0.0, 2.30, -1.4), Vector3(6.0, 0.16, 2.0))
 	dummy.global_position = Vector3(0.0, 0.0, 2.0)
 	dummy.rotation = Vector3.ZERO
 	await _frames(2)

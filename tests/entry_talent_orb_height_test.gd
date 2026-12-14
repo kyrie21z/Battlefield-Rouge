@@ -289,6 +289,10 @@ func _test_all_realms_interior_clear_height_cap() -> void:
 		if stage.geometry != null and stage.geometry.has_method("spawn_points"):
 			for sp in stage.geometry.call("spawn_points"):
 				points.append(sp)
+		if points.is_empty() and stage.geometry != null and stage.geometry.has_method("wave_spawn_points"):
+			for sp in stage.geometry.call("wave_spawn_points"):
+				points.append(sp)
+		var tested_points := 0
 		var worst_dy := -999.0
 		var worst_desc := ""
 		for pt in points:
@@ -296,6 +300,7 @@ func _test_all_realms_interior_clear_height_cap() -> void:
 			var p_floor := _player_floor_y(stage, p)
 			if absf(p_floor - pt.y) > 0.5:
 				continue
+			tested_points += 1
 			p.position.y = p_floor + 0.02
 			for yaw_deg in [0.0, 45.0, -45.0, 90.0, -90.0, 180.0]:
 				p.rotation.y = deg_to_rad(yaw_deg)
@@ -304,8 +309,8 @@ func _test_all_realms_interior_clear_height_cap() -> void:
 				if dy > worst_dy:
 					worst_dy = dy
 					worst_desc = "pt=%s yaw=%.0f src=%s gy=%.2f p_floor=%.2f" % [pt, yaw_deg, res["source"], float(res["ground_y"]), p_floor]
-		_check(worst_dy <= MAX_REACHABLE_UP_Y + 0.05,
-			"interior/%s all room spawn points keep clear-orb dY <= 0.50m (worst=%.3f: %s)"
-			% [entry["name"], worst_dy, worst_desc])
+		_check(tested_points > 0 and worst_dy <= MAX_REACHABLE_UP_Y + 0.05,
+			"interior/%s all %d room spawn points keep clear-orb dY <= 0.50m (worst=%.3f: %s)"
+			% [entry["name"], tested_points, worst_dy, worst_desc])
 		stage.queue_free()
 		await _frames(2)

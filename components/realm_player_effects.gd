@@ -195,6 +195,9 @@ func _refresh() -> void:
 		monochrome = maxf(monochrome, clampf(float(entry.get("monochrome", 0.0)), 0.0, 1.0))
 		reload = minf(reload, clampf(float(entry.get("reload_multiplier", 1.0)), 0.05, 1.0))
 		cooldown = maxf(cooldown, clampf(float(entry.get("cooldown_multiplier", 1.0)), 1.0, 10.0))
+	if lethargy_active:
+		dash_blocked = false
+		dash_distance_multiplier = 1.0
 	if is_instance_valid(player):
 		if effects.is_empty():
 			if not _last_stats.is_empty():

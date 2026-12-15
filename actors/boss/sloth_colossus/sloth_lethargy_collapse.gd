@@ -31,6 +31,7 @@ var hit_player := false
 var broken_by_dash := false
 
 var _effect_source := StringName()
+var _base_telegraph := TELEGRAPH_TIME_PHASE1
 var _seal_disc: MeshInstance3D
 var _seal_mat: ShaderMaterial
 var _boundary_ring: MeshInstance3D
@@ -52,9 +53,8 @@ func _init() -> void:
 
 
 func telegraph_duration() -> float:
-	var base := TELEGRAPH_TIME_PHASE2 if (is_instance_valid(caster) and caster.boss_phase >= 2) else TELEGRAPH_TIME_PHASE1
 	var windup := caster.boon_windup_scale if is_instance_valid(caster) else 1.0
-	return base * windup
+	return _base_telegraph * windup
 
 
 func effective_tempo() -> float:
@@ -65,6 +65,7 @@ func effective_tempo() -> float:
 
 func _ready() -> void:
 	_effect_source = StringName("sloth_lethargy_%d" % get_instance_id())
+	_base_telegraph = TELEGRAPH_TIME_PHASE2 if (is_instance_valid(caster) and caster.boss_phase >= 2) else TELEGRAPH_TIME_PHASE1
 	var parent := get_parent()
 	if parent != null:
 		global_position.y = BoonVfxStyle.surface_y(parent, global_position, 0.04)
@@ -266,6 +267,7 @@ func _physics_process(delta: float) -> void:
 			queue_free()
 			return
 		if caster.boon_time_scale <= 0.0 or caster.boon_stunned:
+			_sync_warning_visibility()
 			return
 		delta *= caster.boon_time_scale * effective_tempo()
 

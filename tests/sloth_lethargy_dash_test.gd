@@ -230,6 +230,55 @@ func _run() -> void:
 			break
 		await get_tree().physics_frame
 
+	# 4b) High-tempo kind 2 -> kind 6 transition regression: lingering colossus_ray
+	# (dash_distance_multiplier=0.65) must NOT shorten or block Shift during Lethargy.
+	await _frames(35)
+	player.global_position = Vector3(0.0, 0.1, 4.0)
+	player.velocity = Vector3.ZERO
+	player.rotation = Vector3.ZERO
+	player.health.health = player.health.max_health
+	boss.lethargy_cooldown_left = 0.0
+	boss.last_attack_kind = -1
+	await _frames(6)
+	player.set_realm_effect(&"colossus_ray_residual", {
+		"duration": 1.2,
+		"move_multiplier": 0.45,
+		"dash_distance_multiplier": 0.65,
+	})
+	_check("Lingering ray shortens dash before Lethargy (0.65x)",
+		is_equal_approx(player.realm_effects.dash_distance_multiplier, 0.65))
+	boss.start_attack(6)
+	var collapse_ray: SlothLethargyCollapse = null
+	for _i in 65:
+		await get_tree().physics_frame
+		collapse_ray = _find_live_collapse(room)
+		if collapse_ray != null:
+			break
+	_check("Lethargy overrides lingering ray dash penalty to full 1.0x and unblocked Shift",
+		collapse_ray != null
+		and player.is_lethargic()
+		and not player.realm_effects.dash_blocked
+		and is_equal_approx(player.realm_effects.dash_distance_multiplier, 1.0))
+	if collapse_ray != null:
+		var tap_origin := player.global_position
+		var hp_before_tap := player.health.health
+		player.dash.try_dash()
+		await _frames(14)
+		var tap_dist := Vector2(player.global_position.x - tap_origin.x, player.global_position.z - tap_origin.z).length()
+		_check("Tap-Shift under Lethargy + residual ray covers full un-slowed distance (%.2fm >= 4.5m)" % tap_dist,
+			tap_dist >= 4.5)
+		for _i in 120:
+			if is_instance_valid(collapse_ray) and collapse_ray.detonated:
+				break
+			await get_tree().physics_frame
+		_check("Tap-Shift clears 3.8m seal with 0 damage despite residual ray (HP %.0f)" % player.health.health,
+			is_equal_approx(player.health.health, hp_before_tap) and not collapse_ray.hit_player)
+		for _i in 45:
+			if not is_instance_valid(boss.active_attack):
+				break
+			await get_tree().physics_frame
+	player.clear_realm_effect(&"colossus_ray_residual")
+
 	# 5) Late Shift i-frame dodge: even inside 3.8m radius right as collapse detonates,
 	# dash_invulnerable prevents damage.
 	await _frames(35)

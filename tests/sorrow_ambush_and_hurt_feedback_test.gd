@@ -31,7 +31,7 @@ func _frames(count: int) -> void:
 func _make_floor() -> StaticBody3D:
 	var body := StaticBody3D.new()
 	body.collision_layer = CollisionLayers.WORLD
-	body.collision_mask = 0
+	body.collision_mask = CollisionLayers.NONE
 	var shape := CollisionShape3D.new()
 	var box := BoxShape3D.new()
 	box.size = Vector3(60.0, 1.0, 60.0)

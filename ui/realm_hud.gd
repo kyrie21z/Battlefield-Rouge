@@ -1199,8 +1199,6 @@ func _apply_settings() -> void:
 		hurt_feedback.reduced_motion = settings.reduced_motion
 	if is_instance_valid(stage) and is_instance_valid(stage.player):
 		stage.player.reduced_motion = settings.reduced_motion
-	if is_instance_valid(stage) and is_instance_valid(stage.player):
-		stage.player.reduced_motion = settings.reduced_motion
 
 
 ## 沉睡共鸣（Q）的"子弹时间"观感。components 只发信号，屏幕效果归 UI 层。

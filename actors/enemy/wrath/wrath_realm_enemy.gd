@@ -115,11 +115,11 @@ func _physics_process(delta: float) -> void:
 		_boon_move_and_slide()
 		return
 	if _impact_left > 0:
-		_impact_left -= delta
 		velocity.x = _impact_velocity.x
 		velocity.z = _impact_velocity.z
 		_impact_velocity = _impact_velocity.move_toward(Vector3.ZERO, IMPACT_DECAY * delta)
 		_boon_move_and_slide()
+		_impact_left = maxf(0.0, _impact_left - delta)
 		return
 	var offset := target.global_position - global_position
 	var flat := Vector3(offset.x, 0, offset.z)
@@ -334,7 +334,7 @@ func _process_reader(delta: float, flat: Vector3) -> void:
 			return
 		# 连发中：不再走前摇，直接补下一发；打完一轮进冷却。
 		if paper_torn and _burst_left > 0:
-			if distance > READER_FIRE_MAX or not _line_clear(target.global_position + Vector3.UP):
+			if distance > READER_FIRE_MAX or not _has_reader_sight():
 				_burst_left = 0
 				attack_phase = Attack.APPROACH
 				return
@@ -350,7 +350,7 @@ func _process_reader(delta: float, flat: Vector3) -> void:
 		visual.set_cast(1.0 if warnings_enabled else 0.0)
 		if attack_left <= 0.0:
 			visual.set_cast(0.0)
-			if distance > READER_FIRE_MAX or not _line_clear(target.global_position + Vector3.UP):
+			if distance > READER_FIRE_MAX or not _has_reader_sight():
 				attack_phase = Attack.APPROACH
 				return
 			_fire_reader_bolt()
@@ -388,15 +388,22 @@ func _fire_reader_bolt() -> void:
 	if not is_instance_valid(target):
 		return
 	var chest := global_position + Vector3.UP * 1.3
-	var aim := target.global_position + Vector3.UP * 0.9
+	var space := get_world_3d().direct_space_state
 	var origin := visual.muzzle_position() if is_instance_valid(visual) else global_position + Vector3.UP * 1.15
-	if chest.distance_squared_to(aim) <= chest.distance_squared_to(origin):
+	var default_aim := target.global_position + Vector3.UP * 0.9
+	if chest.distance_squared_to(default_aim) <= chest.distance_squared_to(origin):
 		origin = chest
 	else:
-		var wall_hit := get_world_3d().direct_space_state.intersect_ray(
+		var wall_hit := space.intersect_ray(
 			PhysicsRayQueryParameters3D.create(chest, origin, CollisionLayers.WORLD))
 		if not wall_hit.is_empty():
 			origin = (wall_hit["position"] as Vector3) + (wall_hit["normal"] as Vector3) * 0.08
+	var aim := default_aim
+	for aim_h: float in [0.9, 1.35, 1.65]:
+		var candidate := target.global_position + Vector3.UP * aim_h
+		if space.intersect_ray(PhysicsRayQueryParameters3D.create(origin, candidate, CollisionLayers.WORLD)).is_empty():
+			aim = candidate
+			break
 	var direction := (aim - origin).normalized()
 	var bolt := Projectile.spawn(get_parent(), origin, direction, self,
 		READER_SHOT_DAMAGE * realm_damage_scale, READER_SHOT_SPEED,

@@ -436,5 +436,85 @@ func _test_targeting_cover_peek_and_last_known() -> void:
 		"pos=%s state=%d" % [str(grunt.global_position), grunt.state])
 	grunt.queue_free()
 
+	# 5c. P1-1 regression: Re-arming the same SpiteStatus twice on a surviving enemy never leaks ENEMIES mask.
+	var reuse_target := preload("res://actors/enemy/wrath/wrath_realm_enemy.tscn").instantiate() as WrathRealmEnemy
+	reuse_target.variant = WrathRealmEnemy.Variant.ACCUMULATOR
+	reuse_target.use_slag_boundary = true
+	reuse_target.position = Vector3(0.0, 0.06, 15.0)
+	stage.add_child(reuse_target)
+	reuse_target.setup(player, [], stage._firing_board)
+	reuse_target.set_physics_process(false)
+	var reused_spite := SpiteStatus.new()
+	reuse_target.add_child(reused_spite)
+	reused_spite.arm(reuse_target, Vector3.RIGHT, 10.0, 0.2, {"source": player})
+	var mask_armed1 := (reuse_target.collision_mask & CollisionLayers.ENEMIES) != 0
+	reused_spite.cancel()
+	var mask_after1 := (reuse_target.collision_mask & CollisionLayers.ENEMIES) == 0
+	reused_spite.arm(reuse_target, Vector3.LEFT, 10.0, 0.2, {"source": player})
+	var mask_armed2 := (reuse_target.collision_mask & CollisionLayers.ENEMIES) != 0
+	reused_spite.cancel()
+	var mask_after2 := (reuse_target.collision_mask & CollisionLayers.ENEMIES) == 0
+	_check("SpiteStatus re-arm on same enemy restores ENEMIES mask cleanly every time",
+		mask_armed1 and mask_after1 and mask_armed2 and mask_after2,
+		"a1=%s c1=%s a2=%s c2=%s" % [str(mask_armed1), str(mask_after1), str(mask_armed2), str(mask_after2)])
+	reuse_target.queue_free()
+
+	# 5d. P1-2 regression: Grazing knockback on dry ground during Piercer RUSH immediately restores rim protection.
+	var graze_piercer := preload("res://actors/enemy/wrath/wrath_realm_enemy.tscn").instantiate() as WrathRealmEnemy
+	graze_piercer.variant = WrathRealmEnemy.Variant.PIERCER
+	graze_piercer.use_slag_boundary = true
+	graze_piercer.position = Vector3(-6.5, 0.06, 4.0)
+	stage.add_child(graze_piercer)
+	graze_piercer.setup(player, [], stage._firing_board)
+	player.global_position = Vector3(-6.5, 0.06, 14.0)
+	await _frames(2)
+	graze_piercer.attack_phase = WrathRealmEnemy.Attack.RUSH
+	graze_piercer.attack_left = 1.4
+	graze_piercer.locked_direction = Vector3(0.0, 0.0, 1.0)
+	# Sideways grazing knockback on dry ground (truncates stagger to 0.08s during RUSH).
+	graze_piercer.apply_impact(Vector3.RIGHT, 8.0, 0.25)
+	for _i in 45:
+		await _frames(1)
+		if graze_piercer.health.is_dead():
+			break
+	_check("Grazing knockback on dry ground does not let rushing Piercer suicide into lava",
+		not graze_piercer.health.is_dead() and not _inside_wrath1_pool(graze_piercer.global_position),
+		"dead=%s pos=%s phase=%d" % [str(graze_piercer.health.is_dead()), str(graze_piercer.global_position), graze_piercer.attack_phase])
+	graze_piercer.queue_free()
+
+	# 5e. P1-3 regression: Reader behind 1.15m waist-high cover fires over it instead of windup-cancel looping.
+	var low_wall := StaticBody3D.new()
+	low_wall.collision_layer = CollisionLayers.WORLD
+	low_wall.collision_mask = CollisionLayers.NONE
+	low_wall.position = Vector3(0.0, 0.575, 4.0)
+	var lw_col := CollisionShape3D.new()
+	var lw_box := BoxShape3D.new()
+	lw_box.size = Vector3(6.0, 1.15, 0.4)
+	lw_col.shape = lw_box
+	low_wall.add_child(lw_col)
+	stage.add_child(low_wall)
+	var cover_reader := preload("res://actors/enemy/wrath/wrath_realm_enemy.tscn").instantiate() as WrathRealmEnemy
+	cover_reader.variant = WrathRealmEnemy.Variant.READER
+	cover_reader.use_slag_boundary = true
+	cover_reader.position = Vector3(0.0, 0.06, 1.5)
+	stage.add_child(cover_reader)
+	cover_reader.setup(player, [], stage._firing_board)
+	player.global_position = Vector3(0.0, 0.06, 6.8)
+	await _frames(3)
+	var low_blocked := not cover_reader._line_clear(player.global_position + Vector3.UP)
+	var multi_clear := cover_reader._has_reader_sight()
+	var fired_bolt := false
+	for _i in 90:
+		await _frames(1)
+		if cover_reader.attack_phase == WrathRealmEnemy.Attack.RECOVER:
+			fired_bolt = true
+			break
+	_check("Wrath Reader fires over 1.15m waist-high cover instead of windup-cancel looping",
+		low_blocked and multi_clear and fired_bolt,
+		"low_blocked=%s multi_clear=%s fired=%s phase=%d" % [
+			str(low_blocked), str(multi_clear), str(fired_bolt), cover_reader.attack_phase])
+	cover_reader.queue_free()
+	low_wall.queue_free()
+
 	stage.queue_free()
 	await _frames(4)

@@ -162,6 +162,9 @@ var _sep_cache_frame := -10
 var _sep_sphere: SphereShape3D
 var _nav_recover_capsule: CapsuleShape3D
 var _boundary_probe_capsule: CapsuleShape3D
+var _off_nav_goal_cache := Vector3.ZERO
+var _off_nav_raw_cache := Vector3.INF
+var _off_nav_cache_frame := -20
 ## When true, self-driven movement collides with ENEMY_TERRAIN_BOUNDARY (lava/ramp curbs),
 ## while external knockback temporarily clears that mask so players can score trap kills.
 var terrain_boundary_enabled := false
@@ -433,12 +436,16 @@ func _sync_terrain_boundary_mask(delta: float) -> void:
 		_knockback_boundary_grace = maxf(_knockback_boundary_grace, 0.35)
 		return
 	if _knockback_boundary_grace > 0.0:
-		if is_on_floor():
-			_knockback_boundary_grace = maxf(0.0, _knockback_boundary_grace - delta)
+		var overlapping := _is_overlapping_terrain_boundary()
+		if is_on_floor() and not overlapping and _has_safe_floor_at(global_position):
+			_knockback_boundary_grace = 0.0
 		else:
-			_knockback_boundary_grace = maxf(_knockback_boundary_grace - delta * 0.25, 0.12)
-		collision_mask &= ~CollisionLayers.ENEMY_TERRAIN_BOUNDARY
-		return
+			if is_on_floor():
+				_knockback_boundary_grace = maxf(0.0, _knockback_boundary_grace - delta)
+			else:
+				_knockback_boundary_grace = maxf(_knockback_boundary_grace - delta * 0.25, 0.12)
+			collision_mask &= ~CollisionLayers.ENEMY_TERRAIN_BOUNDARY
+			return
 	if not terrain_boundary_enabled:
 		return
 	if (collision_mask & CollisionLayers.ENEMY_TERRAIN_BOUNDARY) != 0:
@@ -480,11 +487,11 @@ func _physics_process(delta: float) -> void:
 		_update_animation()
 		return
 	if _impact_left > 0.0:
-		_impact_left -= delta
 		velocity.x = _impact_velocity.x
 		velocity.z = _impact_velocity.z
 		_impact_velocity = _impact_velocity.move_toward(Vector3.ZERO, IMPACT_DECAY * delta)
 		_boon_move_and_slide()
+		_impact_left = maxf(0.0, _impact_left - delta)
 		return
 	if target == null:
 		_boon_move_and_slide()
@@ -1255,6 +1262,10 @@ func _resolve_nav_goal(raw: Vector3) -> Vector3:
 	if Vector2(snapped.x - raw.x, snapped.z - raw.z).length() <= 0.85 \
 			and absf(snapped.y - raw.y) <= 1.25:
 		return raw
+	var frame := Engine.get_physics_frames()
+	if _off_nav_raw_cache != Vector3.INF and frame - _off_nav_cache_frame < 6 \
+			and _off_nav_raw_cache.distance_squared_to(raw) <= 0.5625:
+		return _off_nav_goal_cache
 	# Target stands off-NavMesh (e.g. an isolated shortcut landing or inside lava):
 	# first trace along solid floor from target for a connected NavMesh entrance.
 	var dirs: Array[Vector3] = [
@@ -1282,6 +1293,9 @@ func _resolve_nav_goal(raw: Vector3) -> Vector3:
 				break
 			dist += 1.0
 		if ok and best_err <= 0.85:
+			_off_nav_raw_cache = raw
+			_off_nav_goal_cache = best
+			_off_nav_cache_frame = frame
 			return best
 	# Target is in a non-walkable hazard (such as lava) or airborne above a trench:
 	# pick the closest bank point on the NavMesh that is actually reachable from here.
@@ -1300,6 +1314,9 @@ func _resolve_nav_goal(raw: Vector3) -> Vector3:
 		if score < best_bank_score:
 			best_bank_score = score
 			best_bank = cand
+	_off_nav_raw_cache = raw
+	_off_nav_goal_cache = best_bank
+	_off_nav_cache_frame = frame
 	return best_bank
 
 

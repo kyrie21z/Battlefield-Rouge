@@ -20,8 +20,11 @@ static func spawn(parent: Node, world_position: Vector3) -> LavaTrapVfx:
 		return null
 	var vfx := LavaTrapVfx.new()
 	vfx.name = "LavaTrapVfx"
+	if parent is Node3D:
+		vfx.position = (parent as Node3D).to_local(world_position + Vector3(0.0, 0.14, 0.0))
 	parent.add_child(vfx)
 	vfx.global_position = world_position + Vector3(0.0, 0.14, 0.0)
+	vfx._play_sear_sfx()
 	return vfx
 
 
@@ -29,7 +32,6 @@ func _ready() -> void:
 	_build_ring()
 	_build_shards()
 	_build_flash()
-	_play_sear_sfx()
 
 
 func _process(delta: float) -> void:

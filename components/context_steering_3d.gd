@@ -71,13 +71,15 @@ func steer(body: CharacterBody3D, desired_dir: Vector3, params: Dictionary = {})
 	var frame := Engine.get_physics_frames()
 	var force_refresh := bool(params.get("force_refresh", false))
 	var stride := maxi(1, int(params.get("eval_stride", eval_stride)))
+	var obstacle_mask := int(params.get("obstacle_mask", CollisionLayers.WORLD | CollisionLayers.ENEMY_TERRAIN_BOUNDARY))
 	if not force_refresh and _cached_dir.length_squared() > 0.0001 \
 			and (frame - _last_eval_frame) < stride \
 			and _last_desired.dot(flat_desired) > 0.90 \
 			and not body.is_on_wall():
 		var cached_world := body.get_world_3d()
 		var cached_space := cached_world.direct_space_state if cached_world != null else null
-		if cached_space == null or not _has_immediate_dynamic_boundary(
+		var check_dynamic_boundary := (obstacle_mask & CollisionLayers.ENEMY_TERRAIN_BOUNDARY) != 0
+		if not check_dynamic_boundary or cached_space == null or not _has_immediate_dynamic_boundary(
 				cached_space,
 				body.global_position,
 				_cached_dir,
@@ -100,7 +102,6 @@ func steer(body: CharacterBody3D, desired_dir: Vector3, params: Dictionary = {})
 
 	var capsule_r := float(params.get("capsule_radius", GroundLocomotion3D.extract_body_capsule_radius(body, 0.40)))
 	var capsule_h := float(params.get("capsule_height", GroundLocomotion3D.extract_body_capsule_height(body, 1.80)))
-	var obstacle_mask := int(params.get("obstacle_mask", CollisionLayers.WORLD | CollisionLayers.ENEMY_TERRAIN_BOUNDARY))
 	var probe_dist := float(params.get("probe_distance", DEFAULT_PROBE_DISTANCE))
 	var ledge_dist := float(params.get("ledge_probe_distance", DEFAULT_LEDGE_PROBE_DISTANCE))
 	var check_ledge := bool(params.get("check_ledge_and_lava", true))
@@ -287,8 +288,10 @@ func steer(body: CharacterBody3D, desired_dir: Vector3, params: Dictionary = {})
 		else:
 			chosen = chosen.normalized()
 
-	# Smooth directional damping unless the chosen slot flips abruptly away from danger.
-	if _prev_dir.length_squared() > 0.0001 and _prev_dir.dot(chosen) > 0.25:
+	# Smooth directional damping unless the chosen slot flips abruptly away from danger
+	# or the forward primary slot just became hard-blocked (e.g. FlipTile opening).
+	if _prev_dir.length_squared() > 0.0001 and _prev_dir.dot(chosen) > 0.25 \
+			and last_danger[primary_slot] < DANGER_HARD_CUTOFF:
 		var blended := _prev_dir.lerp(chosen, SMOOTH_BLEND)
 		if blended.length_squared() > 0.0001:
 			chosen = blended.normalized()

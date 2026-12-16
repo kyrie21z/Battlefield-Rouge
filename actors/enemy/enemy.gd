@@ -169,6 +169,7 @@ var _off_nav_cache_frame := -20
 var _target_last_grounded_pos := Vector3.INF
 var _target_airborne_started_at := -1.0
 const AIRBORNE_BANK_FALLBACK_DELAY := 0.35
+const TACTICAL_ARRIVE_DISTANCE := 0.25
 const STANDALONE_ATTACK_TOKEN_META := &"_standalone_attack_token_pool"
 var _tactical_queries: TacticalQuery3D
 var _attack_tokens: AttackTokenPool
@@ -991,9 +992,17 @@ func _move_with_tactical_query(
 	_tactical_goal_age += delta
 
 	var target_pos := target.global_position
+	# If we truly arrived at the tactical spot yet are still in this helper (no LOS),
+	# drop the stale goal and hysteresis anchor immediately instead of ping-ponging
+	# back toward target_pos around a wide arrival radius.
+	if _tactical_goal != Vector3.INF and _flat_distance_to_point(_tactical_goal) <= TACTICAL_ARRIVE_DISTANCE:
+		_tactical_goal = Vector3.INF
+		_tactical_goal_age = 0.0
+		_tactical_query_cooldown = 0.0
+		_release_firing_position()
+
 	var goal_stale := _tactical_goal == Vector3.INF \
 		or _tactical_goal_age >= 2.2 \
-		or _flat_distance_to_point(_tactical_goal) <= 0.75 \
 		or (_tactical_last_target != Vector3.INF and _tactical_last_target.distance_to(target_pos) >= 3.5)
 
 	var map := _resolve_query_nav_map()
@@ -1020,10 +1029,21 @@ func _move_with_tactical_query(
 				_tactical_local_eval_frame = frame
 				_on_tactical_query_resolved(TacticalQuery3D.evaluate(req))
 
-	if _tactical_goal != Vector3.INF and _flat_distance_to_point(_tactical_goal) > 0.55:
-		_move_or_direct(_tactical_goal, speed)
-	else:
-		_move_or_direct(target_pos, speed)
+	if _tactical_goal != Vector3.INF:
+		var flat_to_goal := Vector3(_tactical_goal.x - global_position.x, 0.0, _tactical_goal.z - global_position.z)
+		var goal_dist := flat_to_goal.length()
+		if goal_dist > TACTICAL_ARRIVE_DISTANCE:
+			if goal_dist <= 0.75 and absf(_tactical_goal.y - global_position.y) <= 0.85:
+				# Inside NavigationAgent3D.target_desired_distance (0.55m), finish the
+				# final peek step via ContextSteering3D so the agent does not stall short
+				# of the actual LOS spot.
+				var move_vec := _steer_ground_velocity(flat_to_goal / goal_dist, speed)
+				velocity.x = move_vec.x
+				velocity.z = move_vec.z
+			else:
+				_move_or_direct(_tactical_goal, speed)
+			return
+	_move_or_direct(target_pos, speed)
 
 
 func _nav_path_length_to(goal: Vector3, max_end_gap := 1.45, max_end_height := 1.55) -> float:

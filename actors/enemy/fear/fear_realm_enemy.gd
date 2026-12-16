@@ -50,6 +50,9 @@ func _ready() -> void:
 	visual = $Model as FearRealmVisual
 	collision_layer = CollisionLayers.ENEMIES
 	collision_mask = CollisionLayers.WORLD | CollisionLayers.ACTORS
+	terrain_boundary_enabled = not is_boss and not is_flying
+	if terrain_boundary_enabled:
+		collision_mask |= CollisionLayers.ENEMY_TERRAIN_BOUNDARY
 	Events.enemy_registered.emit(self)
 	health.max_health = [65.0, 85.0, 115.0][variant]
 	health.health = health.max_health
@@ -210,6 +213,7 @@ func _physics_process(delta: float) -> void:
 	if not is_instance_valid(target) or (target.get_node_or_null("Health") != null and (target.get_node("Health") as Health).is_dead()):
 		attack_elapsed = -1.0
 		_release_watcher_lock()
+		_release_attack_token()
 		_line.hide()
 		_boon_move_and_slide()
 		return
@@ -315,7 +319,7 @@ func _can_pounce_target() -> bool:
 		var body_ray := PhysicsRayQueryParameters3D.create(
 			global_position + Vector3.UP * 0.45,
 			target.global_position + Vector3.UP * 0.45,
-			CollisionLayers.WORLD
+			_nav_obstacle_mask()
 		)
 		if not space.intersect_ray(body_ray).is_empty():
 			return false
@@ -345,7 +349,7 @@ func _abort_pounce_on_wall_impact() -> void:
 	for i in get_slide_collision_count():
 		var col := get_slide_collision(i)
 		var obj := col.get_collider() as CollisionObject3D
-		if obj == null or not (obj.collision_layer & CollisionLayers.WORLD):
+		if obj == null or not (obj.collision_layer & _nav_obstacle_mask()):
 			continue
 		var n := col.get_normal()
 		if absf(n.y) >= 0.45:
@@ -520,7 +524,7 @@ func try_blink() -> bool:
 	if toward.length() < 2.8:
 		return false
 	var point := global_position + toward.normalized() * minf(4.0, toward.length() - 2.2)
-	var wall := PhysicsRayQueryParameters3D.create(global_position + Vector3.UP, point + Vector3.UP, CollisionLayers.WORLD)
+	var wall := PhysicsRayQueryParameters3D.create(global_position + Vector3.UP, point + Vector3.UP, _nav_obstacle_mask())
 	if not get_world_3d().direct_space_state.intersect_ray(wall).is_empty():
 		return false
 	var ground := PhysicsRayQueryParameters3D.create(point + Vector3.UP * 2, point - Vector3.UP * 2, CollisionLayers.WORLD)
@@ -537,7 +541,7 @@ func try_blink() -> bool:
 	capsule.height = 1.9
 	clearance.shape = capsule
 	clearance.transform = Transform3D(Basis.IDENTITY, point + Vector3.UP)
-	clearance.collision_mask = CollisionLayers.WORLD | CollisionLayers.ACTORS | CollisionLayers.ENEMIES
+	clearance.collision_mask = _nav_obstacle_mask() | CollisionLayers.ACTORS | CollisionLayers.ENEMIES
 	clearance.exclude = _hitbox_rids
 	if not get_world_3d().direct_space_state.intersect_shape(clearance, 1).is_empty():
 		return false

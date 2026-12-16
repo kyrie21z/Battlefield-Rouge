@@ -359,6 +359,8 @@ static func evaluate(request: Dictionary) -> Dictionary:
 				remaining_rays
 			)
 			rays_used += int(los_res["rays"])
+			if bool(los_res.get("budget_exhausted", false)):
+				break
 			if not bool(los_res["clear"]):
 				continue
 
@@ -553,29 +555,31 @@ static func _check_muzzle_los(
 		if chest.distance_squared_to(target_torso) > chest.distance_squared_to(offset_muzzle):
 			use_muzzle_offset = true
 			muzzle = offset_muzzle
+	var seg := target_torso - muzzle
+	var seg_len := seg.length()
+	var needs_sweep := seg_len > 0.45
+	var needs_muzzle_ray := (not needs_sweep) and use_muzzle_offset
+	var needed_rays := (1 if use_muzzle_offset else 0) + 1 + (1 if (needs_sweep or needs_muzzle_ray) else 0)
+	if max_rays_left < needed_rays:
+		return {"clear": false, "rays": 0, "budget_exhausted": true}
+
 	var rays := 0
 
 	if use_muzzle_offset:
-		if rays >= max_rays_left:
-			return {"clear": false, "rays": rays}
 		var barrel_q := PhysicsRayQueryParameters3D.create(chest, muzzle, CollisionLayers.WORLD, exclude)
 		rays += 1
 		if not space.intersect_ray(barrel_q).is_empty():
-			return {"clear": false, "rays": rays}
+			return {"clear": false, "rays": rays, "budget_exhausted": false}
 
 	# Ensure eye/chest origin itself has clear sightline (protects legacy eye-origin shots).
-	if rays >= max_rays_left:
-		return {"clear": false, "rays": rays}
 	var eye_q := PhysicsRayQueryParameters3D.create(chest, target_torso, CollisionLayers.WORLD, exclude)
 	rays += 1
 	if not space.intersect_ray(eye_q).is_empty():
-		return {"clear": false, "rays": rays}
+		return {"clear": false, "rays": rays, "budget_exhausted": false}
 
-	# Symmetric sphere sweep from real muzzle (+0.6m forward) to target torso when
-	# budget permits to reject grazed wall/pillar corners and low railings.
-	var seg := target_torso - muzzle
-	var seg_len := seg.length()
-	if rays < max_rays_left and seg_len > 0.45:
+	# Symmetric sphere sweep from real muzzle (+0.6m forward) to target torso to reject
+	# grazed wall/pillar corners and low railings. Fail-closed via `needed_rays` above.
+	if needs_sweep:
 		var trim := minf(0.18, seg_len * 0.10)
 		var sweep_shape := SphereShape3D.new()
 		sweep_shape.radius = 0.10
@@ -590,14 +594,14 @@ static func _check_muzzle_los(
 		rays += 1
 		var fractions := space.cast_motion(sweep_q)
 		if fractions.size() >= 2 and float(fractions[0]) < 0.99:
-			return {"clear": false, "rays": rays}
-	elif use_muzzle_offset and rays < max_rays_left:
+			return {"clear": false, "rays": rays, "budget_exhausted": false}
+	elif needs_muzzle_ray:
 		var muzzle_q := PhysicsRayQueryParameters3D.create(muzzle, target_torso, CollisionLayers.WORLD, exclude)
 		rays += 1
 		if not space.intersect_ray(muzzle_q).is_empty():
-			return {"clear": false, "rays": rays}
+			return {"clear": false, "rays": rays, "budget_exhausted": false}
 
-	return {"clear": true, "rays": rays}
+	return {"clear": true, "rays": rays, "budget_exhausted": false}
 
 
 static func _path_length(path: PackedVector3Array) -> float:

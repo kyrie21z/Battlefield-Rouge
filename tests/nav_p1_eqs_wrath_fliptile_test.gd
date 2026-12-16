@@ -162,6 +162,16 @@ func _test_tactical_query_3d_core() -> void:
 		not bool(los_bad["clear"]),
 		"rays=%d" % int(los_bad["rays"])
 	)
+	# Fail-closed budget test: a clear stance requiring 3 rays (+0.6m barrel + eye + sweep)
+	# MUST fail-closed when max_rays_left == 2 instead of skipping muzzle sweep and returning clear=true.
+	var clear_stance := Vector3(5.3, 3.2, 4.2)
+	var los_budget_2 := TacticalQuery3D._check_muzzle_los(space, clear_stance, target_torso, 1.35, 0.60, [], 2)
+	var los_budget_3 := TacticalQuery3D._check_muzzle_los(space, clear_stance, target_torso, 1.35, 0.60, [], 3)
+	_check(
+		"TacticalQuery3D._check_muzzle_los fails closed when remaining ray budget < required full check (2 vs 3)",
+		not bool(los_budget_2["clear"]) and bool(los_budget_2.get("budget_exhausted", false)) and int(los_budget_2["rays"]) == 0 and bool(los_budget_3["clear"]) and int(los_budget_3["rays"]) == 3,
+		"b2=%s b3=%s" % [str(los_budget_2), str(los_budget_3)]
+	)
 
 	# Verify 3D evaluation on upper balcony is NOT blocked by lower-floor claim at same XZ.
 	var upper_req := {
@@ -313,6 +323,41 @@ func _test_four_realm_pillar_flanking() -> void:
 		)
 		actor.queue_free()
 		await _frames(2)
+
+	# Verify _move_with_tactical_query pushes all the way inside 0.40m without ping-ponging back
+	# to target_pos, and clears stale goal + hysteresis anchor once truly arrived (<= 0.25m) without LOS.
+	var peek_actor := WRATH_ENEMY_SCENE.instantiate() as WrathRealmEnemy
+	peek_actor.variant = WrathRealmEnemy.Variant.READER
+	peek_actor.opening_delay = 99.0
+	peek_actor.position = Vector3(2.2, 0.1, 4.0)
+	arena.add_child(peek_actor)
+	peek_actor.set_physics_process(false)
+	peek_actor.set_steering_serial(10)
+	peek_actor.bind_navigation_map(nav_map)
+	peek_actor.set_tactical_context(query_queue, token_pool)
+	peek_actor.setup(player, [], board)
+	NavigationServer3D.map_force_update(nav_map)
+	await _frames(2)
+	var goal_right := Vector3(2.6, 0.1, 4.0) # 0.40m to the +X side (away from player at x=0, z=-6.5)
+	peek_actor._tactical_goal = goal_right
+	peek_actor.firing_position = goal_right
+	board.claim(peek_actor, goal_right)
+	peek_actor._tactical_query_cooldown = 1.0
+	peek_actor._move_with_tactical_query(1.0 / 60.0, 3.0, 10.0, 4.0, 13.0, 1.30, 0.60, 0.90)
+	var peek_vel_x := peek_actor.velocity.x
+	var pushed_toward_goal := peek_vel_x > 1.5 and peek_vel_x > absf(peek_actor.velocity.z)
+	# Now stand within TACTICAL_ARRIVE_DISTANCE (0.18m <= 0.25m) still without LOS -> must clear stale goal & anchor.
+	peek_actor.position = Vector3(2.42, 0.1, 4.0)
+	peek_actor._tactical_query_cooldown = 1.0
+	peek_actor._move_with_tactical_query(1.0 / 60.0, 3.0, 10.0, 4.0, 13.0, 1.30, 0.60, 0.90)
+	var cleared_on_arrival := peek_actor.get_tactical_goal() == Vector3.INF and peek_actor.firing_position == Vector3.INF
+	_check(
+		"_move_with_tactical_query completes final 0.40m peek without ping-pong and clears stale anchor at <= 0.25m",
+		pushed_toward_goal and cleared_on_arrival,
+		"peek_vel_x=%.2f goal=%s fp=%s" % [peek_vel_x, str(peek_actor.get_tactical_goal()), str(peek_actor.firing_position)]
+	)
+	peek_actor.queue_free()
+	await _frames(2)
 
 	await _free_arena_nav(arena, nav_info)
 
@@ -571,33 +616,53 @@ func _test_fear_fliptile_instant_avoidance_and_multi_region() -> void:
 				obs != null and not obs.avoidance_enabled and barrier != null and barrier.collision_layer == CollisionLayers.NONE
 			)
 
-			# Place a test enemy standing on the solid bridge segment right before the tile (z = 7.5),
-			# primed with a cached forward steering direction toward -Z (onto the tile at z = 5.0).
-			var body := CharacterBody3D.new()
-			var col := CollisionShape3D.new()
-			var cap := CapsuleShape3D.new()
-			cap.radius = 0.40
-			cap.height = 1.80
-			col.shape = cap
-			col.position.y = 0.90
-			body.add_child(col)
-			body.collision_layer = CollisionLayers.ENEMIES
-			body.collision_mask = CollisionLayers.WORLD | CollisionLayers.ENEMY_TERRAIN_BOUNDARY
-			body.position = Vector3(0.0, 0.05, 7.35)
-			stage.add_child(body)
-			GroundLocomotion3D.configure_body(body, false)
-			var steering := ContextSteering3D.new(0)
-			steering.eval_stride = 4 # deliberately long stride to verify same-frame cache invalidation!
+			# Place REAL FearRealmEnemy instances (FALLER & TREMBLER) on the solid bridge segment
+			# right before tiles[0] (z=5.0, barrier begins at z=6.98):
+			# - z = 7.70 tests barrier detection while 0.75m WORLD floor ray still hits solid bridge (z=6.95)
+			# - z = 7.35 tests close-edge sealing via real _steer_ground_velocity() & _nav_obstacle_mask()
+			var faller := FEAR_ENEMY_SCENE.instantiate() as FearRealmEnemy
+			faller.variant = FearRealmEnemy.Variant.FALLER
+			faller.opening_delay = 99.0
+			faller.position = Vector3(0.0, 0.05, 7.70)
+			stage.add_child(faller)
+			faller.set_physics_process(false)
+			faller.set_steering_serial(0)
+			faller.bind_navigation_map(nav_map)
+			faller.setup(stage.player, [], stage._firing_board)
+			faller._ensure_steering().eval_stride = 4 # long stride to verify same-frame cache break!
+
+			var trembler := FEAR_ENEMY_SCENE.instantiate() as FearRealmEnemy
+			trembler.variant = FearRealmEnemy.Variant.TREMBLER
+			trembler.opening_delay = 99.0
+			trembler.position = Vector3(0.0, 0.05, 7.35)
+			stage.add_child(trembler)
+			trembler.set_physics_process(false)
+			trembler.set_steering_serial(1)
+			trembler.bind_navigation_map(nav_map)
+			trembler.setup(stage.player, [], stage._firing_board)
+
+			trembler.set_tactical_context(stage.get_tactical_query_queue(), stage.get_attack_token_pool())
+			trembler._ensure_steering().eval_stride = 4
+
+			# Place frozen player on the far side of tiles[0] to test pounce/blink blocking.
+			stage.player.set_physics_process(false)
+			stage.player.global_position = Vector3(0.0, 0.05, 2.5)
 			await _frames(2)
 
-			var dir_before := steering.steer(body, Vector3(0.0, 0.0, -1.0), {"force_refresh": true})
 			_check(
-				"Before flip, ContextSteering3D allows walking across closed FearFlipTile",
-				dir_before.dot(Vector3(0.0, 0.0, -1.0)) > 0.70,
-				"dir_before=%s" % str(dir_before)
+				"Real FearRealmEnemy enables ENEMY_TERRAIN_BOUNDARY in collision_mask and _nav_obstacle_mask",
+				faller.terrain_boundary_enabled and (faller._nav_obstacle_mask() & CollisionLayers.ENEMY_TERRAIN_BOUNDARY) != 0,
+				"mask=%d" % faller._nav_obstacle_mask()
+			)
+			var vel_before := faller._steer_ground_velocity(Vector3(0.0, 0.0, -1.0), 5.0)
+			_check(
+				"Before flip, real FearRealmEnemy._steer_ground_velocity allows walking across closed FearFlipTile",
+				vel_before.normalized().dot(Vector3(0.0, 0.0, -1.0)) > 0.70,
+				"vel_before=%s" % str(vel_before)
 			)
 
 			# Trigger tile and advance tick-by-tick until the EXACT frame it flips open.
+			# Refresh steering right before the flip frame so eval_stride=4 cache is hot on flip frame!
 			tile.trigger()
 			var opened := false
 			for _t in 80:
@@ -605,24 +670,36 @@ func _test_fear_fliptile_instant_avoidance_and_multi_region() -> void:
 				if tile.is_open():
 					opened = true
 					break
+				if tile.elapsed >= tile.warning_time - 0.04:
+					faller._steer_ground_velocity(Vector3(0.0, 0.0, -1.0), 5.0)
+					trembler._steer_ground_velocity(Vector3(0.0, 0.0, -1.0), 3.4)
 			# SAME FRAME assertions (0 frames waited after flip -> zero 0.35s rebake gap!).
 			var obs_active_same_frame := obs.avoidance_enabled
 			var barrier_active_same_frame := (barrier.collision_layer & CollisionLayers.ENEMY_TERRAIN_BOUNDARY) != 0
 			var dirty_count := stage._dirty_nav_regions.size()
-			# Wait 0 frames: Jolt body layer update is queried on same/next physics tick.
-			# Call steer immediately on the flip frame (without force_refresh!).
-			var dir_on_flip := steering.steer(body, Vector3(0.0, 0.0, -1.0))
-			# Slot 6 in ContextSteering3D.SLOT_DIRS is Vector3(0, 0, -1).
-			var forward_danger := steering.last_danger[6]
+			# Both faller (z=7.70, solid bridge under 0.75m ray!) and trembler (z=7.35) have hot eval_stride caches.
+			var vel_flip_770 := faller._steer_ground_velocity(Vector3(0.0, 0.0, -1.0), 5.0)
+			var forward_danger_770 := faller._steering.last_danger[6]
+			var vel_flip_735 := trembler._steer_ground_velocity(Vector3(0.0, 0.0, -1.0), 3.4)
+			var forward_danger_735 := trembler._steering.last_danger[6]
+			var pounce_blocked := not faller._can_pounce_target()
+			var blink_blocked := not trembler.try_blink()
 			_check(
 				"FearFlipTile activates NavigationObstacle3D and ENEMY_TERRAIN_BOUNDARY on exact flip frame",
 				opened and obs_active_same_frame and barrier_active_same_frame,
 				"open=%s obs=%s barrier=%d" % [str(opened), str(obs_active_same_frame), barrier.collision_layer]
 			)
 			_check(
-				"ContextSteering3D seals forward danger slot on flip frame (breaks eval_stride cache, zero 0.35s gap)",
-				forward_danger >= ContextSteering3D.DANGER_HARD_CUTOFF and dir_on_flip.dot(Vector3(0.0, 0.0, -1.0)) < 0.25,
-				"forward_danger=%.2f dir_on_flip=%s" % [forward_danger, str(dir_on_flip)]
+				"Real FearRealmEnemy seals forward slot on flip frame at z=7.70 and z=7.35 (breaks eval_stride cache, blocks pounce & blink)",
+				forward_danger_770 >= ContextSteering3D.DANGER_HARD_CUTOFF
+					and vel_flip_770.normalized().dot(Vector3(0.0, 0.0, -1.0)) < 0.70
+					and forward_danger_735 >= ContextSteering3D.DANGER_HARD_CUTOFF
+					and vel_flip_735.normalized().dot(Vector3(0.0, 0.0, -1.0)) < 0.25
+					and pounce_blocked and blink_blocked,
+				"d770=%.2f v770=%s d735=%.2f v735=%s pounce_blk=%s blink_blk=%s" % [
+					forward_danger_770, str(vel_flip_770), forward_danger_735, str(vel_flip_735),
+					str(pounce_blocked), str(blink_blocked)
+				]
 			)
 			_check(
 				"Localized rebake dirties only overlapping bridge region(s), not entire arena",
@@ -642,7 +719,8 @@ func _test_fear_fliptile_instant_avoidance_and_multi_region() -> void:
 				restored_ok and not obs.avoidance_enabled and barrier.collision_layer == CollisionLayers.NONE,
 				"restored=%s obs=%s barrier=%d" % [str(restored_ok), str(obs.avoidance_enabled), barrier.collision_layer]
 			)
-			body.queue_free()
+			faller.queue_free()
+			trembler.queue_free()
 
 		stage.queue_free()
 		await _frames(3)

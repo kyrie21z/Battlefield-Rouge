@@ -261,6 +261,9 @@ func _test_shop_targeted_boon_purchase_and_hud_prompt() -> void:
 	_check("Buying Wrath crystal orb pedestal opens targeted Wrath (sin=2) BoonPicker",
 		bought_wrath and is_instance_valid(stage.selection) and all_wrath,
 		"offered_count=%d" % wrath_offered.size())
+	if is_instance_valid(stage.selection) and not wrath_offered.is_empty():
+		stage.selection._choose(wrath_offered[0])
+		await _frames(2)
 
 	stage.queue_free()
 	await _frames(2)

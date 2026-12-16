@@ -75,7 +75,15 @@ func steer(body: CharacterBody3D, desired_dir: Vector3, params: Dictionary = {})
 			and (frame - _last_eval_frame) < stride \
 			and _last_desired.dot(flat_desired) > 0.90 \
 			and not body.is_on_wall():
-		return _cached_dir
+		var cached_world := body.get_world_3d()
+		var cached_space := cached_world.direct_space_state if cached_world != null else null
+		if cached_space == null or not _has_immediate_dynamic_boundary(
+				cached_space,
+				body.global_position,
+				_cached_dir,
+				float(params.get("probe_distance", DEFAULT_PROBE_DISTANCE)) + 0.45
+			):
+			return _cached_dir
 
 	_last_eval_frame = frame
 	_last_desired = flat_desired
@@ -406,7 +414,11 @@ func _probe_slot_floor_and_lava(
 		var rim_hit := space.intersect_ray(rim_ray)
 		if not rim_hit.is_empty():
 			var h_col: Object = rim_hit.get("collider")
-			if h_col is Node and bool((h_col as Node).get_meta("lava_hazard", false)):
+			if h_col is Node and (
+				bool((h_col as Node).get_meta("lava_hazard", false))
+				or bool((h_col as Node).get_meta("flip_tile_hazard", false))
+				or not GroundLocomotion3D.is_walkable_collider(h_col)
+			):
 				return 1.0
 
 	var floor_ray := PhysicsRayQueryParameters3D.create(
@@ -426,3 +438,25 @@ func _probe_slot_floor_and_lava(
 	if not GroundLocomotion3D.is_walkable_collider(hit.get("collider")):
 		return 1.0
 	return 0.0
+
+
+func _has_immediate_dynamic_boundary(
+	space: PhysicsDirectSpaceState3D,
+	origin: Vector3,
+	dir: Vector3,
+	dist: float
+) -> bool:
+	var ray := PhysicsRayQueryParameters3D.create(
+		origin + Vector3.UP * 0.65,
+		origin + Vector3.UP * 0.65 + dir * dist,
+		CollisionLayers.ENEMY_TERRAIN_BOUNDARY
+	)
+	if not space.intersect_ray(ray).is_empty():
+		return true
+	var ahead := origin + dir * dist
+	var down_ray := PhysicsRayQueryParameters3D.create(
+		Vector3(ahead.x, origin.y + 1.2, ahead.z),
+		Vector3(ahead.x, origin.y - 0.9, ahead.z),
+		CollisionLayers.ENEMY_TERRAIN_BOUNDARY
+	)
+	return not space.intersect_ray(down_ray).is_empty()

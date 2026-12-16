@@ -223,6 +223,23 @@ func _physics_process(delta: float) -> void:
 		_reset_nav_stuck_tracker()
 		if variant == Variant.FALLER and attack_elapsed >= 0.0:
 			_finish_attack(0.6)
+	elif variant == Variant.TREMBLER and attack_elapsed < 0.0:
+		var flat_dist := _flat_distance_to_target()
+		var has_sight := has_line_of_sight()
+		if flat_dist > engage_range * 0.94 or not has_sight:
+			_move_with_tactical_query(
+				delta,
+				run_speed,
+				11.0,
+				4.5,
+				engage_range * 0.94,
+				eye_height,
+				TacticalQuery3D.DEFAULT_MUZZLE_FORWARD,
+				AIM_HEIGHT
+			)
+		else:
+			_clear_tactical_goal()
+			_reset_nav_stuck_tracker()
 	elif variant != Variant.WATCHER and attack_elapsed < 0.0:
 		var flat_dist := _flat_distance_to_target()
 		var vertical_gap := _vertical_gap_to_target()
@@ -265,6 +282,8 @@ func start_attack() -> bool:
 	if not _is_target_in_attack_range(engage_range):
 		return false
 	if variant == Variant.FALLER and not _can_pounce_target():
+		return false
+	if variant == Variant.FALLER and not _try_acquire_attack_token(&"fear_pounce", 2.4):
 		return false
 	if variant == Variant.WATCHER and not _try_acquire_watcher_lock():
 		return false
@@ -389,6 +408,7 @@ func _finish_attack(cooldown: float) -> void:
 	attack_elapsed = -1.0
 	attack_cooldown = cooldown
 	_release_watcher_lock()
+	_release_attack_token()
 	_reset_lock_line_visual()
 	_line.hide()
 	visual.set_cast(0.0)

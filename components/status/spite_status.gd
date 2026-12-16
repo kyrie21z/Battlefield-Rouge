@@ -9,7 +9,7 @@ var threshold := 6.0
 var legendary := false
 var context: Dictionary = {}
 var _before_velocity := Vector3.ZERO
-var _previous_mask := 0
+var _added_enemies_mask := false
 var _elapsed := 0.0
 var _resolved := false
 
@@ -22,7 +22,7 @@ func arm(body: CharacterBody3D, direction: Vector3, force: float, duration: floa
 		return
 	if actor == null:
 		actor = body
-		_previous_mask = actor.collision_mask
+		_added_enemies_mask = (actor.collision_mask & CollisionLayers.ENEMIES) == 0
 	actor.collision_mask |= CollisionLayers.ENEMIES
 	remaining = maxf(duration, 0.01)
 	_elapsed = 0.0
@@ -93,8 +93,9 @@ func cancel() -> void:
 	_restore_mask()
 
 func _restore_mask() -> void:
-	if is_instance_valid(actor):
-		actor.collision_mask = _previous_mask
+	if is_instance_valid(actor) and _added_enemies_mask:
+		actor.collision_mask &= ~CollisionLayers.ENEMIES
+		_added_enemies_mask = false
 
 func _exit_tree() -> void:
 	_restore_mask()

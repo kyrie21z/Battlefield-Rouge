@@ -29,7 +29,10 @@ const COMMON_KINDS := [
 	"brittle_glass", "player_hurt", "player_hurt_heavy", "heartbeat", "dry",
 	"hit_flesh", "hit_metal", "melee_swing", "melee_hit", "dash",
 	"clock_hit", "clock_perfect", "clock_break", "shockwave",
-	"hit_block", "pistol_low_ammo", "low_hp_alert", "elite_blink",
+	"hit_block", "pistol_low_ammo",
+]
+const FEEDBACK_KINDS := [
+	"low_hp_alert", "elite_blink",
 ]
 const ARSENAL_KINDS := [
 	"gun_pistol", "gun_pistol_fan", "gun_rifle", "gun_shotgun",
@@ -89,6 +92,8 @@ static var _cache: Dictionary = {}
 
 static func prepare_common() -> void:
 	for kind in COMMON_KINDS:
+		generate(kind)
+	for kind in FEEDBACK_KINDS:
 		generate(kind)
 
 

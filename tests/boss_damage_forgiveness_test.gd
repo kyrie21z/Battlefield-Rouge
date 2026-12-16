@@ -276,6 +276,23 @@ func _test_osp_healthy_vs_low_hp_and_monotonicity() -> void:
 		p.health.is_dead() and not bool(p.health.last_damage_context.get("osp_triggered", false)))
 	p.queue_free()
 
+	# Exact 55.0/100.0 boundary (IEEE-754 100.0 * 0.55 = 55.00000000000001) must trigger OSP;
+	# strictly below threshold (54.9/100.0) must NOT trigger OSP.
+	var p_exact := _make_player(55.0)
+	var exact_dealt := p_exact.health.apply_damage(100.0, Hitbox.BodyPart.BODY, enemy_src, {"tag": &"sorrow_breach"})
+	_check("exact 55.0/100.0 HP triggers OSP and survives at 12 HP despite IEEE-754 rounding",
+		not p_exact.health.is_dead()
+		and is_equal_approx(p_exact.health.health, 12.0)
+		and is_equal_approx(exact_dealt, 43.0)
+		and bool(p_exact.health.last_damage_context.get("osp_triggered", false)))
+	p_exact.queue_free()
+
+	var p_below := _make_player(54.9)
+	p_below.health.apply_damage(100.0, Hitbox.BodyPart.BODY, enemy_src, {"tag": &"sorrow_breach"})
+	_check("54.9/100.0 HP below OSP threshold dies cleanly without OSP",
+		p_below.health.is_dead() and not bool(p_below.health.last_damage_context.get("osp_triggered", false)))
+	p_below.queue_free()
+
 	# Monotonicity check: at 83/100 HP, higher incoming damage never leaves strictly more HP.
 	var prev_hp := 100.0
 	var monotonic := true

@@ -174,7 +174,7 @@ func apply_damage(amount: float, body_part: Hitbox.BodyPart, source: Node = null
 	var osp_triggered := false
 	if team == 0 and osp_enabled and dealt > 0.0 and max_health > 0.0 \
 			and not ctx.get("true_damage", false) and not ctx.get("bypass_osp", false) \
-			and health >= max_health * OSP_HEALTHY_RATIO:
+			and health + 1e-4 >= max_health * OSP_HEALTHY_RATIO:
 		var survive_floor := maxf(1.0, max_health * OSP_SURVIVE_FLOOR_RATIO)
 		if health > survive_floor and dealt > health - survive_floor:
 			var clamped_dealt := maxf(0.0, health - survive_floor)

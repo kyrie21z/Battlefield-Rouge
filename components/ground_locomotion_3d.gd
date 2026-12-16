@@ -163,6 +163,7 @@ static func configure_agent(agent: NavigationAgent3D, is_boss := false) -> void:
 	# flush with actor feet; a stale 0.50m scene offset puts next.y at -0.30m and stalls arrival.
 	agent.path_height_offset = BOSS_PATH_HEIGHT_OFFSET if is_boss else STANDARD_PATH_HEIGHT_OFFSET
 	agent.path_postprocessing = NavigationPathQueryParameters3D.PATH_POSTPROCESSING_CORRIDORFUNNEL
+	agent.path_search_max_polygons = PATH_SEARCH_MAX_POLYGONS
 	if is_boss:
 		agent.path_desired_distance = maxf(agent.path_desired_distance, 0.45)
 

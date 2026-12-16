@@ -157,7 +157,7 @@ var _nav_unstuck_left := 0.0
 var _nav_unstuck_dir := Vector3.ZERO
 var _nav_unstuck_sign := 1.0
 var _nav_last_move_frame := -10
-static var _steering_serial_counter := 0
+var _steering_serial := -1
 var _locomotion: GroundLocomotion3D
 var _steering: ContextSteering3D
 var _steered_frame := -10
@@ -302,10 +302,20 @@ func _ensure_locomotion() -> GroundLocomotion3D:
 
 func _ensure_steering() -> ContextSteering3D:
 	if _steering == null:
-		_steering_serial_counter += 1
-		_steering = ContextSteering3D.new(_steering_serial_counter)
+		var serial := _steering_serial if _steering_serial >= 0 else (get_index() if is_inside_tree() else 0)
+		_steering = ContextSteering3D.new(serial)
 		_nav_unstuck_sign = _steering.handedness
 	return _steering
+
+
+func set_steering_serial(serial: int) -> void:
+	_steering_serial = serial
+	if _steering == null:
+		_steering = ContextSteering3D.new(serial)
+	else:
+		_steering.handedness = 1.0 if (serial % 2 == 0) else -1.0
+		_steering.slot_phase = absi(serial) % 2
+	_nav_unstuck_sign = _steering.handedness
 
 
 func bind_navigation_map(nav_map: RID) -> void:
@@ -1473,7 +1483,7 @@ func _is_holding_at_unreachable_perch(nav_map: RID, raw_goal: Vector3, nav_goal:
 			return true
 	if absf(raw_goal.y - global_position.y) <= 1.6:
 		return false
-	var path := NavigationServer3D.map_get_path(nav_map, global_position, nav_goal, true)
+	var path := GroundLocomotion3D.query_nav_path(nav_map, global_position, nav_goal, true)
 	if path.is_empty():
 		return false
 	var path_end := path[path.size() - 1]
@@ -1889,18 +1899,34 @@ func _probe_safe_floor_y(point: Vector3, reference_y: float, max_step := 1.5) ->
 
 
 func _resolve_horizontal_nav_offset(target_pos: Vector3, step_dist: float) -> Vector3:
+	# Trigger NavigationAgent3D path calculation/update before inspecting path points.
 	var next_point := _agent.get_next_path_position()
-	var flat := Vector3(next_point.x - global_position.x, 0.0, next_point.z - global_position.z)
-	if flat.length() > step_dist:
-		return flat
-	# NavMesh waypoints sit above/below feet (cell_height), so NavigationAgent3D can stall on
-	# a vertical offset while XZ distance collapses below one frame's step and flips 180 deg.
 	var path := _agent.get_current_navigation_path()
-	var idx := _agent.get_current_navigation_path_index()
-	for i in range(maxi(idx + 1, 0), path.size()):
-		var candidate := Vector3(path[i].x - global_position.x, 0.0, path[i].z - global_position.z)
-		if candidate.length() > step_dist:
-			return candidate
+	if path.size() >= 2:
+		# Godot's NavigationAgent3D checks 3D Euclidean distance to waypoints. On elevated
+		# pedestals backed by a y=0 proxy floor (vertical gap > path_desired_distance),
+		# current_navigation_path_index stays pinned at 0 (path[0] behind the actor).
+		# Always advance past path[0] and any intermediate waypoint already passed in XZ.
+		var reach_xz := maxf(step_dist, _agent.path_desired_distance)
+		var i := maxi(_agent.get_current_navigation_path_index(), 1)
+		while i < path.size():
+			var wp_flat := Vector3(path[i].x - global_position.x, 0.0, path[i].z - global_position.z)
+			var wp_dist := wp_flat.length()
+			if i + 1 < path.size():
+				if wp_dist <= reach_xz:
+					i += 1
+					continue
+				var seg := Vector3(path[i + 1].x - path[i].x, 0.0, path[i + 1].z - path[i].z)
+				if seg.length_squared() > 0.0001 and wp_flat.dot(seg) <= 0.0 and wp_dist <= 1.25:
+					i += 1
+					continue
+			if wp_dist > step_dist:
+				return wp_flat
+			i += 1
+	else:
+		var flat := Vector3(next_point.x - global_position.x, 0.0, next_point.z - global_position.z)
+		if flat.length() > step_dist:
+			return flat
 	var to_target := Vector3(target_pos.x - global_position.x, 0.0, target_pos.z - global_position.z)
 	var to_len := to_target.length()
 	if to_len > step_dist and to_len <= 1.65 and absf(target_pos.y - global_position.y) < 0.65 \

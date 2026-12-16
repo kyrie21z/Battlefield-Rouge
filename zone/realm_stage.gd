@@ -288,6 +288,7 @@ var _region: NavigationRegion3D
 var _standard_nav_map: RID = RID()
 var _boss_region: NavigationRegion3D
 var _boss_nav_map: RID = RID()
+var _steering_serial := 0
 var _firing_board := FiringPositionBoard.new()
 var _nav_rebake_dirty := false
 var _nav_rebake_cooldown := 0.0
@@ -1008,8 +1009,14 @@ func _register_actor(actor: Enemy) -> void:
 	if not is_equal_approx(edict_haste, 1.0) and actor.has_method("apply_edict_haste"):
 		actor.apply_edict_haste(edict_haste)
 	_apply_actor_deprivation(actor)
+	if actor.has_method("set_steering_serial"):
+		actor.set_steering_serial(_steering_serial)
+		_steering_serial += 1
 	if actor.has_method("bind_navigation_map"):
-		actor.bind_navigation_map(get_navigation_map_for_actor(actor))
+		var bound_map := get_navigation_map_for_actor(actor)
+		actor.bind_navigation_map(bound_map)
+		if bound_map.is_valid():
+			NavigationServer3D.map_force_update(bound_map)
 	actor.setup(player, [], _firing_board)
 	player.boons.register_enemy(actor)
 	enemies.append(actor)
@@ -3443,10 +3450,13 @@ func _bake_navigation() -> void:
 		boss_nav.geometry_collision_mask = CollisionLayers.WORLD | CollisionLayers.ENEMY_TERRAIN_BOUNDARY
 		GroundLocomotion3D.apply_boss_nav_mesh_params(boss_nav, boss_radius)
 		_boss_region.navigation_mesh = boss_nav
+		_boss_region.set_navigation_map(_boss_nav_map)
 		add_child(_boss_region)
 		_boss_region.set_navigation_map(_boss_nav_map)
 		_boss_region.force_update_transform()
 		_boss_region.bake_navigation_mesh(false)
+		if _standard_nav_map.is_valid():
+			NavigationServer3D.map_force_update(_standard_nav_map)
 		NavigationServer3D.map_force_update(_boss_nav_map)
 
 	_wire_dynamic_navigation_sources()

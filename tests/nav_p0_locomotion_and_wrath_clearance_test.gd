@@ -145,6 +145,7 @@ func _test_dual_navmaps_and_binding() -> void:
 	var fallback_ok := solo_enemy._agent != null \
 		and solo_enemy._agent.get_navigation_map() == region.get_navigation_map() \
 		and is_equal_approx(solo_enemy._agent.path_desired_distance, GroundLocomotion3D.PATH_DESIRED_DISTANCE) \
+		and solo_enemy._agent.path_search_max_polygons == GroundLocomotion3D.PATH_SEARCH_MAX_POLYGONS \
 		and is_equal_approx(rad_to_deg(solo_enemy.floor_max_angle), GroundLocomotion3D.FLOOR_MAX_ANGLE_DEG)
 	_check("standalone scene without boss_map falls back cleanly to default standard map", fallback_ok)
 	standalone.queue_free()

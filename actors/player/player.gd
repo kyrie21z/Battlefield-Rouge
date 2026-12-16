@@ -50,7 +50,6 @@ var team := 0
 var boons: BoonManager
 var realm_effects: RealmPlayerEffects
 var fragments: PsycheFragments
-var reduced_motion := false
 var _hurt_kick_peak := Vector3.ZERO
 var _hurt_kick_left := 0.0
 var _hurt_kick_total := HURT_KICK_DURATION
@@ -840,6 +839,8 @@ func _on_died(_source: Node) -> void:
 	velocity = Vector3.ZERO
 	_shake_left = 0.0
 	_shake_unscaled = false
+	_hurt_kick_left = 0.0
+	_hurt_kick_peak = Vector3.ZERO
 	_punch = 0.0
 	_punch_left = 0.0
 	_punch_unscaled = false

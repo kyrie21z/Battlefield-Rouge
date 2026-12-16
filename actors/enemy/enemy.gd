@@ -183,6 +183,7 @@ var _link_traverse_duration := 0.45
 var _link_start := Vector3.ZERO
 var _link_end := Vector3.ZERO
 var _link_apex_y := 0.0
+var _link_last_arc_pos := Vector3.ZERO
 var _link_resume_goal := Vector3.INF
 var _link_active_rid: RID = RID()
 var _last_link_rid: RID = RID()
@@ -2166,6 +2167,7 @@ func _start_parabolic_traverse(dest: Vector3, is_l3_escape := false, resume_goal
 		return false
 	_link_start = global_position
 	_link_end = landed
+	_link_last_arc_pos = global_position
 	if is_l3_escape:
 		_link_traverse_duration = clampf(maxf(horiz / maxf(run_speed * 1.65, 5.2), 0.24), 0.24, 0.42)
 		_link_apex_y = maxf(_link_start.y, _link_end.y) + clampf(0.45 + maxf(dy, 0.0) * 0.20, 0.40, 1.15)
@@ -2177,7 +2179,7 @@ func _start_parabolic_traverse(dest: Vector3, is_l3_escape := false, resume_goal
 	_link_traverse_is_l3 = is_l3_escape
 	_link_resume_goal = resume_goal
 	_nav_unstuck_left = 0.0
-	if not is_boss and not is_flying:
+	if not is_l3_escape and not is_boss and not is_flying:
 		collision_mask &= ~CollisionLayers.ENEMY_TERRAIN_BOUNDARY
 	if not is_l3_escape:
 		_reset_nav_stuck_tracker()
@@ -2202,6 +2204,10 @@ func _step_parabolic_traverse(delta: float, scale_value: float) -> bool:
 	if state == State.DEAD or boon_stunned or boon_time_scale <= 0.0 or _impact_left > 0.0:
 		_cancel_link_traversal(true)
 		return false
+	if global_position.distance_to(_link_last_arc_pos) > 1.0:
+		# External teleport/displacement (e.g. blink) moved the actor off the active arc.
+		_cancel_link_traversal(true)
+		return false
 	var eff_delta := delta * maxf(scale_value, 0.0)
 	if eff_delta <= 0.00001:
 		return true
@@ -2216,9 +2222,10 @@ func _step_parabolic_traverse(delta: float, scale_value: float) -> bool:
 	)
 	var motion := arc_pos - global_position
 	_face(_link_end - global_position, eff_delta)
-	if not is_boss and not is_flying:
+	if not _link_traverse_is_l3 and not is_boss and not is_flying:
 		collision_mask &= ~CollisionLayers.ENEMY_TERRAIN_BOUNDARY
 	var hit := move_and_collide(motion)
+	_link_last_arc_pos = global_position
 	velocity = motion / maxf(eff_delta, 0.001)
 	var finished := t >= 1.0
 	if hit != null:
@@ -2370,12 +2377,22 @@ func _update_nav_stuck_watchdog(delta: float, raw_goal: Vector3, nav_goal: Vecto
 					_nav_unstuck_left = 0.55
 					return
 				# Off-NavMesh on a solid walkable island behind an open gap (e.g. open FlipTile):
-				# wait safely until walkable. If wedged/airborne or pressed against walls, escalate normally.
+				# wait safely ONLY when the path toward NavMesh is an open gap (no WORLD wall blocking).
 				if is_on_floor() and not is_on_wall() and _has_safe_floor_at(global_position):
-					_nav_stuck_time = 0.0
-					_nav_stuck_stage = 0
-					_nav_stuck_expected = 0.0
-					return
+					var space_gap := get_world_3d().direct_space_state if is_inside_tree() else null
+					var blocked_by_wall := false
+					if space_gap != null and to_nav.length_squared() > 0.01:
+						var gap_ray := PhysicsRayQueryParameters3D.create(
+							global_position + Vector3.UP * 0.55,
+							global_position + Vector3.UP * 0.55 + to_nav.normalized() * minf(to_nav.length(), 1.6),
+							CollisionLayers.WORLD
+						)
+						blocked_by_wall = not space_gap.intersect_ray(gap_ray).is_empty()
+					if not blocked_by_wall:
+						_nav_stuck_time = 0.0
+						_nav_stuck_stage = 0
+						_nav_stuck_expected = 0.0
+						return
 			if _agent != null and _agent.is_navigation_finished():
 				var goal_nav := NavigationServer3D.map_get_closest_point(nav_map, raw_goal)
 				var goal_off_nav := Vector2(goal_nav.x - raw_goal.x, goal_nav.z - raw_goal.z).length()
@@ -2555,15 +2572,28 @@ func _try_l3_diegetic_escape(nav_goal: Vector3) -> bool:
 			continue
 		if _is_point_blacklisted(cand):
 			continue
-		# Ensure the parabolic arc midpoint has clear headroom above WORLD walls (no wall clipping).
+		# Verify chord clearance across WORLD and ENEMY_TERRAIN_BOUNDARY at both low (cover/curb)
+		# and upper capsule bands, and ensure midpoint stays over safe non-lava walkable ground.
 		if space != null:
-			var mid_y := maxf(global_position.y, cand.y) + 1.05
-			var arc_ray := PhysicsRayQueryParameters3D.create(
-				Vector3(global_position.x, mid_y, global_position.z),
-				Vector3(cand.x, mid_y, cand.z),
-				CollisionLayers.WORLD
+			var chord_mask := CollisionLayers.WORLD | CollisionLayers.ENEMY_TERRAIN_BOUNDARY
+			var low_y := minf(global_position.y, cand.y) + 0.55
+			var high_y := maxf(global_position.y, cand.y) + 1.35
+			var low_ray := PhysicsRayQueryParameters3D.create(
+				Vector3(global_position.x, low_y, global_position.z),
+				Vector3(cand.x, low_y, cand.z),
+				chord_mask
 			)
-			if not space.intersect_ray(arc_ray).is_empty():
+			if not space.intersect_ray(low_ray).is_empty():
+				continue
+			var high_ray := PhysicsRayQueryParameters3D.create(
+				Vector3(global_position.x, high_y, global_position.z),
+				Vector3(cand.x, high_y, cand.z),
+				chord_mask
+			)
+			if not space.intersect_ray(high_ray).is_empty():
+				continue
+			var mid_pt := (global_position + cand) * 0.5
+			if not _has_safe_floor_at(mid_pt, minf(global_position.y, cand.y)):
 				continue
 		if _start_parabolic_traverse(cand, true, nav_goal):
 			return true
@@ -2649,9 +2679,10 @@ func _try_l4_offscreen_nav_reset(nav_goal: Vector3) -> bool:
 			candidates.append(NavigationServer3D.map_get_closest_point(nav_map, global_position + dir * radius))
 	var best_dest := Vector3.INF
 	var best_score := INF
+	var rejected_for_visibility := false
 	for cand in candidates:
 		var flat_d := Vector2(cand.x - global_position.x, cand.z - global_position.z).length()
-		if flat_d < 0.35 or flat_d > 9.0 or absf(cand.y - global_position.y) > 3.0:
+		if flat_d < 0.85 or flat_d > 9.0 or absf(cand.y - global_position.y) > 3.0:
 			continue
 		var valid := _validate_parabolic_landing(cand, true)
 		if not bool(valid.get("ok", false)):
@@ -2664,12 +2695,17 @@ func _try_l4_offscreen_nav_reset(nav_goal: Vector3) -> bool:
 				break
 		if not support_ok:
 			continue
-		var vis_penalty := 100.0 if (cam != null and _is_point_visible_to_camera(cam, dest)) else 0.0
-		var score := flat_d + vis_penalty
+		# Hard zero-pop gate: never teleport an enemy into unobstructed player camera view.
+		if cam != null and _is_point_visible_to_camera(cam, dest):
+			rejected_for_visibility = true
+			continue
+		var score := flat_d
 		if score < best_score:
 			best_score = score
 			best_dest = dest
 	if best_dest == Vector3.INF:
+		if rejected_for_visibility:
+			_unstuck_l4_blocked_visible_count += 1
 		return false
 	global_position = best_dest
 	velocity = Vector3.ZERO

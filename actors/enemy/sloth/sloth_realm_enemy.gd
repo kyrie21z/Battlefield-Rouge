@@ -134,7 +134,7 @@ func _physics_process(delta: float) -> void:
 	_boon_move_and_slide()
 
 func start_volley() -> bool:
-	if state == State.DEAD or cast_left > 0.0 or not is_instance_valid(target):
+	if is_traversing_nav_link() or state == State.DEAD or cast_left > 0.0 or not is_instance_valid(target):
 		return false
 	cast_left = 1.2
 	_locked_point = _target_point()

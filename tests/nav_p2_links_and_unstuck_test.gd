@@ -31,6 +31,7 @@ func _ready() -> void:
 	await _test_real_map_link_traversal()
 	await _test_unstuck_airborne_and_false_positive_guards()
 	await _test_unstuck_l1_l2_l3_and_l4_visibility_gate()
+	await _test_l3_lava_low_wall_safety_and_link_action_guards()
 	get_tree().paused = false
 	await _frames(3)
 	OS.delay_msec(120)
@@ -435,7 +436,7 @@ func _test_unstuck_l1_l2_l3_and_l4_visibility_gate() -> void:
 	player.view_camera.global_position = Vector3(0.0, 1.6, 8.0)
 	player.view_camera.look_at(Vector3(0.0, 1.35, 0.0), Vector3.UP)
 	await _frames(2)
-	for _tick in 240:
+	for _tick in 300:
 		await _frames(1)
 		if int(enemy.get_nav_unstuck_metrics()["l4"]) >= 1:
 			break
@@ -450,4 +451,154 @@ func _test_unstuck_l1_l2_l3_and_l4_visibility_gate() -> void:
 	player.queue_free()
 	_cleanup_arena_nav(root, nav_info)
 	root.queue_free()
+	await _frames(3)
+
+	# Case 4 (Carbon R1 P1 #1): Narrow 1.1m pillar occludes enemy at origin, while floor ends right
+	# behind the box (z = -1.35) so EVERY valid outside NavMesh candidate sits in unobstructed camera
+	# view -> L4 MUST refuse to teleport enemy out into open camera sight!
+	var narrow_root := Node3D.new()
+	narrow_root.name = "NarrowPillarL4Arena"
+	add_child(narrow_root)
+	# Floor spans x in [-5.5, 5.5], z in [-1.0, 7.0] while camera sits at z=13.0 looking at origin:
+	# every valid NavMesh point outside the 1.5m trap box lies inside the camera frustum & unobstructed!
+	_make_box_body(narrow_root, "FrontOnlyFloor", Vector3(0.0, -0.5, 3.0), Vector3(11.0, 1.0, 8.0), true)
+	_make_box_body(narrow_root, "TrapN", Vector3(0.0, 1.6, -0.85), Vector3(1.9, 3.2, 0.3), false)
+	_make_box_body(narrow_root, "TrapW", Vector3(-0.85, 1.6, 0.0), Vector3(0.3, 3.2, 1.9), false)
+	_make_box_body(narrow_root, "TrapE", Vector3(0.85, 1.6, 0.0), Vector3(0.3, 3.2, 1.9), false)
+	_make_box_body(narrow_root, "TrapS", Vector3(0.0, 0.55, 0.85), Vector3(1.9, 1.1, 0.3), false)
+	_make_box_body(narrow_root, "TrapSUpper", Vector3(0.0, 2.75, 0.85), Vector3(1.9, 0.9, 0.3), false)
+	_make_box_body(narrow_root, "TrapRoof", Vector3(0.0, 3.2, 0.0), Vector3(1.9, 0.3, 1.9), false)
+	# Narrow pillar at z=1.8 hides ONLY the trapped enemy at (0,0,0) from camera at (0,1.6,13.0).
+	_make_box_body(narrow_root, "NarrowPillar", Vector3(0.0, 1.6, 1.8), Vector3(1.1, 3.6, 0.35), false)
+	await _frames(2)
+	var narrow_nav := _bake_arena_nav(narrow_root)
+	var narrow_player := preload("res://actors/player/player.tscn").instantiate() as Player
+	narrow_player.position = Vector3(0.0, 0.05, 13.0)
+	narrow_root.add_child(narrow_player)
+	_freeze_player(narrow_player)
+	narrow_player.set_process(false)
+	narrow_player.rotation.y = 0.0
+	narrow_player.view_camera.current = true
+	narrow_player.view_camera.global_position = Vector3(0.0, 1.6, 13.0)
+	narrow_player.view_camera.look_at(Vector3(0.0, 1.2, 0.0), Vector3.UP)
+
+	var narrow_enemy := preload("res://actors/enemy/wrath/wrath_realm_enemy.tscn").instantiate() as WrathRealmEnemy
+	narrow_enemy.variant = WrathRealmEnemy.Variant.AGGRESSOR
+	narrow_enemy.position = Vector3(0.0, 0.05, 0.0)
+	narrow_root.add_child(narrow_enemy)
+	narrow_enemy.bind_navigation_map(narrow_nav["map"] as RID)
+	narrow_enemy.setup(narrow_player, [])
+	await _frames(2)
+	for _tick in 260:
+		await _frames(1)
+	var narrow_m := narrow_enemy.get_nav_unstuck_metrics()
+	var stayed_occluded := absf(narrow_enemy.global_position.x) <= 1.25 and absf(narrow_enemy.global_position.z) <= 1.25
+	_check("L4 refuses to pop enemy from behind narrow pillar into unobstructed camera view",
+		int(narrow_m["l4"]) == 0 and int(narrow_m["l4_blocked_visible"]) >= 1 and stayed_occluded,
+		"metrics=%s pos=%s" % [narrow_m, narrow_enemy.global_position])
+
+	narrow_enemy.queue_free()
+	narrow_player.queue_free()
+	_cleanup_arena_nav(narrow_root, narrow_nav)
+	narrow_root.queue_free()
+	await _frames(3)
+
+
+func _test_l3_lava_low_wall_safety_and_link_action_guards() -> void:
+	# 1) Carbon R1 P1 #2: L3 escape must reject chord across ENEMY_TERRAIN_BOUNDARY/lava gap
+	#    AND reject chord blocked by 0.85m low wall, never clearing ENEMY_TERRAIN_BOUNDARY during L3.
+	var root := Node3D.new()
+	root.name = "L3SafetyArena"
+	add_child(root)
+	# Two dry banks separated by a 2.6m lava trench (z in [-1.3, 1.3]).
+	_make_box_body(root, "SouthBank", Vector3(0.0, -0.5, 5.3), Vector3(10.0, 1.0, 8.0), true)
+	_make_box_body(root, "NorthBank", Vector3(0.0, -0.5, -5.3), Vector3(10.0, 1.0, 8.0), true)
+	var lava_bed := _make_box_body(root, "LavaGap", Vector3(0.0, -0.8, 0.0), Vector3(10.0, 0.4, 2.6), false)
+	lava_bed.set_meta("lava_hazard", true)
+	var lava_barrier := _make_box_body(root, "LavaRimBoundary", Vector3(0.0, 1.0, 1.35), Vector3(10.0, 2.5, 0.25), false, CollisionLayers.ENEMY_TERRAIN_BOUNDARY)
+	lava_barrier.set_meta("lava_hazard", true)
+	# Low 0.85m wall on south bank behind enemy (z = 4.2) blocking backward L3 chord at low height band.
+	_make_box_body(root, "LowBarrier", Vector3(0.0, 0.425, 4.2), Vector3(10.0, 0.85, 0.35), false)
+	# Side walls so only north (across lava) and south (across 0.85m low wall) exist within 4.2m.
+	_make_box_body(root, "SideW", Vector3(-1.3, 1.5, 2.8), Vector3(0.35, 3.0, 3.2), false)
+	_make_box_body(root, "SideE", Vector3(1.3, 1.5, 2.8), Vector3(0.35, 3.0, 3.2), false)
+	await _frames(2)
+	var nav_info := _bake_arena_nav(root)
+	var nav_map: RID = nav_info["map"]
+
+	var enemy := preload("res://actors/enemy/wrath/wrath_realm_enemy.tscn").instantiate() as WrathRealmEnemy
+	enemy.variant = WrathRealmEnemy.Variant.AGGRESSOR
+	enemy.position = Vector3(0.0, 0.05, 2.4)
+	root.add_child(enemy)
+	enemy.terrain_boundary_enabled = true
+	enemy.collision_mask |= CollisionLayers.ENEMY_TERRAIN_BOUNDARY
+	enemy.bind_navigation_map(nav_map)
+	enemy.set_physics_process(false)
+	await _frames(2)
+	var l3_started := enemy._try_l3_diegetic_escape(Vector3(0.0, 0.05, -2.5))
+	var boundary_intact := (enemy.collision_mask & CollisionLayers.ENEMY_TERRAIN_BOUNDARY) != 0
+	_check("L3 rejects hops across ENEMY_TERRAIN_BOUNDARY/lava gap and 0.85m low barrier",
+		not l3_started and not enemy.is_traversing_nav_link() and boundary_intact,
+		"started=%s active=%s boundary_mask=%s" % [l3_started, enemy.is_traversing_nav_link(), boundary_intact])
+	enemy.queue_free()
+	_cleanup_arena_nav(root, nav_info)
+	root.queue_free()
+	await _frames(3)
+
+	# 2) Carbon R1 P1 #3: Subclass attack/blink/dive guards during link traversal + external teleport cancel.
+	var guard_root := Node3D.new()
+	guard_root.name = "LinkActionGuardArena"
+	add_child(guard_root)
+	_make_box_body(guard_root, "GuardFloor", Vector3(0.0, -0.5, 0.0), Vector3(24.0, 1.0, 24.0), true)
+	await _frames(2)
+	var player := preload("res://actors/player/player.tscn").instantiate() as Player
+	player.position = Vector3(0.0, 0.05, 6.0)
+	guard_root.add_child(player)
+	_freeze_player(player)
+
+	var fear := preload("res://actors/enemy/fear/fear_realm_enemy.tscn").instantiate() as FearRealmEnemy
+	fear.variant = FearRealmEnemy.Variant.TREMBLER
+	fear.position = Vector3(0.0, 0.05, 0.0)
+	guard_root.add_child(fear)
+	fear.setup(player, [])
+	fear.set_physics_process(false)
+	var fear_arc := fear._start_parabolic_traverse(Vector3(2.5, 0.05, 0.0), false, Vector3(2.5, 0.05, 0.0))
+	var blink_blocked := not fear.try_blink() and not fear.start_attack()
+	# Simulate external teleport > 1.0m mid-arc -> next step must cancel instead of rubber-banding back!
+	fear.global_position = Vector3(0.0, 0.05, 4.5)
+	fear._boon_move_and_slide()
+	var teleport_cancelled := not fear.is_traversing_nav_link() and fear.global_position.z >= 4.0
+	_check("Mid-link guards block Fear blink/attack and cancel arc cleanly on external teleport",
+		fear_arc and blink_blocked and teleport_cancelled,
+		"arc=%s blocked=%s cancelled=%s pos=%s" % [fear_arc, blink_blocked, teleport_cancelled, fear.global_position])
+	fear.queue_free()
+
+	var sorrow := preload("res://actors/enemy/sorrow/sorrow_realm_enemy.tscn").instantiate() as SorrowRealmEnemy
+	sorrow.variant = 0
+	sorrow.position = Vector3(0.0, 0.05, 0.0)
+	guard_root.add_child(sorrow)
+	sorrow.setup(player, [])
+	sorrow.set_physics_process(false)
+	var sorrow_arc := sorrow._start_parabolic_traverse(Vector3(2.5, 0.05, 0.0), false, Vector3(2.5, 0.05, 0.0))
+	sorrow.start_dive()
+	_check("Mid-link guard blocks Sorrow CORRODER airborne start_dive()",
+		sorrow_arc and sorrow.action == 0,
+		"arc=%s action=%d" % [sorrow_arc, sorrow.action])
+	sorrow.queue_free()
+
+	var wrath := preload("res://actors/enemy/wrath/wrath_realm_enemy.tscn").instantiate() as WrathRealmEnemy
+	wrath.variant = WrathRealmEnemy.Variant.AGGRESSOR
+	wrath.position = Vector3(0.0, 0.05, 0.0)
+	guard_root.add_child(wrath)
+	wrath.setup(player, [])
+	wrath.set_physics_process(false)
+	var wrath_arc := wrath._start_parabolic_traverse(Vector3(2.5, 0.05, 0.0), false, Vector3(2.5, 0.05, 0.0))
+	wrath.start_attack()
+	_check("Mid-link guard blocks Wrath AGGRESSOR airborne start_attack()",
+		wrath_arc and wrath.attack_phase == WrathRealmEnemy.Attack.APPROACH,
+		"arc=%s phase=%d" % [wrath_arc, wrath.attack_phase])
+	wrath.queue_free()
+
+	player.queue_free()
+	guard_root.queue_free()
 	await _frames(3)

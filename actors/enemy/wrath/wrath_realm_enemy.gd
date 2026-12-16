@@ -438,7 +438,7 @@ func _process_reader(delta: float, flat: Vector3) -> void:
 	_clear_tactical_goal()
 	_stop()
 	visual.play_motion("idle")
-	if attack_left > 0.0:
+	if is_traversing_nav_link() or attack_left > 0.0:
 		return
 	attack_phase = Attack.WINDUP
 	attack_left = (READER_SHOT_WINDUP_TORN if paper_torn else READER_SHOT_WINDUP) * boon_windup_scale
@@ -480,7 +480,7 @@ func _fire_reader_bolt() -> void:
 	bolt.max_distance = 24.0
 
 func start_attack() -> void:
-	if not is_instance_valid(target) or state == State.DEAD:
+	if is_traversing_nav_link() or not is_instance_valid(target) or state == State.DEAD:
 		return
 	if variant == Variant.READER and (not paper_torn or attack_phase != Attack.APPROACH):
 		return

@@ -281,7 +281,7 @@ func is_being_watched() -> bool:
 	return get_world_3d().direct_space_state.intersect_ray(query).is_empty()
 
 func start_attack() -> bool:
-	if attack_elapsed >= 0.0 or not is_instance_valid(target) or health.is_dead() or state == State.FLEE:
+	if is_traversing_nav_link() or attack_elapsed >= 0.0 or not is_instance_valid(target) or health.is_dead() or state == State.FLEE:
 		return false
 	if not _is_target_in_attack_range(engage_range):
 		return false
@@ -517,7 +517,7 @@ func on_sorrow_chain_counter(_source: Node) -> void:
 
 
 func try_blink() -> bool:
-	if stealth_suppressed_left > 0.0 or not is_instance_valid(target):
+	if is_traversing_nav_link() or stealth_suppressed_left > 0.0 or not is_instance_valid(target):
 		return false
 	var toward := target.global_position - global_position
 	toward.y = 0.0

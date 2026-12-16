@@ -442,11 +442,11 @@ const BOON_COPY: Dictionary = {
 		"terms": [&"wall_slam", &"tear_crystal", &"splash", &"dual_resonance"],
 	},
 	"dual_suffocating_mire": {
-		"line": "{h}时钟{/h}爆发铺开 {n}4.2m / 5s{/n} 凝滞泪沼；沼内敌攻速 {n}×0.5{/n}、敌弹 {n}5%{/n} 速且持续{h}溶蚀{/h}，沼内/带钟产{h}泪晶{/h} {n}×2{/n}",
+		"line": "{h}时钟{/h}爆发铺开 {n}4.2m / 5s{/n} 凝滞泪沼；沼内敌攻速 {n}×0.5{/n}、敌弹 {n}5%{/n} 速且持续{h}溶蚀{/h}，沼内/带钟死亡或满蚀产{h}泪晶{/h} {n}×2{/n}",
 		"terms": [&"time_field", &"clock", &"tear_crystal", &"dual_resonance"],
 	},
 	"dual_tearful_panic": {
-		"line": "打碎{h}弱点{/h}砸出 {n}5m / 2.5s{/n} 深潭，造成 {n}35{/n} 伤并灌满 {n}5{/n} 层{h}溶蚀{/h}，持续向心聚敌减速并叠层",
+		"line": "打碎实体{h}弱点{/h}砸出 {n}5m / 2.5s{/n} 深潭，造成 {n}35{/n} 伤并灌满 {n}5{/n} 层{h}溶蚀{/h}，持续向心聚敌减速并叠层",
 		"terms": [&"panic", &"splash", &"dual_resonance"],
 	},
 }

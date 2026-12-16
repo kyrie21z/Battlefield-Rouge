@@ -12,10 +12,14 @@ const LOW_FRACTION := LowHpState.WARNING_ENTER
 const CRITICAL_FRACTION := LowHpState.CRITICAL_ENTER
 const BAR_WIDTH := 222.0
 const BAR_HEIGHT := 18.0
+const BAR_RECT := Rect2(2.0, 50.0, BAR_WIDTH, BAR_HEIGHT)
 const SHIELD_HEIGHT := 6.0
 const REVIVE_PIP_SIZE := 25.0
 const REVIVE_PIP_STEP := 29.0
 const DASH_ICON_SIZE := 27.0
+const DASH_ORIGIN := Vector2(336.0, 48.0)
+const DASH_CELL := Vector2(36.0, 26.0)
+const DASH_GAP := 6.0
 
 const HP_BAR_CORE := Color("bf383f")
 const HP_BAR_EDGE := Color("7d1e24")

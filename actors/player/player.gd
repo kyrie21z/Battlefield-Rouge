@@ -733,7 +733,8 @@ func _on_weapon_shake(degrees: float, fov_punch: float, duration: float) -> void
 
 ## Directional roll pulse on the rendering camera only (never tilts aim ray).
 func _on_weapon_roll_kick(degrees: float) -> void:
-	_cam_roll_vel = clampf(_cam_roll_vel + degrees * 18.0, -36.0, 36.0)
+	var scale := 0.35 if reduced_motion else 1.0
+	_cam_roll_vel = clampf(_cam_roll_vel + degrees * 28.0 * scale, -42.0, 42.0)
 
 
 ## Taking damage knocks the rendering camera only: `$Head/Camera3D` stays where
@@ -809,10 +810,16 @@ func _update_view_camera(delta: float) -> void:
 			sin(_shake_time * 38.0 + _shake_phase.z) * amp * 0.9)
 		if _shake_left == 0.0:
 			_shake_unscaled = false
-	if absf(_cam_roll) > 0.0005 or absf(_cam_roll_vel) > 0.005:
-		var rdt := minf(delta, 0.05)
-		_cam_roll_vel += (-230.0 * _cam_roll - 22.0 * _cam_roll_vel) * rdt
-		_cam_roll = clampf(_cam_roll + _cam_roll_vel * rdt, -3.5, 3.5)
+	if absf(_cam_roll) > 0.002 or absf(_cam_roll_vel) > 0.04:
+		var rem := minf(delta, 0.05)
+		while rem > 0.0:
+			var step := minf(rem, 0.008333)
+			_cam_roll_vel += (-620.0 * _cam_roll - 44.0 * _cam_roll_vel) * step
+			_cam_roll = clampf(_cam_roll + _cam_roll_vel * step, -3.5, 3.5)
+			rem -= step
+		if absf(_cam_roll) <= 0.002 and absf(_cam_roll_vel) <= 0.04:
+			_cam_roll = 0.0
+			_cam_roll_vel = 0.0
 	else:
 		_cam_roll = 0.0
 		_cam_roll_vel = 0.0
@@ -844,7 +851,7 @@ func _update_view_camera(delta: float) -> void:
 
 ## True while the rendering camera is off the aim camera. For tests.
 func view_is_shaking() -> bool:
-	return _shake_left > 0.0 or _punch_left > 0.0 or _hurt_kick_left > 0.0
+	return _shake_left > 0.0 or _punch_left > 0.0 or _hurt_kick_left > 0.0 or not is_zero_approx(_cam_roll)
 
 
 func _on_died(_source: Node) -> void:

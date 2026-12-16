@@ -242,6 +242,26 @@ func _verify_wrath_2() -> void:
 		_check_spawn_points_safe("wrath_2 wave %d spawn points clear of walls and on NavMesh" % wave,
 			stage, pts, 34.0, -50.0, 52.0)
 
+	# 7. Pathfinding connectivity across the entire arena and off elevated decks stays intact.
+	var spawn_to_exit := NavigationServer3D.map_get_path(
+		nav_map, Vector3(0.0, 0.1, 47.0), Vector3(0.0, 0.1, -48.5), true
+	)
+	_check("wrath_2 NavMesh connects player spawn to exit approach",
+		spawn_to_exit.size() >= 2 and spawn_to_exit[-1].distance_to(Vector3(0.0, 0.1, -48.5)) < 1.2,
+		"pts=%d end=%s" % [spawn_to_exit.size(), str(spawn_to_exit[-1]) if not spawn_to_exit.is_empty() else "empty"])
+	var deck_disconnects: Array[String] = []
+	for deck_pt: Vector3 in [
+		Vector3(-14.0, 2.18, -10.0),
+		Vector3(32.0, 2.53, -4.0),
+		Vector3(11.0, 2.28, -33.0),
+		Vector3(3.0, 2.28, -31.0),
+	]:
+		var deck_path := NavigationServer3D.map_get_path(nav_map, deck_pt, Vector3(0.0, 0.1, -48.5), true)
+		if deck_path.size() < 2 or deck_path[-1].distance_to(Vector3(0.0, 0.1, -48.5)) >= 1.5:
+			deck_disconnects.append(str(deck_pt))
+	_check("wrath_2 elevated decks remain connected to exit approach on NavMesh",
+		deck_disconnects.is_empty(), ", ".join(deck_disconnects))
+
 	await _unload_stage(stage)
 
 

@@ -374,7 +374,6 @@ func _build_static_box(node_name: String, center: Vector3, box_size: Vector3) ->
 	var body := StaticBody3D.new()
 	body.name = node_name
 	body.collision_layer = CollisionLayers.WORLD
-	body.collision_mask = 0
 	var shape := CollisionShape3D.new()
 	var box := BoxShape3D.new()
 	box.size = box_size

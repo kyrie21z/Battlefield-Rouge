@@ -111,8 +111,9 @@ func _test_grounding_and_single_pool() -> void:
 func _test_missing_position_and_shards_anchor() -> void:
 	_clear_fx()
 	_check("equip sorrow shards", _manager.equip(load(SHARDS_CARD) as BoonData))
-	var struck := _target(Vector3(0.0, 0.0, -9.0))
-	var enemy_neighbor := _target(Vector3(1.5, 0.0, -9.0))
+	# Place struck enemy 18m away (outside 13m tear burst splash from player_neighbor at 1.5m).
+	var struck := _target(Vector3(0.0, 0.0, -18.0))
+	var enemy_neighbor := _target(Vector3(1.5, 0.0, -18.0))
 	var player_neighbor := _target(Vector3(1.5, 0.0, 0.0))
 	await get_tree().physics_frame
 
@@ -141,7 +142,7 @@ func _test_missing_position_and_shards_anchor() -> void:
 	if not pools.is_empty():
 		var p := pools[0].global_position
 		_check("tear burst VFX stays on struck enemy even when ctx.position is absent",
-			Vector2(p.x, p.z).distance_to(Vector2(0.0, -9.0)) < 0.2, "pool_pos=%s" % [p])
+			Vector2(p.x, p.z).distance_to(Vector2(0.0, -18.0)) < 0.2, "pool_pos=%s" % [p])
 	struck.queue_free()
 	enemy_neighbor.queue_free()
 	player_neighbor.queue_free()
@@ -298,15 +299,18 @@ func _test_sightline_caps_and_near_camera_damping() -> void:
 	_check("flood tear burst preserves full 20.8m gameplay damage radius",
 		far_enemy.health.health < far_before, "far_hp=%.1f->%.1f" % [far_before, far_enemy.health.health])
 	var mid_bursts := _find_bursts()
-	var mid_rings := _find_rings()
+	var mid_ring := _closest_ring(mid_enemy.global_position)
 	var mid_core_r := _burst_sphere_radius(mid_bursts[0]) if not mid_bursts.is_empty() else 99.0
-	var mid_ring_quad := mid_rings[0].mesh as PlaneMesh if not mid_rings.is_empty() else null
+	var mid_ring_quad := mid_ring.mesh as PlaneMesh if mid_ring != null else null
 	var mid_ring_half := mid_ring_quad.size.x * 0.5 if mid_ring_quad != null else 99.0
-	var mid_ring_alpha := _shader_alpha_scale(mid_rings[0]) if not mid_rings.is_empty() else 99.0
+	var mid_ring_alpha := _shader_alpha_scale(mid_ring) if mid_ring != null else 99.0
 	_check("flood tear burst visual ripple half-size stays strictly capped (<= 9.5m, not 50m)",
 		mid_ring_half <= 9.5, "mid_ring_half=%.2f" % mid_ring_half)
 	_check("flood tear burst visual core radius stays strictly capped (<= 1.35m)",
 		mid_core_r <= 1.35, "mid_core_r=%.2f" % mid_core_r)
+
+	mid_enemy.free()
+	far_enemy.free()
 
 	# Close-range point-blank burst (~2.2m from player camera)
 	_clear_fx()
@@ -324,9 +328,9 @@ func _test_sightline_caps_and_near_camera_damping() -> void:
 	await get_tree().physics_frame
 
 	var near_bursts := _find_bursts()
-	var near_rings := _find_rings()
+	var near_ring := _closest_ring(close_enemy.global_position)
 	var near_core_r := _burst_sphere_radius(near_bursts[0]) if not near_bursts.is_empty() else 99.0
-	var near_ring_alpha := _shader_alpha_scale(near_rings[0]) if not near_rings.is_empty() else 99.0
+	var near_ring_alpha := _shader_alpha_scale(near_ring) if near_ring != null else 99.0
 	_check("close-range tear burst adaptively shrinks eye-height core radius",
 		near_core_r < mid_core_r and near_core_r <= 0.95,
 		"near=%.2f mid=%.2f" % [near_core_r, mid_core_r])
@@ -351,8 +355,18 @@ func _test_sightline_caps_and_near_camera_damping() -> void:
 	_check("3rd tear pickup does not spawn a blinding eye-height volumetric sphere on the player",
 		not blinding, "pickup_bursts=%d" % pickup_bursts.size())
 
-	mid_enemy.queue_free()
-	far_enemy.queue_free()
+	var burst_sound := SorrowSoundBank.get_sound(&"tear_burst")
+	_check("tear_burst deterministic PCM sound is synthesized",
+		burst_sound != null and burst_sound.data.size() > 1000,
+		"bytes=%d" % (burst_sound.data.size() if burst_sound != null else 0))
+
+	var slope_probe := Node3D.new()
+	BoonVfxStyle.orient_to_normal(slope_probe, Vector3(0.25, 0.96, 0.10).normalized())
+	_check("slope orientation keeps right-handed basis determinant (+1)",
+		is_equal_approx(slope_probe.basis.determinant(), 1.0),
+		"det=%.3f" % slope_probe.basis.determinant())
+	slope_probe.free()
+
 	close_enemy.queue_free()
 
 
@@ -418,6 +432,17 @@ func _find_rings() -> Array[MeshInstance3D]:
 			if mat != null and mat.shader != null and mat.shader.resource_path.ends_with("vfx_boon_sorrow_ripple.gdshader"):
 				out.append(mi)
 	return out
+
+
+func _closest_ring(ref_pos: Vector3) -> MeshInstance3D:
+	var best: MeshInstance3D = null
+	var best_d := INF
+	for ring in _find_rings():
+		var d := ring.global_position.distance_to(ref_pos)
+		if d < best_d:
+			best_d = d
+			best = ring
+	return best
 
 
 func _find_bursts() -> Array[Node3D]:

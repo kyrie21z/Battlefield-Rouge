@@ -109,6 +109,8 @@ var _punch_total := 0.0
 var _punch_unscaled := false
 var _shake_phase := Vector3.ZERO
 var _shake_time := 0.0
+var _cam_roll := 0.0
+var _cam_roll_vel := 0.0
 var _feel_rng := RandomNumberGenerator.new()
 var reduced_motion := false
 
@@ -135,6 +137,8 @@ func _ready() -> void:
 	view_camera.fov = base_fov
 	weapon.recoil.connect(_on_weapon_recoil)
 	weapon.shake.connect(_on_weapon_shake)
+	if weapon.has_signal(&"roll_kick"):
+		weapon.connect(&"roll_kick", _on_weapon_roll_kick)
 	melee.recoil.connect(_on_weapon_recoil)
 	melee.shake.connect(_on_weapon_shake)
 	melee.lunge.connect(_on_melee_lunge)
@@ -321,14 +325,10 @@ func equip_weapon(weapon_id: String, weapon_level: int = -1, aspect_id: String =
 		var new_view: Node3D = scaled_data.view_scene.instantiate() if scaled_data.view_scene != null else weapon._placeholder_view()
 		weapon.add_child(new_view)
 		weapon.bind_view(new_view)
-		weapon._spring.stiffness = scaled_data.view_spring_stiffness
-		weapon._spring.damping = scaled_data.view_spring_damping
+		weapon.sync_audio_and_spring_for_data()
 		weapon._spring.reset()
 		weapon._view_base = scaled_data.hip_position
 		weapon._view.position = weapon._view_base
-		weapon._gunshot = ProceduralAudio.generate(scaled_data.gunshot_sound)
-		if scaled_data.secondary_mode == WeaponData.SecondaryMode.FAN_HAMMER:
-			ProceduralAudio.generate("gun_pistol_fan")
 		swapped_view = true
 	else:
 		if _base_weapon_data == null or _base_weapon_data.weapon_id != weapon_id:
@@ -663,7 +663,9 @@ func _process(delta: float) -> void:
 	_camera.fov = lerpf(_camera.fov, target_fov, minf(fov_lerp_speed * delta, 1.0))
 	_kick_left = maxf(_kick_left - delta, 0.0)
 	var recovery := _kick_left / maxf(weapon.data.camera_return_time, 0.001)
-	_visual_kick = _kick_origin * recovery * recovery
+	# Subtle 10% underdamped settle dip at tail of recovery gives recoil heavy weight.
+	var settle_curve := recovery * recovery - 0.10 * sin(PI * recovery) * (1.0 - recovery) if recovery > 0.0 else 0.0
+	_visual_kick = _kick_origin * settle_curve
 	_apply_look()
 	if current_trapped or _current_sink > 0.0:
 		var depth := CURRENT_SINK_DEPTH if current_trapped else 0.0
@@ -720,6 +722,11 @@ func _on_weapon_shake(degrees: float, fov_punch: float, duration: float) -> void
 	add_view_shake(degrees, fov_punch, duration)
 
 
+## Directional roll pulse on the rendering camera only (never tilts aim ray).
+func _on_weapon_roll_kick(degrees: float) -> void:
+	_cam_roll_vel = clampf(_cam_roll_vel + degrees * 18.0, -36.0, 36.0)
+
+
 ## Taking damage knocks the rendering camera only: `$Head/Camera3D` stays where
 ## the player aims, so rays, melee and the fixture replay do not move.
 func _on_hurt(dealt: float, _part: Hitbox.BodyPart, _source: Node) -> void:
@@ -749,8 +756,17 @@ func _update_view_camera(delta: float) -> void:
 			sin(_shake_time * 38.0 + _shake_phase.z) * amp * 0.9)
 		if _shake_left == 0.0:
 			_shake_unscaled = false
+	if absf(_cam_roll) > 0.0005 or absf(_cam_roll_vel) > 0.005:
+		var rdt := minf(delta, 0.05)
+		_cam_roll_vel += (-230.0 * _cam_roll - 22.0 * _cam_roll_vel) * rdt
+		_cam_roll = clampf(_cam_roll + _cam_roll_vel * rdt, -3.5, 3.5)
+	else:
+		_cam_roll = 0.0
+		_cam_roll_vel = 0.0
 	view_camera.transform = Transform3D(Basis.from_euler(Vector3(
-		deg_to_rad(rotation_shake.x), deg_to_rad(rotation_shake.y), deg_to_rad(rotation_shake.z))), Vector3.ZERO)
+		deg_to_rad(rotation_shake.x),
+		deg_to_rad(rotation_shake.y),
+		deg_to_rad(rotation_shake.z + _cam_roll))), Vector3.ZERO)
 	var punch := 0.0
 	if _punch_left > 0.0:
 		_punch_left = maxf(_punch_left - punch_dt, 0.0)
@@ -779,6 +795,8 @@ func _on_died(_source: Node) -> void:
 	velocity = Vector3.ZERO
 	_shake_left = 0.0
 	_shake_unscaled = false
+	_cam_roll = 0.0
+	_cam_roll_vel = 0.0
 	_punch = 0.0
 	_punch_left = 0.0
 	_punch_unscaled = false

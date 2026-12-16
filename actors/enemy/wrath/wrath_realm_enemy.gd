@@ -613,6 +613,16 @@ func set_boon_animation_scale(value: float) -> void:
 	if is_instance_valid(visual) and visual.animation != null:
 		visual.animation.speed_scale = value
 
+func _preferred_navigation_layers() -> int:
+	if variant == Variant.READER:
+		return GroundLocomotion3D.NAV_MASK_RANGED
+	return GroundLocomotion3D.NAV_MASK_MELEE
+
+
+func _is_in_intentional_action_hold() -> bool:
+	return attack_phase != Attack.APPROACH
+
+
 func _line_clear(point: Vector3, origin_height := 1.0) -> bool:
 	var ray := PhysicsRayQueryParameters3D.create(global_position + Vector3.UP * origin_height, point, CollisionLayers.WORLD)
 	return get_world_3d().direct_space_state.intersect_ray(ray).is_empty()

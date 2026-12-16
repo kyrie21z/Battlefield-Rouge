@@ -639,3 +639,9 @@ func _align_hitboxes() -> void:
 		bell.shape = dome
 		bell.position = Vector3(0, 1.623, 0.31) - $TorsoHitbox.position
 		$TorsoHitbox.add_child(bell)
+
+
+func _preferred_navigation_layers() -> int:
+	if variant == 1:
+		return GroundLocomotion3D.NAV_MASK_MELEE
+	return GroundLocomotion3D.NAV_MASK_RANGED

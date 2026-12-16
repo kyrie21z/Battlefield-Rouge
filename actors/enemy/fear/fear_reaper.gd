@@ -187,6 +187,10 @@ func _on_died(_source: Node) -> void:
 	visual.die()
 	Events.enemy_killed.emit(self)
 
+func _preferred_navigation_layers() -> int:
+	return GroundLocomotion3D.NAV_MASK_MELEE
+
+
 func _exit_tree() -> void:
 	_dismiss_wisps()
 	for wisp in _stock:

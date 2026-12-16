@@ -269,5 +269,11 @@ func set_boon_animation_scale(value: float) -> void:
 	if is_instance_valid(visual) and is_instance_valid(visual.animation):
 		visual.animation.speed_scale = value
 
+func _preferred_navigation_layers() -> int:
+	if variant == Variant.ANCHOR:
+		return GroundLocomotion3D.NAV_MASK_MELEE
+	return GroundLocomotion3D.NAV_MASK_RANGED
+
+
 func _exit_tree() -> void:
 	_clear_anchor()

@@ -578,5 +578,11 @@ func _on_died(_source: Node) -> void:
 	visual.die(_impact_point, _impact_direction)
 	Events.enemy_killed.emit(self)
 
+func _preferred_navigation_layers() -> int:
+	if variant == Variant.FALLER:
+		return GroundLocomotion3D.NAV_MASK_MELEE
+	return GroundLocomotion3D.NAV_MASK_RANGED
+
+
 func set_boon_animation_scale(_value: float) -> void:
 	pass

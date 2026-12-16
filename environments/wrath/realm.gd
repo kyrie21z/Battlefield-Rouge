@@ -246,7 +246,7 @@ func spawn_points() -> Array[Vector3]:
 		return [
 			Vector3(-8, 0.1, 6), Vector3(8, 0.1, 10), Vector3(-10, 0.1, 1),
 			Vector3(2, 0.1, 1.4), Vector3(12, 0.1, -3), Vector3(-3, 0.1, 8),
-			Vector3(-4, 0.1, 14), Vector3(5, 0.1, 11), Vector3(9, 0.1, -2),
+			Vector3(1.5, 0.1, 10), Vector3(5, 0.1, 11), Vector3(9, 0.1, -2),
 		]
 	return [
 		# 第一点固定分给穿刺者（variant = i % 3 落在 i=0）：后移到约 23 米外，
@@ -346,10 +346,13 @@ func _block(label: String, pos: Vector3, size_value: Vector3, solid: bool, rot :
 	visual.mesh = mesh
 	visual.material_override = _white
 	body.add_child(visual)
+	# Mark tall solid box interiors non-walkable without zero-margin carving so Recast
+	# eliminates hollow-box interior polygons while still applying full agent_radius erosion.
 	if solid and pos.y + size_value.y * 0.5 > 0.3 and is_zero_approx(rot.x) and is_zero_approx(rot.z):
 		var obs := NavigationObstacle3D.new()
 		obs.affect_navigation_mesh = true
-		obs.carve_navigation_mesh = true
+		obs.carve_navigation_mesh = false
+		obs.avoidance_enabled = false
 		obs.position = Vector3(0.0, -size_value.y * 0.5 - 0.5, 0.0)
 		obs.height = size_value.y + 1.0
 		var hx := size_value.x * 0.5

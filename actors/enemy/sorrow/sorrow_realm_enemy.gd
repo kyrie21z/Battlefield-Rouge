@@ -3,6 +3,7 @@ extends Enemy
 @export_enum("Corroder","Sunken","Lantern","Mourner") var variant := 0
 @export var warnings_enabled := true
 @export var realm_damage_scale := 1.0
+@export var opening_delay := -1.0
 const RELIEF_DURATION := 2.0
 const TIDAL_RADIUS := 5.4
 const TIDAL_CHARGE := 1.15
@@ -12,6 +13,11 @@ const SHEAR_SPEED := 20.0
 const SHEAR_DAMAGE := 14.0
 const SHEAR_FAN_DEGREES := [-13.0, 0.0, 13.0]
 const CORRODER_GLOB_SPEED := 17.5
+const CORRODER_RESURFACE_DISTANCE := 4.8
+const CORRODER_RESURFACE_FALLBACKS := [4.8, 4.2, 3.2]
+const CORRODER_PRE_EMERGE_TIME := 0.40
+const CORRODER_RESURFACE_WINDUP := 0.95
+const AMBUSH_WARNING_COLOR := Color(0.28, 0.88, 1.0)
 
 var visual: SorrowVisual
 var arena: SorrowRealm
@@ -28,6 +34,13 @@ var tidal_cooldown := 0.0
 var relief_left := 0.0
 var lamp_broken := false
 var _channel_total := TIDAL_CHARGE
+var _corroder_windup_total := CORRODER_RESURFACE_WINDUP
+var _corroder_emerge_spot := Vector3.INF
+var _pre_emerge_active := false
+var _ambush_voice: AudioStreamPlayer3D
+var _ambush_pre_vfx: Node3D
+var ambush_audio_plays := 0
+var ambush_warning_emits := 0
 var _tidal_telegraph: Node3D
 var _cast_halo: MeshInstance3D
 var _owned: Array[WeakRef] = []
@@ -51,6 +64,10 @@ func _ready() -> void:
 	# Let the original Mourner open first when both casters share a wave.
 	if variant == 2 and not is_boss and arena != null and arena.ordinary_layout > 0:
 		action_left = 2.4
+	if opening_delay >= 0.0:
+		action_left = (opening_delay + 1.4) if (variant == 2 and not is_boss and arena != null and arena.ordinary_layout > 0) else opening_delay
+		if variant == 1:
+			tidal_cooldown = opening_delay
 	effect_key = StringName("sorrow_%d" % get_instance_id())
 	_shear_effect_key = StringName("sorrow_shear_%d" % get_instance_id())
 	health.damaged.connect(_on_damaged)
@@ -94,8 +111,16 @@ func _physics_process(delta: float) -> void:
 	_face(flat,delta)
 	action_left -= delta*effective_attack_scale()
 	if variant == 0:
-		visual.set_cast(1.0 if warnings_enabled and action == 1 else 0.0)
-		_corroding(distance,flat)
+		if action == 2:
+			var windup_prog := 1.0 - clampf(action_left / maxf(_corroder_windup_total, 0.05), 0.0, 1.0)
+			visual.set_cast(windup_prog if warnings_enabled else 0.0)
+			if is_instance_valid(_cast_halo):
+				_cast_halo.rotation.y += delta * 4.5
+				var pulse_s := 1.0 + 0.22 * windup_prog
+				_cast_halo.scale = Vector3(pulse_s, 1.0 + 0.35 * windup_prog, pulse_s)
+		else:
+			visual.set_cast(1.0 if warnings_enabled and action == 1 else 0.0)
+		_corroding(delta, distance, flat)
 	elif variant == 1:
 		_sunken_step(delta, distance, flat)
 	else:
@@ -131,7 +156,8 @@ func _sunken_step(delta: float, distance: float, flat: Vector3) -> void:
 	else:
 		tidal_cooldown = maxf(0.0, tidal_cooldown - delta * effective_attack_scale())
 		_chase(flat, 3.0)
-		if distance < 9.5 and tidal_cooldown <= 0.0 and _line_clear(target.global_position + Vector3.UP):
+		if not is_traversing_nav_link() and distance < 9.5 and tidal_cooldown <= 0.0 and _line_clear(target.global_position + Vector3.UP) \
+				and _try_acquire_attack_token(&"sorrow_tidal", 2.4):
 			action = 1
 			_channel_total = TIDAL_CHARGE * effective_windup_scale()
 			action_left = _channel_total
@@ -154,8 +180,22 @@ func _mourner_step(delta: float, distance: float, flat: Vector3) -> void:
 			action = 3
 			action_left = 3.4
 	else:
-		_chase(flat, 13.0)
-		if action_left <= 0.0 and _is_target_in_attack_range(engage_range) and _line_clear(target.global_position + Vector3.UP):
+		var has_sight := _line_clear(target.global_position + Vector3.UP)
+		if not _is_target_in_attack_range(engage_range) or not has_sight:
+			_move_with_tactical_query(
+				delta,
+				run_speed,
+				12.0,
+				5.0,
+				engage_range * 0.94,
+				1.35,
+				TacticalQuery3D.DEFAULT_MUZZLE_FORWARD,
+				1.0
+			)
+		else:
+			_clear_tactical_goal()
+			_chase(flat, 13.0)
+		if not is_traversing_nav_link() and action_left <= 0.0 and _is_target_in_attack_range(engage_range) and has_sight:
 			action = 1
 			lamp_broken = false
 			_channel_total = 1.05 * effective_windup_scale()
@@ -187,10 +227,14 @@ func _clear_cast_vfx() -> void:
 	if is_instance_valid(_cast_halo):
 		_cast_halo.queue_free()
 	_cast_halo = null
+	if is_instance_valid(_ambush_pre_vfx):
+		_ambush_pre_vfx.queue_free()
+	_ambush_pre_vfx = null
 
 
 func release_tidal_burst() -> void:
 	_clear_cast_vfx()
+	_release_attack_token()
 	tidal_bursts += 1
 	if get_parent() != null:
 		RealmCounterVfx.spawn_tidal_eruption(get_parent(), global_position, TIDAL_RADIUS)
@@ -227,6 +271,7 @@ func interrupt_cast_by_fear(_ctx: Dictionary) -> bool:
 	if not is_casting_channel():
 		return false
 	_clear_cast_vfx()
+	_release_attack_token()
 	lamp_broken = false
 	visual.set_cast(0.0)
 	visual.quiet = false
@@ -245,13 +290,30 @@ func _chase(flat: Vector3, stop_distance: float) -> void:
 			return
 	_move_or_direct(target.global_position, run_speed)
 
-func _corroding(_distance: float, flat: Vector3) -> void:
+func _corroding(delta: float, _distance: float, flat: Vector3) -> void:
 	if action == 0 or action == 3:
-		_chase(flat,6)
+		var has_sight := _line_clear(target.global_position + Vector3.UP)
+		if not _is_target_in_attack_range(engage_range) or not has_sight:
+			_move_with_tactical_query(
+				delta,
+				run_speed,
+				10.0,
+				4.5,
+				engage_range * 0.92,
+				1.25,
+				TacticalQuery3D.DEFAULT_MUZZLE_FORWARD,
+				1.0
+			)
+		else:
+			_clear_tactical_goal()
+			_chase(flat, 6.0)
 		if _is_target_in_attack_range(engage_range) and action_left <= 0:
+			_clear_tactical_goal()
 			start_dive()
 	elif action == 1:
 		_stop()
+		if not _pre_emerge_active and action_left <= CORRODER_PRE_EMERGE_TIME:
+			_begin_resurface_telegraph()
 		if action_left <= 0:
 			resurface()
 	elif action == 2:
@@ -263,18 +325,39 @@ func _corroding(_distance: float, flat: Vector3) -> void:
 			action_left = 3.1
 
 func start_dive() -> void:
-	if state == State.DEAD:
+	if is_traversing_nav_link() or state == State.DEAD:
 		return
+	_clear_ambush_warning()
+	_clear_cast_vfx()
+	_pre_emerge_active = false
+	_corroder_emerge_spot = Vector3.INF
 	action = 1
 	action_left = 1.1*boon_windup_scale
 	visual.set_submerged(true)
 	_set_hitboxes_layer(CollisionLayers.NONE)
+	_play_ambush_cue(&"corroder_dive", global_position, 1.0, -5.0)
 	if is_instance_valid(arena):
 		arena.add_ripple(global_position)
 
-func resurface() -> void:
+func _begin_resurface_telegraph() -> void:
+	_pre_emerge_active = true
 	if not is_instance_valid(target):
 		return
+	_corroder_emerge_spot = _find_resurface_spot()
+	if _corroder_emerge_spot == Vector3.INF:
+		return
+	_play_ambush_cue(&"corroder_emerge", _corroder_emerge_spot, 0.86, -5.5)
+	if is_instance_valid(arena):
+		arena.add_ripple(_corroder_emerge_spot)
+	if warnings_enabled and get_parent() != null:
+		_spawn_pre_emerge_vfx(_corroder_emerge_spot, maxf(action_left, 0.15))
+		var total_warn := maxf(action_left, 0.05) + CORRODER_RESURFACE_WINDUP * effective_windup_scale()
+		Events.ambush_warning.emit(self, _corroder_emerge_spot, total_warn + 0.15, AMBUSH_WARNING_COLOR)
+		ambush_warning_emits += 1
+
+func _find_resurface_spot() -> Vector3:
+	if not is_instance_valid(target):
+		return Vector3.INF
 	var base_dir := Vector3(target.global_basis.z.x, 0.0, target.global_basis.z.z)
 	if base_dir.length_squared() < 0.001:
 		base_dir = Vector3.BACK
@@ -292,45 +375,138 @@ func resurface() -> void:
 	var excl: Array[RID] = _hitbox_rids.duplicate()
 	excl.append(get_rid())
 	query.exclude = excl
-	for deg: float in [0.0, 45.0, -45.0, 90.0, -90.0, 135.0, -135.0, 180.0]:
-		var dir := base_dir.rotated(Vector3.UP, deg_to_rad(deg))
-		var candidate := target.global_position + dir * 3.0
-		var ray := PhysicsRayQueryParameters3D.create(
-			target.global_position + Vector3.UP,
-			candidate + Vector3.UP,
-			CollisionLayers.WORLD
-		)
-		var wall := space.intersect_ray(ray)
-		if not wall.is_empty():
-			candidate = (wall.position as Vector3) + (wall.normal as Vector3) * 0.65 - Vector3.UP
-		var floor_y := _probe_safe_floor_y(candidate, target.global_position.y, 1.5)
-		if is_inf(floor_y):
-			continue
-		candidate.y = floor_y
-		if check_nav:
-			var nav_pt := NavigationServer3D.map_get_closest_point(nav_map, candidate)
-			if Vector2(nav_pt.x - candidate.x, nav_pt.z - candidate.z).length() > 1.5 \
-					or absf(nav_pt.y - candidate.y) > 1.2:
+	for dist: float in CORRODER_RESURFACE_FALLBACKS:
+		for deg: float in [0.0, 45.0, -45.0, 90.0, -90.0, 135.0, -135.0, 180.0]:
+			var dir := base_dir.rotated(Vector3.UP, deg_to_rad(deg))
+			var candidate := target.global_position + dir * dist
+			var ray := PhysicsRayQueryParameters3D.create(
+				target.global_position + Vector3.UP,
+				candidate + Vector3.UP,
+				CollisionLayers.WORLD
+			)
+			var wall := space.intersect_ray(ray)
+			if not wall.is_empty():
+				candidate = (wall.position as Vector3) + (wall.normal as Vector3) * 0.65 - Vector3.UP
+			var floor_y := _probe_safe_floor_y(candidate, target.global_position.y, 1.5)
+			if is_inf(floor_y):
 				continue
-		query.transform = Transform3D(Basis.IDENTITY, candidate + Vector3.UP)
-		if space.intersect_shape(query, 1).is_empty():
-			global_position = candidate
-			break
+			candidate.y = floor_y
+			if check_nav:
+				var nav_pt := NavigationServer3D.map_get_closest_point(nav_map, candidate)
+				if Vector2(nav_pt.x - candidate.x, nav_pt.z - candidate.z).length() > 1.5 \
+						or absf(nav_pt.y - candidate.y) > 1.2:
+					continue
+			query.transform = Transform3D(Basis.IDENTITY, candidate + Vector3.UP)
+			if space.intersect_shape(query, 1).is_empty():
+				return candidate
+	return Vector3.INF
+
+func _spawn_pre_emerge_vfx(spot: Vector3, duration: float) -> void:
+	_clear_cast_vfx()
+	if get_parent() == null:
+		return
+	_tidal_telegraph = RealmCounterVfx.spawn_tidal_telegraph(
+		get_parent(), spot, 2.35, duration + 0.15)
+	if _tidal_telegraph != null:
+		_owned.append(weakref(_tidal_telegraph))
+	var plume := Node3D.new()
+	plume.name = "CorroderPreEmergePlume"
+	var y := BoonVfxStyle.surface_y(get_parent(), spot, 0.04)
+	var ring := MeshInstance3D.new()
+	ring.mesh = EnemyVfxStyle.carved_halo_mesh(0.55, 1.18, 0.12, 16)
+	ring.material_override = EnemyVfxStyle.make_status_material(
+		0, Color(0.14, 0.78, 1.0), Color(0.84, 0.99, 1.0), 1.65)
+	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	ring.position = Vector3(0.0, 0.14, 0.0)
+	plume.add_child(ring)
+	var spire_mesh := CylinderMesh.new()
+	spire_mesh.top_radius = 0.08
+	spire_mesh.bottom_radius = 0.42
+	spire_mesh.height = 1.65
+	spire_mesh.radial_segments = 8
+	var spire := MeshInstance3D.new()
+	spire.mesh = spire_mesh
+	spire.material_override = EnemyVfxStyle.make_status_material(
+		0, Color(0.18, 0.84, 1.0), Color(0.88, 0.99, 1.0), 1.45)
+	spire.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	spire.position = Vector3(0.0, 0.84, 0.0)
+	plume.add_child(spire)
+	get_parent().add_child(plume)
+	plume.global_position = Vector3(spot.x, y, spot.z)
+	_ambush_pre_vfx = plume
+	_owned.append(weakref(plume))
+
+func _spawn_corroder_charge_halo() -> void:
+	if not warnings_enabled:
+		return
+	if is_instance_valid(_cast_halo):
+		_cast_halo.queue_free()
+	_cast_halo = MeshInstance3D.new()
+	_cast_halo.name = "CorroderChargeHalo"
+	_cast_halo.mesh = EnemyVfxStyle.carved_halo_mesh(0.54, 0.84, 0.12, 16)
+	_cast_halo.material_override = EnemyVfxStyle.make_status_material(
+		0, Color(0.16, 0.84, 1.0), Color(0.88, 0.99, 1.0), 1.65)
+	_cast_halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_cast_halo.position = Vector3(0.0, 1.15, 0.0)
+	add_child(_cast_halo)
+
+func _play_ambush_cue(kind: StringName, world_pos: Vector3, pitch := 1.0, volume_db := -2.0) -> void:
+	if not is_inside_tree():
+		return
+	if not is_instance_valid(_ambush_voice):
+		_ambush_voice = AudioStreamPlayer3D.new()
+		_ambush_voice.name = "AmbushAudio"
+		_ambush_voice.unit_size = 6.5
+		_ambush_voice.max_distance = 34.0
+		_ambush_voice.max_db = 2.0
+		_ambush_voice.attenuation_filter_cutoff_hz = 14000.0
+		add_child(_ambush_voice)
+	_ambush_voice.top_level = true
+	_ambush_voice.global_position = world_pos + Vector3.UP * 0.9
+	_ambush_voice.stream = SorrowSoundBank.get_sound(kind)
+	_ambush_voice.pitch_scale = pitch
+	_ambush_voice.volume_db = volume_db
+	_ambush_voice.play()
+	ambush_audio_plays += 1
+
+func _clear_ambush_warning() -> void:
+	Events.ambush_warning_cleared.emit(self)
+
+func resurface() -> void:
+	if not is_instance_valid(target):
+		return
+	var chosen := Vector3.INF
+	if _pre_emerge_active and _corroder_emerge_spot != Vector3.INF:
+		var flat_delta := Vector2(_corroder_emerge_spot.x - target.global_position.x, _corroder_emerge_spot.z - target.global_position.z).length()
+		if flat_delta <= 6.8:
+			chosen = _corroder_emerge_spot
+	if chosen == Vector3.INF:
+		chosen = _find_resurface_spot()
+	if chosen != Vector3.INF:
+		global_position = chosen
+	_pre_emerge_active = false
+	_corroder_emerge_spot = Vector3.INF
 	visual.set_submerged(false)
 	_set_hitboxes_layer(CollisionLayers.HITBOXES)
 	dives += 1
 	action = 2
-	action_left = 0.55 * effective_windup_scale()
+	action_left = CORRODER_RESURFACE_WINDUP * effective_windup_scale()
+	_corroder_windup_total = action_left
+	_play_ambush_cue(&"corroder_emerge", global_position, 1.12, -1.5)
 	if warnings_enabled and get_parent() != null:
 		_clear_cast_vfx()
 		_tidal_telegraph = RealmCounterVfx.spawn_tidal_telegraph(
-			get_parent(), global_position, 2.1, action_left)
+			get_parent(), global_position, 2.35, action_left)
 		if _tidal_telegraph != null:
 			_owned.append(weakref(_tidal_telegraph))
+		_spawn_corroder_charge_halo()
+		Events.ambush_warning.emit(self, global_position, action_left + 0.12, AMBUSH_WARNING_COLOR)
+		ambush_warning_emits += 1
 	if is_instance_valid(arena):
 		arena.add_ripple(global_position)
 
 func spit() -> void:
+	_clear_ambush_warning()
 	if not is_instance_valid(target):
 		return
 	var ambush_bonus := 0.0
@@ -414,6 +590,11 @@ func _on_died(_source: Node) -> void:
 	Events.enemy_killed.emit(self)
 
 func _clear_owned() -> void:
+	_pre_emerge_active = false
+	_corroder_emerge_spot = Vector3.INF
+	_clear_ambush_warning()
+	if is_instance_valid(_ambush_voice) and _ambush_voice.playing:
+		_ambush_voice.stop()
 	_clear_cast_vfx()
 	if is_instance_valid(target) and target is Player:
 		(target as Player).clear_realm_effect(effect_key)
@@ -458,3 +639,9 @@ func _align_hitboxes() -> void:
 		bell.shape = dome
 		bell.position = Vector3(0, 1.623, 0.31) - $TorsoHitbox.position
 		$TorsoHitbox.add_child(bell)
+
+
+func _preferred_navigation_layers() -> int:
+	if variant == 1:
+		return GroundLocomotion3D.NAV_MASK_MELEE
+	return GroundLocomotion3D.NAV_MASK_RANGED

@@ -115,13 +115,26 @@ func _test_talent_revive_cinematic() -> void:
 		and last_shatter_cam.is_finite()
 		and sequence.reassembly._cam_start_pos.distance_to(last_shatter_cam) < 0.15)
 	var scatter_max_y := -INF
+	var aligned_floor := 0
+	var compared_floor := 0
 	if reached_reassembly:
 		for piece in sequence.reassembly.pieces:
 			scatter_max_y = maxf(scatter_max_y, piece.global_position.y)
+		for idx in sequence.reassembly.pieces.size():
+			var gpos: Vector3 = sequence.reassembly._origins[idx].origin
+			var tpos: Vector3 = sequence.reassembly._targets[idx].origin
+			var g2 := Vector2(gpos.x - player.global_position.x, gpos.z - player.global_position.z)
+			var t2 := Vector2(tpos.x - player.global_position.x, tpos.z - player.global_position.z)
+			if t2.length() > 0.12:
+				compared_floor += 1
+				if g2.length() > 0.05 and g2.normalized().dot(t2.normalized()) > 0.85:
+					aligned_floor += 1
 	_check("ground revival gathers shards up from the floor instead of floating them mid-air",
 		reached_reassembly and sequence.reassembly._grounded
 		and sequence.reassembly.pieces.size() == 56
-		and scatter_max_y < player.global_position.y + 0.75)
+		and scatter_max_y < player.global_position.y + 0.45)
+	_check("each floor shard lies on its own body part's side, aligned with the socket it rises into",
+		reached_reassembly and compared_floor >= 20 and aligned_floor == compared_floor)
 
 	var restored := await _wait_until(func() -> bool:
 		return not stage.is_reviving(), 300)

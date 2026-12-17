@@ -618,17 +618,19 @@ func _spawn_shockwave_fx() -> void:
 	mesh.bottom_radius = 0.5
 	mesh.height = 0.2
 	ring.mesh = mesh
-	var material := StandardMaterial3D.new()
-	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	material.albedo_color = Color(0.75, 0.92, 1.0, 0.7)
+	var material := EnemyVfxStyle.make_shockwave_material(
+		1, Color(0.24, 0.78, 1.0), Color(0.92, 0.98, 1.0), Color(0.02, 0.06, 0.14), 0.0
+	)
 	ring.material_override = material
 	get_parent().add_child(ring)
 	ring.global_position = capture_point.global_position + Vector3(0.0, 0.4, 0.0)
 	var tween := create_tween()
 	tween.set_parallel(true)
 	tween.tween_property(ring, "scale", Vector3(48.0, 1.0, 48.0), 0.75)
-	tween.tween_property(material, "albedo_color:a", 0.0, 0.75)
+	tween.tween_method(func(v: float) -> void:
+		if is_instance_valid(material):
+			material.set_shader_parameter("progress", v),
+		0.0, 1.0, 0.75)
 	tween.chain().tween_callback(ring.queue_free)
 	var audio := AudioStreamPlayer3D.new()
 	audio.name = "ShockwaveAudio"

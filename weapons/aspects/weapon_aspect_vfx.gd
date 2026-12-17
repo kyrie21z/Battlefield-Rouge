@@ -312,11 +312,9 @@ class PrismRefractorTower extends Node3D:
 			om.radial_segments = 6
 			outer.mesh = om
 			outer.rotation_degrees.x = 90.0
-			var omat := StandardMaterial3D.new()
-			omat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-			omat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-			omat.albedo_color = Color(0.84, 0.91, 1.0, 0.52)
-			omat.cull_mode = BaseMaterial3D.CULL_DISABLED
+			var omat := WeaponVFXStyle.make_beam_material(1.0)
+			omat.set_shader_parameter("outer_color", Color(0.84, 0.91, 1.0, 1.0))
+			omat.set_shader_parameter("mid_color", Color(0.92, 0.96, 1.0, 1.0))
 			outer.material_override = omat
 			root_n.add_child(outer)
 
@@ -328,9 +326,8 @@ class PrismRefractorTower extends Node3D:
 			cm.radial_segments = 6
 			core.mesh = cm
 			core.rotation_degrees.x = 90.0
-			var cmat := StandardMaterial3D.new()
-			cmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-			cmat.albedo_color = Color(1.0, 0.99, 0.94, 1.0)
+			var cmat := WeaponVFXStyle.make_beam_material(0.0)
+			cmat.set_shader_parameter("core_color", Color(1.0, 0.99, 0.94, 1.0))
 			core.material_override = cmat
 			root_n.add_child(core)
 
@@ -350,7 +347,7 @@ class PrismRefractorTower extends Node3D:
 		var outer := entry["outer"] as MeshInstance3D
 		var core := entry["core"] as MeshInstance3D
 		var tip := entry["tip"] as MeshInstance3D
-		var omat := entry["omat"] as StandardMaterial3D
+		var omat := entry["omat"] as ShaderMaterial
 		var vec := to_pos - from_pos
 		var length := maxf(vec.length(), 0.05)
 		var dir := vec / length
@@ -362,7 +359,9 @@ class PrismRefractorTower extends Node3D:
 		core.scale = Vector3(width, length, width)
 		tip.position = Vector3(0.0, 0.0, -length * 0.5)
 		tip.rotation.z = _spin_angle * 2.4
-		omat.albedo_color = Color(tint.r, tint.g, tint.b, lerpf(0.62, 0.84, heat))
+		if omat != null:
+			omat.set_shader_parameter("outer_color", Color(tint.r, tint.g, tint.b, 1.0))
+			omat.set_shader_parameter("heat", clampf(0.4 + heat * 0.6, 0.0, 1.0))
 
 	func _hide_all_beams() -> void:
 		for entry in _beam_pool:

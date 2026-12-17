@@ -35,6 +35,7 @@ var _elapsed := 0.0
 var _line: MeshInstance3D
 var _line_mesh: CylinderMesh
 var _line_material: StandardMaterial3D
+var _line_shader_mat: ShaderMaterial
 var _panic_effect_source: StringName
 var _impact_point := Vector3.INF
 var _impact_direction := Vector3.FORWARD
@@ -78,16 +79,16 @@ func _ready() -> void:
 	_line_mesh = CylinderMesh.new()
 	_line_mesh.top_radius = 0.009
 	_line_mesh.bottom_radius = 0.009
-	_line_mesh.radial_segments = 5
+	_line_mesh.radial_segments = 8
 	_line.mesh = _line_mesh
 	var red := StandardMaterial3D.new()
-	red.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	red.albedo_color = LOCK_COLOR_IDLE
 	red.emission_enabled = true
 	red.emission = red.albedo_color
 	red.emission_energy_multiplier = 2.0
 	_line_material = red
-	_line.material_override = red
+	_line_shader_mat = EnemyVfxStyle.make_trail_material(4, LOCK_COLOR_IDLE, Color(1.0, 0.86, 0.92), 0.19)
+	_line.material_override = _line_shader_mat
 	_panic_effect_source = StringName("fear_watcher_panic_%d" % get_instance_id())
 	add_child(_line)
 	_line.hide()
@@ -461,6 +462,10 @@ func _set_lock_line_visual(panicking: bool) -> void:
 		_line_material.albedo_color = tint
 		_line_material.emission = tint
 		_line_material.emission_energy_multiplier = 3.6 if panicking else 2.0
+		if _line_shader_mat != null:
+			_line_shader_mat.set_shader_parameter("primary_color", tint)
+			_line_shader_mat.set_shader_parameter("core_color", Color(1.0, 0.96, 0.98) if panicking else Color(1.0, 0.84, 0.90))
+			_line_shader_mat.set_shader_parameter("preset_surge", 1.0 if panicking else EnemyVfxStyle.preset_surge())
 
 
 func _reset_lock_line_visual() -> void:

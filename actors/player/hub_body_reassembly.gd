@@ -243,20 +243,10 @@ func _spawn_scattered_shards(fracture: BodyFracture) -> void:
 		var angle := float(idx) * 2.39996 + rel_y * 1.4
 		var origin_xf: Transform3D
 		if _grounded:
-			# Death-shatter in reverse: each shard starts lying on the floor around
-			# the body where the shattered pieces would have come to rest.
-			var ground_radius := 0.36 + float(idx % 7) * 0.17
-			var ground_origin := Vector3(
-				_player.global_position.x + cos(angle) * ground_radius,
-				_ground_y + 0.055 + float(idx % 3) * 0.028,
-				_player.global_position.z + sin(angle) * ground_radius
-			)
-			var resting_basis := Basis.from_euler(Vector3(
-				PI * 0.5 + sin(float(idx) * 1.73) * 0.42,
-				float(idx) * 1.79,
-				cos(float(idx) * 1.37) * 0.48
-			)).orthonormalized()
-			origin_xf = Transform3D(resting_basis, ground_origin)
+			# Death-shatter in reverse: each shard starts lying on the floor along
+			# the burst direction its own socket fragment would have been thrown,
+			# so the piece that rises back up is the one matching that socket.
+			origin_xf = _grounded_rest_transform(idx, target_xf, shard_scale, fragment)
 		else:
 			var radius := 0.88 + float(idx % 6) * 0.22
 			var scatter_height := clampf(target_xf.origin.y + 0.16 + sin(float(idx) * 1.3) * 0.42, base_y + 0.22, base_y + 2.30)
@@ -299,6 +289,81 @@ func _spawn_scattered_shards(fracture: BodyFracture) -> void:
 		# Feet/legs lock in slightly earlier, torso and head snap cleanly at the climax.
 		_staggers.append(rel_y * 0.24)
 		_seam_materials.append(mat)
+
+
+## Rest pose on the floor for a ground revival: each shard lies on the floor
+## directly outward from the body socket it belongs to (its own part's azimuth,
+## fanned slightly outward), so the converge phase lifts every piece straight
+## up into the matching body part — the death shatter played in reverse.
+func _grounded_rest_transform(idx: int, target_xf: Transform3D, shard_scale: Vector3, fragment: Dictionary) -> Transform3D:
+	var socket := target_xf.origin - _player.global_position
+	var socket_h := Vector3(socket.x, 0.0, socket.z)
+	var dir_h: Vector3
+	if socket_h.length() > 0.07:
+		dir_h = socket_h.normalized()
+	else:
+		# Core pieces sit on the body axis: fan them out evenly around the feet.
+		dir_h = Vector3(cos(float(idx) * 2.39996), 0.0, sin(float(idx) * 2.39996))
+	# Small deterministic fan so neighbouring shards on the same limb don't
+	# stack on one ray, while staying on their socket's side of the player.
+	dir_h = dir_h.rotated(Vector3.UP, sin(float(idx) * 1.73) * 0.18).normalized()
+	var spread := 0.24 + minf(socket_h.length(), 0.60) * 1.45 + float(idx % 5) * 0.085
+
+	var landing := _player.global_position + dir_h * spread
+	var landing_y := _ground_y
+	var floor_found := false
+	for _attempt in 6:
+		var probe_y := _probe_floor_y(landing.x, landing.z, _ground_y)
+		if not is_nan(probe_y):
+			landing_y = probe_y
+			floor_found = true
+			break
+		spread *= 0.72
+		landing = _player.global_position + dir_h * spread
+	if not floor_found:
+		landing = _player.global_position + dir_h * 0.30
+		landing_y = _ground_y
+
+	# Lay the fragment flat using its own socket orientation (toppled onto its
+	# side with only a slight tilt) so the shard that rises keeps the same
+	# identity and turns upright into its socket.
+	var topple := (Basis(Vector3.RIGHT, -PI * 0.5 + sin(float(idx) * 1.73) * 0.16)
+		* Basis(Vector3.UP, cos(float(idx) * 1.37) * 0.22))
+	var rest_basis := (target_xf.basis.orthonormalized() * topple).orthonormalized()
+
+	# Rest exactly on the floor: find the fragment mesh's lowest corner in the
+	# resting orientation.
+	var mesh: Mesh = (fragment.node as MeshInstance3D).mesh
+	var aabb := mesh.get_aabb() if mesh != null else AABB(Vector3(-0.05, -0.05, -0.05), Vector3(0.1, 0.1, 0.1))
+	var lowest := INF
+	for corner in 8:
+		var local := aabb.position + Vector3(
+			aabb.size.x * float(corner & 1),
+			aabb.size.y * float((corner >> 1) & 1),
+			aabb.size.z * float((corner >> 2) & 1)
+		)
+		var offset := rest_basis * (local * shard_scale)
+		lowest = minf(lowest, offset.y)
+	var resting_origin := Vector3(landing.x, landing_y - lowest + 0.004, landing.z)
+	return Transform3D(rest_basis, resting_origin)
+
+
+func _probe_floor_y(x: float, z: float, hint_y: float) -> float:
+	var space := get_world_3d().direct_space_state if is_inside_tree() and get_world_3d() != null else null
+	if space == null:
+		return hint_y
+	var query := PhysicsRayQueryParameters3D.create(
+		Vector3(x, hint_y + 1.2, z),
+		Vector3(x, hint_y - 1.4, z),
+		CollisionLayers.WORLD
+	)
+	if is_instance_valid(_player):
+		query.exclude = [_player.get_rid()]
+	var hit := space.intersect_ray(query)
+	if hit.is_empty():
+		return NAN
+	var hit_pos: Vector3 = hit.position
+	return hit_pos.y
 
 
 func _spawn_lights() -> void:
@@ -372,13 +437,18 @@ func _update_converge(t: float) -> void:
 		var start_t := _staggers[idx]
 		var local_t := clampf((t - start_t) / maxf(1.0 - start_t, 0.001), 0.0, 1.0)
 		var ease_t := smoothstep(0.0, 1.0, local_t)
-		var current := _origins[idx].interpolate_with(_targets[idx], ease_t)
-		var swirl_angle := (1.0 - ease_t) * (0.14 if _grounded else 0.48)
-		var offset := current.origin - _focus
+		var origin_xf := _origins[idx]
+		var target_xf := _targets[idx]
+		var piece_origin := origin_xf.origin.lerp(target_xf.origin, ease_t)
+		var swirl_angle := (1.0 - ease_t) * (0.06 if _grounded else 0.48)
+		var offset := piece_origin - _focus
 		offset = offset.rotated(Vector3.UP, swirl_angle)
-		current.origin = _focus + offset
-		current.origin.y += sin(ease_t * PI) * 0.20
-		pieces[idx].global_transform = Transform3D(current.basis.orthonormalized().scaled(_scales[idx]), current.origin)
+		piece_origin = _focus + offset
+		piece_origin.y += sin(ease_t * PI) * (0.10 if _grounded else 0.20)
+		# Slerp the shard's own orientation from its resting pose to its socket so
+		# ground shards visibly roll upright into the body part they belong to.
+		var piece_basis := origin_xf.basis.slerp(target_xf.basis, ease_t).orthonormalized()
+		pieces[idx].global_transform = Transform3D(piece_basis.scaled(_scales[idx]), piece_origin)
 		_seam_materials[idx].set_shader_parameter("visual_time", visual_time * 1.4)
 		_seam_materials[idx].set_shader_parameter("restored", lerpf(0.42, 1.0, ease_t))
 

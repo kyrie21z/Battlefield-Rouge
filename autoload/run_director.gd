@@ -133,7 +133,7 @@ const TEMPO_SCALES := [1.12, 1.24, 1.38, 1.52]
 ## Pride (FlawlessDoppelganger) lives in the endgame climax with its own 1.0x
 ## baseline and must never stack with BOSS_HP_SCALES.
 const BOSS_HP_SCALES := [1.40, 2.20, 3.20, 4.50]
-const BOSS_DAMAGE_SCALES := [1.15, 1.32, 1.52, 1.75]
+const BOSS_DAMAGE_SCALES := [0.85, 0.95, 1.08, 1.22]
 const BOSS_TEMPO_SCALES := [1.15, 1.28, 1.42, 1.55]
 ## Losing Sloth deprives the run of rest: every later room runs faster.
 const SLOTH_HASTE := 0.12
@@ -2459,7 +2459,14 @@ func _stage_retry(stage: Node) -> void:
 
 func _stage_hub(stage: Node) -> void:
 	if stage == current_stage and _dead:
+		var fade: SceneFade = null
+		if DisplayServer.get_name() != "headless":
+			fade = SceneFade.new()
+			fade.set_alpha(1.0)
+			get_tree().root.add_child(fade)
 		enter_hub("post_death")
+		if is_instance_valid(fade):
+			fade.reveal(2, 0.34)
 
 func _stage_title(stage: Node) -> void:
 	if stage == current_stage:
@@ -2505,6 +2512,8 @@ func return_to_title() -> void:
 	_install_noncombat_scene(title)
 
 func _install_noncombat_scene(next: Node) -> void:
+	HitStop.restore()
+	Engine.time_scale = 1.0
 	var tree := get_tree()
 	var previous := tree.current_scene
 	active = false
@@ -2538,10 +2547,8 @@ func record_death(cause: StringName) -> void:
 	run_failed.emit(last_death_depth,cause)
 	changed.emit()
 
-func _unhandled_input(event: InputEvent) -> void:
-	if active and _dead and event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_R:
-		get_viewport().set_input_as_handled()
-		restart.call_deferred()
+func _unhandled_input(_event: InputEvent) -> void:
+	pass
 
 func restart() -> void:
 	if not _dead or completed:

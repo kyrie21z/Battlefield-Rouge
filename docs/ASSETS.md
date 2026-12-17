@@ -1,8 +1,53 @@
 # 素材登记
 
+## 武器混合音效 CC0 干瞬态采样与零延迟命中音效（2026-12-16）
+
+用于 `weapons/procedural_audio.gd` 五把主武器立体声混合枪声与机械动作回弹层（全部剪裁为 0 ms 对齐、44.1 kHz 16-bit PCM 干瞬态，完整溯源与许可说明见 `docs/licenses/cc0-firearm-transients.txt`）：
+
+- **枪口干瞬态**（`assets/audio/transients/ballistic_*.wav`，共 4 条，来源 OpenGameArt *The Free Firearm Sound Library* `ak47.ogg`，作者 Ben Jaszczak / Brian Nelson / Kevin Heras / Matthew Nanney，`https://opengameart.org/content/the-free-firearm-sound-library`，许可 **CC0 1.0 Universal**）：
+  `ballistic_pistol.wav`、`ballistic_rifle.wav`、`ballistic_shotgun.wav`、`ballistic_gatling.wav`。
+- **枪机与机械动作瞬态**（`assets/audio/transients/mech_*.wav`，共 3 条，许可 **CC0 1.0 Universal**）：
+  - `mech_slide.wav`、`mech_bolt.wav`：来源 OpenGameArt *Gun Reload Sound Effects*（`clipload1.wav`、`singlebullet1.wav`），作者 BMacZero (Brian MacIntosh)，`https://opengameart.org/content/gun-reload-sound-effects`。
+  - `mech_pump.wav`：来源 OpenGameArt *Gun Reload Sounds*（`shotguncock_0.wav`），作者 SpringySpringo，`https://opengameart.org/content/gun-reload-sounds`。
+- **零延迟立体声命中反馈音效**（由本项目原创程序合成导出，沿用仓库许可）：
+  `assets/audio/hit_body.ogg`、`assets/audio/hit_head.ogg`。
+
+## 心魔专属水晶天赋球、强化果实与商店水晶道具（2026-12-16）
+
+由本项目原创无头 Blender 5.2 确定性建模与 Cycles AgX 烘焙脚本 `tools/gen_crystal_orbs.py` 生成，采用硬切面低多面晶石 + 暗黑曜石 + 拉丝古金嵌骨 PBR 材质语言，全部为项目原创几何与材质，沿用仓库许可（零外部素材、零 AI 生图）：
+
+- **3D 水晶模型**（`assets/models/orbs/*.glb`，共 9 件）：
+  - 五心魔专属水晶天赋球：`orb_sloth.glb`（怠惰·倾斜水晶沙漏与暗金星环）、`orb_fear.glb`（恐惧·深紫竖瞳菱形警眼与双片暗金眼睑弧）、`orb_wrath.glb`（愤怒·炽红爆裂水晶戟棘与裂痕束环）、`orb_sorrow.glb`（悲伤·冰海蓝泪滴主晶与同心水纹涟漪环）、`orb_pride.glb`（傲慢·耀金晶核与 6 峰切割水晶皇冠）；
+  - 强化果实与商店水晶道具：`orb_resonance_fruit.glb`（强化果实·侧裂发光晶籽水晶石榴）、`orb_hammer.glb`（重铸锤·黑曜石与琥珀晶楔锻锤）、`orb_vitality.glb`（生命上限·切割红晶心核容器）、`orb_heal.glb`（生命恢复·清透青晶露瓶）；商店重抽骰子直接复用 `assets/models/items/door_die.glb`。
+- **256×256 透明底 3D PBR 烘焙 2D 图标**（`assets/ui/icons/orb_*.png`，共 9 枚）：
+  `orb_sloth.png`、`orb_fear.png`、`orb_wrath.png`、`orb_sorrow.png`、`orb_pride.png`、`orb_resonance_fruit.png`、`orb_hammer.png`、`orb_vitality.png`、`orb_heal.png`。
+
+## 无头 Blender 5.2 低面晶体标题字标（2026-12-16）
+
+由本项目原创无头 Blender 5.2 确定性建模与 Cycles AgX 烘焙脚本 `tools/gen_crystal_title_logo.py` 生成，与封面右侧亮白低面切面 3D 晶体主角同源材质语言，全部为项目原创几何与着色器，沿用仓库许可：
+
+- `assets/ui/title/logo_mindfreak.png`：`1600×420` 透明底低面冷白晶体 `MIND FREAK` 标题字标（Voronoi 细黑晶缝 + 45° 银白硬斜角 + 黑曜石侧厚 + 晶体无壳弹头击穿微缺口与紧束晶屑）。
+
+## 3D 实体建模货币属性与皇冠双态圣镜 PBR 立体图标（2026-12-16）
+
+由本项目原创无头 Blender 5.2 确定性建模与 Cycles AgX PBR 摄影棚烘焙脚本 `tools/gen_crystal_icons.py` 一套资产两用生成，全部为项目原创几何与材质，沿用仓库许可（零外部素材、零矢量图标）：
+
+- **3D 可复用模型**（`assets/models/items/*.glb`，共 24 件）：
+  `will_shard.glb`、`reality_anchor.glb`、`mind_dust.glb`、`reroll_die.glb`、`door_die.glb`、`vitality_heart.glb`、`shield_prism.glb`、`dash_wing.glb`、`mirror_first_edge.glb`、`mirror_scar_resonance.glb`、`mirror_resolve.glb`、`mirror_breathing_mend.glb`、`mirror_defiance.glb`、`mirror_stubborn_ember.glb`、`mirror_reflex.glb`、`mirror_unbalanced_counter.glb`、`mirror_focus.glb`、`mirror_emotion_confluence.glb`、`mirror_order_ration.glb`、`mirror_renunciation.glb`、`mirror_edict_selection.glb`、`mirror_twin_resonance.glb`、`mirror_reroll.glb`、`mirror_reroute_authority.glb`。
+- **256×256 透明底 3D PBR 烘焙 2D 图标**（`assets/ui/icons/*.png`，共 24 枚）：
+  - 核心货币与属性（8 枚）：`will_shard.png`、`reality_anchor.png`、`mind_dust.png`、`reroll_die.png`、`door_die.png`、`vitality_heart.png`、`shield_prism.png`、`dash_wing.png`。
+  - 皇冠双态圣镜 R1–R8 白金 A 面与琥珀 B 面天赋（16 枚）：`mirror_first_edge.png`、`mirror_scar_resonance.png`、`mirror_resolve.png`、`mirror_breathing_mend.png`、`mirror_defiance.png`、`mirror_stubborn_ember.png`、`mirror_reflex.png`、`mirror_unbalanced_counter.png`、`mirror_focus.png`、`mirror_emotion_confluence.png`、`mirror_order_ration.png`、`mirror_renunciation.png`、`mirror_edict_selection.png`、`mirror_twin_resonance.png`、`mirror_reroll.png`、`mirror_reroute_authority.png`。
+
+## 全局内嵌开源字体（2026-12-16）
+
+- `assets/fonts/NotoSansSC-VF.otf`：Google / Adobe 官方开源思源黑体简体中文可变字体（Noto Sans SC Variable OTF Subset，来源 `https://github.com/notofonts/noto-cjk/tree/main/Sans/Variable/OTF/Subset`），许可为 **SIL Open Font License 1.1**（随附 `assets/fonts/OFL-NotoSansSC.txt`），覆盖 `wght` 100–900 全字重，用于全局中文与标题/正文渲染及等宽字体中文回退。
+- `assets/fonts/JetBrainsMono-VF.ttf`：JetBrains 官方开源等宽可变字体（来源 `https://github.com/google/fonts/tree/main/ofl/jetbrainsmono`），许可为 **SIL Open Font License 1.1**（随附 `assets/fonts/OFL-JetBrainsMono.txt`），覆盖 `wght` 100–800 全字重，配合内嵌 `NotoSansSC-VF.otf` 回退用于等宽数字、HUD 数值与技术标签。
+
 ## 沉没回廊扩建（2026-12-13）
 
 `environments/sorrow/procession_court.gd` 和 `memorial_details.gd` 生成花窗拱门、灯串、错层石廊、坡道、柱列和碑屏。雨滴与水面着色器共用 `rain_layout.gdshaderinc` 的落点网格。均为项目原创，沿用仓库许可。[实机与路线验证](proof/sorrow-grand-archive/README.md)
+
+悲伤两间普通房的[传送门通道对照图](proof/sorrow-exit-clearance/README.md)由本项目 Godot 4.7.2 原生渲染，沿用仓库许可。
 
 ## 怠惰配重长庭（2026-12-13）
 
@@ -127,6 +172,10 @@
 `actors/enemy/fear/reaper_visual.gd` 复用本项目既有 `SlothVisual` 破损斗篷、兜帽及已登记晶体身体，使用原创暗紫配色和由程序几何构成的曲刃镰刀；`fear_wisp.gd` 使用共享基础网格生成紫色半透明追魂、淡色眼睛与尾片。音效复用已登记的 `FearSoundBank.fear_lock`。没有下载、移入旧工程素材或引用外部录音。
 
 `docs/proof/fear-reaper/` 的3张JPEG来自Godot 4.7.2正式恐惧房间的真实玩家相机，仅将原生PNG转为JPEG，没有重绘。源码、图片和验证日志的逐文件SHA-256及字节数见同目录 `validation.json`。
+
+## 恐惧第二关两翼（2026-12-15，#434）
+
+`environments/fear/realm.gd` 和 `vault_finishing.gd` 以原创程序几何制作八角平台、分层管风琴、月轮刻度、吊晶和掩体，复用现有石材和金属材质。`environments/fear/eclipse.gdshader` 以数学函数绘制月牙、暗面和辉光。未引入外部素材。代码和 [Godot 原生对照图](proof/fear-transept/README.md) 沿用仓库许可。
 
 ## 恐惧双厅与悬钟前庭（2026-12-14，#419）
 
@@ -412,7 +461,7 @@ SHA-256：`9eefbb752fb862976a6e2433841ffbea6c66ba5aebf86906fe7722f74b8a5840`。�
 | `weapons/mind_blade/mind_blade.svg` | 本项目原创 | `5d4a027b1a5afcae43408ff33eb6afd18222d76839e777fe3700b010b2dac684` |
 | `assets/models/weapons/obsidian_pistol.glb` | 本项目原创，含 `Boon_Strip` 灯带。由 `tools/epic1_models/obsidian_pistol.blend` 导出，采用项目许可 | `6b9786b3bfa30837b8b021f31d41e49a4b832db308db0303a35868a1195a9cb8` |
 | `assets/models/weapons/mind_blade.glb` | 本项目原创；`tools/epic1_models/mind_blade.blend` 导出，项目许可 | `dbeb12ce0ae2780b0d5c26be1afc51bb8046a89b5cd8582b7c673c24ec3d295f` |
-| `assets/models/characters/protagonist_hands.glb` | 本项目原创。由 `tools/protagonist_hands/author.py` 生成 S2 双手握姿和短刃左手握姿 | `df874c1f31e5513dea3e9c1c38cb7ed1081c41fcae2a8e35124a26fbec6fbbc3` |
+| `assets/models/characters/protagonist_hands.glb` | 本项目原创。由 `tools/protagonist_hands/author.py` 生成五套双手握姿和短刃左手握姿，沿用主角骨架与项目许可。[原生对照](proof/hand-fit/README.md) | `f8d3b197768d56547dc5f34428a74f896c04a888d74a0180f0b79587539a3604` |
 
 模型源面数、三角化数量、尺寸、轴转换与各部件原点见 [导出记录](../tools/epic1_models/manifest.json)。原始 Blender 文件枪口/刀尖朝 -Y、Z 向上，导出副本旋转并烘焙后符合 Godot -Z 向前、+Y 向上；运行时不用旋转补偿。
 

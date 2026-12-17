@@ -52,6 +52,7 @@ var _right_pistol_basis := Basis.from_euler(RIGHT_PISTOL_EULER)
 var _left_pistol_basis := Basis.from_euler(LEFT_PISTOL_EULER)
 var _eye_reference := Vector3.ZERO
 var fracture: Node
+var third_person_visible := false
 
 func _ready() -> void:
 	_anim = find_child("AnimationPlayer", true, false) as AnimationPlayer
@@ -140,9 +141,51 @@ func _process(delta: float) -> void:
 func _dress_meshes() -> void:
 	for node in find_children("*", "MeshInstance3D", true, false):
 		var mesh := node as MeshInstance3D
-		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY if not portrait and mesh.name == "GEO_m_head" else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		mesh.cast_shadow = _head_shadow_mode() if mesh.name == "GEO_m_head" else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 		mesh.material_override = MATERIAL.duplicate()
 		mesh.material_overlay = null
+
+
+func _head_shadow_mode() -> GeometryInstance3D.ShadowCastingSetting:
+	if portrait or third_person_visible:
+		return GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	return GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+
+
+## Snap the speed-driven leg blend back to the resting stance and resume normal
+## animation processing. Death shatter pauses `_process` while the body is
+## hidden; without this a death-while-running leaves the run cycle stuck.
+func settle_to_idle() -> void:
+	_run_blend = 0.0
+	_blade_grip_weight = 0.0
+	if _tree != null:
+		_tree.set("parameters/fire/request", AnimationNodeOneShot.ONE_SHOT_REQUEST_ABORT)
+		_tree.set("parameters/legs/blend_amount", 0.0)
+		_tree.set("parameters/upper/blend_amount", 1.0 if armed else 0.0)
+		_tree.advance(0.0)
+	set_process(true)
+	if _skeleton != null:
+		_skeleton.force_update_all_bone_transforms()
+
+
+func set_third_person_visible(enabled: bool) -> void:
+	if third_person_visible == enabled:
+		return
+	third_person_visible = enabled
+	var mode := _head_shadow_mode()
+	for node in find_children("GEO_m_head", "MeshInstance3D", true, false):
+		(node as MeshInstance3D).cast_shadow = mode
+	if fracture is BodyFracture:
+		var body_fracture := fracture as BodyFracture
+		if body_fracture.source_meshes.has("head"):
+			var head_node := body_fracture.source_meshes["head"].get("node") as MeshInstance3D
+			if is_instance_valid(head_node):
+				head_node.cast_shadow = mode
+		for fragment in body_fracture.fragments:
+			if String(fragment.get("part", "")) == "head":
+				var piece := fragment.get("node") as MeshInstance3D
+				if is_instance_valid(piece):
+					piece.cast_shadow = mode
 
 func _sample_pose() -> void:
 	_anim.play(AIM_ANIM)
@@ -244,6 +287,13 @@ func pose_arms() -> void:
 			_rotate_bone(clavicle, arm_direction, arm_direction + Vector3(0.0, upward * 0.18, 0.0))
 	var grip := _weapon.grip_transform()
 	var inverse := _skeleton.global_transform.affine_inverse()
+	var left_grip := _find_left_grip()
+	if _blade_grip_weight <= 0.0 and (_melee == null or not _melee.is_swinging()):
+		var anchor := (left_grip.global_transform if left_grip else grip).orthonormalized()
+		var target := inverse * (anchor * LEFT_PISTOL_WRIST)
+		_protract_left_clavicle(target)
+		_fit_arm_reach(target, inverse)
+		grip = _weapon.grip_transform()
 	var right_grip := _find_right_grip()
 	var right_anchor := Transform3D(
 		right_grip.global_basis.orthonormalized(), right_grip.global_position
@@ -252,7 +302,23 @@ func pose_arms() -> void:
 	var right_pole := _grip_elbow_pole(right_grip, RIGHT_ELBOW_POLE)
 	_solve_arm("Right", inverse * (right_anchor * RIGHT_PISTOL_WRIST),
 		right_basis * _right_pistol_basis * (_hand_basis["Right"] as Basis), right_pole)
-	_pose_left_arm(grip, inverse)
+	_pose_left_arm(grip, inverse, left_grip)
+
+
+func _fit_arm_reach(target: Vector3, inverse: Transform3D) -> void:
+	# Solve the intersection of the local view Z axis with the reach sphere.
+	# Move the whole prop before posing either arm. This never scales the rig.
+	var upper := _skeleton.get_bone_global_pose(_skeleton.find_bone("LeftArm")).origin
+	var elbow := _skeleton.get_bone_global_pose(_skeleton.find_bone("LeftForeArm")).origin
+	var wrist := _skeleton.get_bone_global_pose(_skeleton.find_bone("LeftHand")).origin
+	var reach := upper.distance_to(elbow) + elbow.distance_to(wrist) - 0.002
+	var delta := target - upper
+	if delta.length_squared() <= reach * reach:
+		return
+	var axis := inverse.basis * _weapon.get_parent_node_3d().global_basis.z
+	var along := -delta.dot(axis.normalized())
+	var chord := sqrt(maxf(0.0, reach * reach - delta.length_squared() + along * along))
+	_weapon.position.z += clampf((along - chord) / axis.length(), 0.0, 0.09)
 
 func active_left_grip() -> Node3D:
 	return _find_left_grip()
@@ -380,9 +446,8 @@ func _protract_left_clavicle(target_in_skeleton: Vector3, weight := 1.0) -> void
 	var rotated := arm_vec.rotated(axis.normalized(), rot_angle)
 	_rotate_bone(clavicle, arm_vec, rotated)
 
-func _pose_left_arm(grip: Transform3D, skeleton_from_world: Transform3D) -> void:
+func _pose_left_arm(grip: Transform3D, skeleton_from_world: Transform3D, left_grip: Node3D) -> void:
 	var camera := _weapon.camera
-	var left_grip := _find_left_grip()
 	var left_anchor := Transform3D(
 		left_grip.global_basis.orthonormalized(), left_grip.global_position
 	) if left_grip != null else Transform3D(grip.basis.orthonormalized(), grip.origin)
@@ -401,7 +466,7 @@ func _pose_left_arm(grip: Transform3D, skeleton_from_world: Transform3D) -> void
 		wrist = wrist.interpolate_with(last_blade_wrist, smoothstep(0.0, 1.0, _blade_grip_weight))
 	wrist = (skeleton_from_world * wrist).orthonormalized()
 	var blend := smoothstep(0.0, 1.0, _blade_grip_weight)
-	if left_grip != null and blend < 1.0:
+	if left_grip != null and blend > 0.0 and blend < 1.0:
 		_protract_left_clavicle(wrist.origin, 1.0 - blend)
 	var resolved_pole := elbow_pole.lerp(LEFT_ELBOW_POLE, blend)
 	if resolved_pole.length_squared() <= 0.0001:
@@ -409,7 +474,8 @@ func _pose_left_arm(grip: Transform3D, skeleton_from_world: Transform3D) -> void
 	_solve_arm("Left", wrist.origin, wrist.basis * (_hand_basis["Left"] as Basis),
 		resolved_pole)
 	if fracture != null:
-		fracture.set_blade_grip(lerpf(base_grip_weight, 1.0, blend))
+		var pose: StringName = left_grip.get_meta(&"hand_shape", &"") if left_grip else &""
+		fracture.set_blade_grip(lerpf(base_grip_weight, 1.0, blend), pose)
 
 func _solve_arm(side: String, target: Vector3, hand_basis: Basis, pole: Vector3) -> void:
 	var upper := _skeleton.find_bone(side + "Arm")

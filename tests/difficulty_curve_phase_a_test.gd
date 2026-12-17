@@ -91,7 +91,8 @@ func _run_final_boss() -> void:
 	boss.begin_move(FlawlessDoppelganger.Move.DASH_BLADE)
 	before = player.health.health
 	await _frames(60)
-	check("a real final slash and crescent remove 28 + 16 HP", is_equal_approx(before-player.health.health,FlawlessDoppelganger.SLASH_DAMAGE+FlawlessDoppelganger.CRESCENT_DAMAGE) and boss.slashes==1)
+	check("a real final slash removes 28 HP and hurt_grace blocks same-frame crescent double-hit",
+		is_equal_approx(before-player.health.health,FlawlessDoppelganger.SLASH_DAMAGE) and boss.slashes==1 and boss.crescents>=1)
 
 	boss.health.health = boss.health.max_health
 	boss._recover()
@@ -490,11 +491,12 @@ func _run_review_edge_guards() -> void:
 		colossus.attack_finished()
 		var before_attacks := colossus.attacks_started
 		var wait_ticks := 0
-		while colossus.attacks_started == before_attacks and wait_ticks < 110:
+		var expected_ticks := roundi(maxf(SlothColossus.RECOVERY_PHASE1, SlothColossus.COOLDOWN_PHASE1) / 1.4 * 60.0)
+		while colossus.attacks_started == before_attacks and wait_ticks < 140:
 			await get_tree().physics_frame
 			wait_ticks += 1
-		check("SlothColossus recovery scales with 1.4x tempo (%d ticks)" % wait_ticks,
-			wait_ticks >= 23 and wait_ticks <= 27)
+		check("SlothColossus recovery scales with 1.4x tempo (%d ticks, expected ~%d)" % [wait_ticks, expected_ticks],
+			abs(wait_ticks - expected_ticks) <= 3)
 
 
 func _authored_base_stats(actor: Enemy) -> Dictionary:
@@ -504,7 +506,7 @@ func _authored_base_stats(actor: Enemy) -> Dictionary:
 	if actor is SlothMire:
 		return {"hp":105.0,"speed":2.45}
 	if actor is SlothChargeMage:
-		return {"hp":SlothChargeMage.BASE_HEALTH,"speed":0.0}
+		return {"hp":SlothChargeMage.BASE_HEALTH,"speed":SlothChargeMage.ADVANCE_SPEED}
 	if actor is FearReaper:
 		return {"hp":140.0,"speed":2.4}
 	if actor is FearRealmEnemy:

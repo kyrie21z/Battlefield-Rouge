@@ -309,6 +309,27 @@ func _check_fear_signatures() -> void:
 	check("fear room two fields two reapers and two elites overall",reapers == 2 and elites == 2)
 	stage.queue_free()
 	await frames(4)
+	for side: float in [-1,1]:
+		stage = _make_stage("res://maps/realms/fear_2.tscn",2,1.85,1.32,1.18)
+		await frames(4)
+		var x := side*FearRealm.TRANSEPT_LANE
+		stage.player.position = Vector3(x,0.1,18)
+		await frames(3)
+		var in_wing := stage.current_wave() == 2 and stage.enemies.size() == 10
+		for actor in stage.enemies.slice(5):
+			in_wing = in_wing and actor.position.x*side >= 16.0 and absf(actor.position.z) < 8.0
+		check("five reinforcements follow the chosen outer route at x=%s" % x,in_wing)
+		stage.player.position = Vector3(x,0.1,21)
+		await frames(3)
+		stage.player.position = Vector3(-x,0.1,18)
+		await frames(3)
+		check("changing sides never doubles the middle wave",stage.enemies.size() == 10)
+		stage.player.position = Vector3(-x,0.1,-16)
+		await frames(3)
+		check("outer return reaches wave three with both earlier waves alive",
+			stage.current_wave() == 3 and stage.enemies.size() == 14 and not stage.has_pending_waves())
+		stage.queue_free()
+		await frames(4)
 
 func _check_sloth_depth_zero() -> void:
 	var stage := _make_stage("res://maps/realms/sloth_1.tscn",0,1.0,1.0,1.0)
@@ -635,11 +656,15 @@ func _check_wrath_trench_combat() -> void:
 	shield.position = Vector3(19.0,0.06,-5.08)
 	shield.apply_impact(Vector3.FORWARD,19.0,0.32)
 	shield.set_physics_process(true)
-	for tick in 23:
+	for tick in 40:
 		await get_tree().physics_frame
+		if shield.health.is_dead():
+			break
 	shield.set_physics_process(false)
-	check("a real knockback cannot push an Accumulator into the channel",
-		shield.position.z > -6.0 and shield.position.y > -0.18)
+	check("a real knockback pushes an Accumulator into the slag channel for a lava trap kill",
+		shield.health.is_dead()
+		and shield.health.last_damage_context.get("tag") == &"lava_trap"
+		and shield.health.last_damage_context.get("source") == player)
 
 	reader.position = Vector3(-3,0.05,-5.1)
 	seed(773)
@@ -651,12 +676,14 @@ func _check_wrath_trench_combat() -> void:
 	check("the elite blink rejects the channel and takes the dry side",
 		blinked and reader.position.z > -5.0 and reader.position.y > -0.18)
 
-	runner.position = Vector3(-3, -0.61, -8.5)
-	var before := runner.health.health
+	var victim := stage.enemies[4] as WrathRealmEnemy
+	victim.position = Vector3(-3, -0.61, -8.5)
 	for tick in 12:
 		await get_tree().physics_frame
-	check("an enemy placed below the rim returns to a dry navigable bank alive",
-		runner.position.y >= 0.0 and not runner.health.is_dead() and is_equal_approx(runner.health.health,before))
+		if victim.health.is_dead():
+			break
+	check("an enemy placed in the molten slag channel dies immediately to the lava trap",
+		victim.health.is_dead() and victim.health.last_damage_context.get("tag") == &"lava_trap")
 
 	player.position = Vector3(8.4,0.1,-17.5)
 	runner.position = Vector3(8.4,0.08,-3.2)
@@ -668,6 +695,27 @@ func _check_wrath_trench_combat() -> void:
 	runner.set_physics_process(false)
 	check("a live guard pursues the player across the open dry causeway",
 		runner.position.z < -11.8 and runner.position.y >= -0.12)
+
+	# 桥侧斜坡外的守卫应绕行坡口上桥，且不会卡死或高频原地左右抽搐。
+	player.position = Vector3(-14.0, 2.1, -5.0)
+	runner.position = Vector3(-22.0, 0.08, -15.0)
+	runner.velocity = Vector3.ZERO
+	runner.attack_phase = WrathRealmEnemy.Attack.APPROACH
+	runner.set_physics_process(true)
+	var flips := 0
+	var last_v := Vector2.ZERO
+	for tick in 420:
+		await get_tree().physics_frame
+		var v := Vector2(runner.velocity.x, runner.velocity.z)
+		if v.length() > 0.1 and last_v.length() > 0.1 and v.normalized().dot(last_v.normalized()) < 0.0:
+			flips += 1
+		last_v = v
+		if runner.position.y >= 1.5 and runner.position.distance_to(player.position) < 4.5:
+			break
+	runner.set_physics_process(false)
+	check("a flank guard routes around the bridge ramp onto the raised deck without twitching",
+		runner.position.y >= 1.5 and flips == 0)
+
 	stage.queue_free()
 	await frames(4)
 

@@ -127,8 +127,8 @@ func _test_hitstop_escalation_and_deferred_spawn() -> void:
 	_check(audio != null and int(audio.cue_counts.get(&"room_clear_impact", 0)) == 1,
 		"RealmAudioDirector plays room_clear_impact cue")
 
-	# Wait for the 0.24s hitstop to finish cleanly.
-	var wait_deadline := Time.get_ticks_msec() + 1500
+	# Wait for the 0.62s freeze-hold + slow-mo release hitstop to finish cleanly.
+	var wait_deadline := Time.get_ticks_msec() + 2500
 	while HitStop.is_active() and Time.get_ticks_msec() < wait_deadline:
 		await get_tree().process_frame
 	await get_tree().process_frame
@@ -395,6 +395,7 @@ func _test_opening_entry_orb_then_combat_spawn() -> void:
 		"exit gate stays sealed until spawned combat encounter is cleared")
 
 	# Clearing the spawned encounter then drops the post-clear OrbRole.CLEAR orb!
+	stage.room_reward = DoorRewardMarker.Reward.HAMMER
 	while stage.living_enemies() > 0 or stage.has_pending_waves():
 		var living := stage.enemies.duplicate()
 		for actor in living:
@@ -403,6 +404,14 @@ func _test_opening_entry_orb_then_combat_spawn() -> void:
 		await _frames(3)
 	_check(stage.cleared and is_instance_valid(stage.talent_orb) and stage.orb_role == RealmStage.OrbRole.CLEAR,
 		"clearing the post-entry encounter drops a fresh OrbRole.CLEAR reward orb")
+	var marker_facing_ok := false
+	if is_instance_valid(stage.reward_marker) and is_instance_valid(stage.player):
+		var marker_dir := stage.player.global_position - stage.reward_marker.global_position
+		marker_dir.y = 0.0
+		var marker_fwd := stage.reward_marker.global_basis.z
+		marker_fwd.y = 0.0
+		marker_facing_ok = marker_dir.length() < 0.05 or marker_fwd.normalized().dot(marker_dir.normalized()) > 0.7
+	_check(marker_facing_ok, "TalentOrb DoorRewardMarker +Z front faces the player instead of mirrored back")
 
 	stage.queue_free()
 	await _frames(2)

@@ -238,11 +238,18 @@ func _run() -> void:
 	stage.player.set_physics_process(false)
 
 	stage.player.health.health = stage.player.health.max_health
-	stage.player.health.apply_damage(99999, Hitbox.BodyPart.BODY)
+	stage.player.health.apply_damage(99999, Hitbox.BodyPart.BODY, null, {"true_damage": true})
 	await _frames(4)
 	_check("lethal damage consumes the single defiance revival",
 		MetaProgression.defiance_consumed and not stage.fallen
 		and is_equal_approx(stage.player.health.health, stage.player.health.max_health * 0.5))
+	# The revival replays the death-shatter -> reassembly cinematic before
+	# handing control back; wait for it so Esc can open the pause menu.
+	if not await _wait_until(func() -> bool: return not stage.is_reviving(), 600):
+		_check("the revival cinematic returns control to the room", false)
+		_finish()
+		return
+	await _frames(3)
 	_check("the spent revival is latched into the checkpoint",
 		bool(MetaProgression.active_run.get("defiance_consumed", false)))
 	var safe_will := RunDirector.earned_will
@@ -307,7 +314,7 @@ func _run() -> void:
 	var wallet := MetaProgression.will_shards
 	var anchor_wallet := MetaProgression.reality_anchors
 	stage.player.health.health = 1.0
-	stage.player.health.apply_damage(99999, Hitbox.BodyPart.BODY)
+	stage.player.health.apply_damage(99999, Hitbox.BodyPart.BODY, null, {"true_damage": true})
 	await _frames(4)
 	_check("final death settles once, clears the checkpoint and banks safe income only",
 		RunDirector._dead and MetaProgression.active_run.is_empty()
@@ -323,23 +330,26 @@ func _run() -> void:
 		MetaProgression.will_shards == banked)
 
 	# ------------------------------------------------------------------ C
-	# StasisHub interaction loop from the death panel.
+	# StasisHub interaction loop after automatic post-death shatter return.
 	await _frames(3)
-	_check("the death panel exposes the stasis gate exit",
-		stage.hud._hub_button.is_visible_in_tree()
-		and stage.hud._hub_button.text.begins_with("返回静滞之门"))
-	stage.hud._hub_button.pressed.emit()
-	if not await _wait_until(func(): return tree.current_scene is StasisHub, 300):
-		_check("返回静滞之门 opens the real hub", false)
+	_check("death skips the death panel and runs crystal shatter",
+		not stage.hud._death_panel.visible
+		and is_instance_valid(stage.death_shatter) and stage.death_shatter.is_active())
+	if not await _wait_until(func(): return tree.current_scene is StasisHub, 420):
+		_check("death shatter opens the real hub automatically", false)
 		_finish()
 		return
-	await _frames(2)
 	var hub := tree.current_scene as StasisHub
 	_check("the hub is the post-death hall with the death context",
 		hub.hub_reason == "post_death" and hub.run_count == RunDirector.run_count
 		and hub.last_death_depth == 1 and hub.last_death_cause == &"combat"
 		and not tree.paused)
-	_check("the crown waits before its debrief", hub.crown.played_keys.is_empty())
+	_check("the crown waits until reassembly finishes before its debrief", hub.crown.played_keys.is_empty())
+	if not await _wait_until(func(): return not hub.is_reassembling(), 420):
+		_check("hub third-person reassembly finishes cleanly", false)
+		_finish()
+		return
+	await _frames(2)
 	await tree.create_timer(0.5).timeout
 	_check("the hub speaks exactly one historical debrief", hub.crown.played_keys == ["early"])
 	await _capture("e2e-hub-spawn.png")
@@ -357,7 +367,7 @@ func _run() -> void:
 		return
 	var will_before := MetaProgression.will_shards
 	var max_before := hub.player.health.max_health
-	(forge._cards["resolve"].button as Button).pressed.emit()
+	forge.get_active_upgrade_button("r2").pressed.emit()
 	_check("the forge charges once and refreshes the hub player immediately",
 		MetaProgression.will_shards < will_before and MetaProgression.level("resolve") == 1
 		and hub.player.health.max_health == max_before + 10.0)

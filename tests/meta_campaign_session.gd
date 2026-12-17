@@ -41,7 +41,8 @@ func _run() -> void:
 	check("title Continue reaches the real Hub forge altar",forge!=null and RunDirector.current_stage==null and get_tree().paused and hub.hub_reason=="title")
 	await capture("campaign-forge-start.png")
 	for id in ["resolve","resolve","reflex","reflex","reflex","focus","focus","focus","reroll","reroll","reroll","defiance","first_edge"]:
-		(forge._cards[id].button as Button).pressed.emit()
+		var row_id := str(MetaProgressionStore.MIRROR_NODES[id]["row"])
+		forge.get_active_upgrade_button(row_id).pressed.emit()
 	check("real Forge button transactions unlock talents and deduct saved currency",MetaProgression.maximum_health()==120 and MetaProgression.level("first_edge")==1 and MetaProgression.will_shards<2000 and MetaProgression.reality_anchors<30)
 	await capture("campaign-forge-upgraded.png")
 	forge.close()
@@ -82,7 +83,7 @@ func _run() -> void:
 	if is_instance_valid(stage.selection): stage.selection._buttons[0].pressed.emit()
 	await frames()
 	stage.player.health.health = 100
-	stage.player.health.apply_damage(99999,Hitbox.BodyPart.BODY)
+	stage.player.health.apply_damage(99999,Hitbox.BodyPart.BODY,null,{"true_damage":true})
 	check("real fatal combat uses one revival without settling or recording death",MetaProgression.defiance_consumed and not RunDirector._dead and is_equal_approx(stage.player.health.health,stage.player.health.max_health*0.5))
 	stage.player.health.health = 37
 	RunDirector.capture_player(stage.player)
@@ -119,17 +120,27 @@ func _run() -> void:
 	check("real abyss death atomically banks every earned currency and cause",RunDirector._dead and MetaProgression.will_shards==wallet+earned and MetaProgression.reality_anchors==bank_anchors+1 and MetaProgression.history.death_cause=="abyss" and MetaProgression.settled_runs.has(run_id))
 	RunDirector.settle_rewards()
 	check("repeated death settlement cannot increase wallet",MetaProgression.will_shards==wallet+earned)
-	var retry := InputEventKey.new()
-	retry.physical_keycode = KEY_R
-	retry.pressed = true
-	Input.parse_input_event(retry)
-	while not is_instance_valid(RunDirector.current_stage) or RunDirector.current_stage == stage:
-		await frames(1)
+	for _frame in 420:
+		if get_tree().current_scene is StasisHub:
+			break
+		await get_tree().physics_frame
+	var post_death_hub := get_tree().current_scene as StasisHub
+	check("death shatter routes directly into post-death StasisHub", post_death_hub != null and post_death_hub.hub_reason == "post_death")
+	if post_death_hub != null:
+		for _frame in 420:
+			if not post_death_hub.is_reassembling():
+				break
+			await get_tree().physics_frame
+		await get_tree().create_timer(0.5).timeout
+		check("post-death hub uses actual persisted abyss response", post_death_hub.crown.played_keys.has("early_abyss"))
+		post_death_hub.confirm_armory_pickup(false)
+		post_death_hub._request_departure()
+		while not is_instance_valid(RunDirector.current_stage) or RunDirector.current_stage == stage:
+			await frames(1)
 	await frames(4)
 	stage=RunDirector.current_stage
-	check("instant retry enters combat with banked rewards and old history intact",get_tree().current_scene==stage and MetaProgression.will_shards==wallet+earned and RunDirector.run_count==2 and MetaProgression.history.death_cause=="abyss")
+	check("departing hub enters combat with banked rewards and old history intact",get_tree().current_scene==stage and MetaProgression.will_shards==wallet+earned and RunDirector.run_count==2 and MetaProgression.history.death_cause=="abyss")
 	check("new run refreshes one revival and maximum HP without duplicate starter",not MetaProgression.defiance_consumed and stage.player.health.health==120 and stage.player.boons.all_equipped().is_empty())
-	check("re-entry uses actual persisted abyss response",stage.player.get_node("CrownVoiceSystem").played_keys.has("early_abyss"))
 	if stage.awaiting_entry_boon and is_instance_valid(stage.talent_orb):
 		stage.claim_talent()
 		await frames(3)

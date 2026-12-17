@@ -32,10 +32,15 @@ const FEEL_SEED := 0x5A4E
 
 ## Getting hit flinches the rendering camera. Degrees grow with the share of
 ## max health taken; the cap keeps a burst from throwing the picture around.
-const HURT_SHAKE_BASE := 0.5
-const HURT_SHAKE_PER_HP := 8.0
-const HURT_SHAKE_MAX := 2.2
-const HURT_SHAKE_DURATION := 0.2
+const HURT_SHAKE_BASE := 0.72
+const HURT_SHAKE_PER_HP := 9.0
+const HURT_SHAKE_MAX := 2.5
+const HURT_SHAKE_DURATION := 0.22
+const HURT_ROLL_MIN_DEG := 1.8
+const HURT_ROLL_MAX_DEG := 3.6
+const HURT_PITCH_MIN_DEG := 1.1
+const HURT_PITCH_MAX_DEG := 2.6
+const HURT_KICK_DURATION := 0.24
 const CURRENT_SINK_DEPTH := 1.18
 const CURRENT_SINK_SPEED := 0.64
 const CURRENT_RISE_SPEED := 2.9
@@ -45,6 +50,10 @@ var team := 0
 var boons: BoonManager
 var realm_effects: RealmPlayerEffects
 var fragments: PsycheFragments
+var _hurt_kick_peak := Vector3.ZERO
+var _hurt_kick_left := 0.0
+var _hurt_kick_total := HURT_KICK_DURATION
+var _hurt_roll_alt := 1.0
 var _external_impulse := Vector3.ZERO
 var _external_impulse_left := 0.0
 var current_trapped := false
@@ -60,6 +69,7 @@ var _base_weapon_data: WeaponData
 var _weapon_initialized := false
 var _weapon_held := true
 var _weapon_held_initialized := false
+var cinematic_locked := false
 
 ## Independent sources take the strongest field, never multiply. Weak handles
 ## also restore walking speed if a caster disappears during a scene change.
@@ -101,12 +111,17 @@ var _dash_left := 0.0
 var _shake_degrees := 0.0
 var _shake_left := 0.0
 var _shake_total := 0.0
+var _shake_unscaled := false
 var _punch := 0.0
 var _punch_left := 0.0
 var _punch_total := 0.0
+var _punch_unscaled := false
 var _shake_phase := Vector3.ZERO
 var _shake_time := 0.0
+var _cam_roll := 0.0
+var _cam_roll_vel := 0.0
 var _feel_rng := RandomNumberGenerator.new()
+var reduced_motion := false
 
 @onready var stats: Stats = $Stats
 @onready var health: Health = $Health
@@ -131,6 +146,8 @@ func _ready() -> void:
 	view_camera.fov = base_fov
 	weapon.recoil.connect(_on_weapon_recoil)
 	weapon.shake.connect(_on_weapon_shake)
+	if weapon.has_signal(&"roll_kick"):
+		weapon.connect(&"roll_kick", _on_weapon_roll_kick)
 	melee.recoil.connect(_on_weapon_recoil)
 	melee.shake.connect(_on_weapon_shake)
 	melee.lunge.connect(_on_melee_lunge)
@@ -192,6 +209,42 @@ func _ready() -> void:
 
 func is_weapon_held() -> bool:
 	return _weapon_held
+
+
+func set_cinematic_locked(locked: bool) -> void:
+	if cinematic_locked == locked:
+		return
+	cinematic_locked = locked
+	if locked:
+		cancel_forced_movement()
+		velocity = Vector3.ZERO
+		_external_impulse = Vector3.ZERO
+		_external_impulse_left = 0.0
+		_shake_left = 0.0
+		_punch_left = 0.0
+		if is_instance_valid(weapon):
+			weapon.aiming = false
+			weapon.trigger_enabled = false
+			weapon.set_secondary_spin_held(false)
+			weapon.set_secondary_spin_blocked(true)
+		if is_instance_valid(melee):
+			melee.cancel()
+			melee.set_process(false)
+		if is_instance_valid(dash):
+			dash.set_physics_process(false)
+	else:
+		if is_instance_valid(dash):
+			dash.set_physics_process(not health.is_dead())
+		if is_instance_valid(melee):
+			melee.set_process(combat_enabled and not health.is_dead())
+		if is_instance_valid(weapon):
+			weapon.trigger_enabled = combat_enabled and _weapon_held and not health.is_dead()
+			weapon.set_secondary_spin_blocked(not combat_enabled or not _weapon_held or health.is_dead())
+		if is_instance_valid(_camera):
+			_camera.fov = base_fov
+		if is_instance_valid(view_camera):
+			view_camera.transform = Transform3D.IDENTITY
+			view_camera.fov = base_fov
 
 
 func set_weapon_held(held: bool) -> void:
@@ -281,14 +334,10 @@ func equip_weapon(weapon_id: String, weapon_level: int = -1, aspect_id: String =
 		var new_view: Node3D = scaled_data.view_scene.instantiate() if scaled_data.view_scene != null else weapon._placeholder_view()
 		weapon.add_child(new_view)
 		weapon.bind_view(new_view)
-		weapon._spring.stiffness = scaled_data.view_spring_stiffness
-		weapon._spring.damping = scaled_data.view_spring_damping
+		weapon.sync_audio_and_spring_for_data()
 		weapon._spring.reset()
 		weapon._view_base = scaled_data.hip_position
 		weapon._view.position = weapon._view_base
-		weapon._gunshot = ProceduralAudio.generate(scaled_data.gunshot_sound)
-		if scaled_data.secondary_mode == WeaponData.SecondaryMode.FAN_HAMMER:
-			ProceduralAudio.generate("gun_pistol_fan")
 		swapped_view = true
 	else:
 		if _base_weapon_data == null or _base_weapon_data.weapon_id != weapon_id:
@@ -470,6 +519,8 @@ func apply_look_delta(relative: Vector2) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if cinematic_locked or health.is_dead():
+		return
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		apply_look_delta(event.relative)
 	elif event.is_action_pressed("pause"):
@@ -480,7 +531,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _physics_process(delta: float) -> void:
-	if health.is_dead():
+	if health.is_dead() or cinematic_locked:
 		return
 	# The dash owns the whole velocity while it lasts, gravity and jump included,
 	# so a pitched dash is a straight line. Its last step still moves at dash
@@ -569,7 +620,17 @@ func panic_remaining() -> float:
 	return realm_effects.panic_remaining() if realm_effects != null else 0.0
 
 
+func is_lethargic() -> bool:
+	return realm_effects != null and realm_effects.lethargy_active
+
+
+func lethargy_remaining() -> float:
+	return realm_effects.lethargy_remaining() if realm_effects != null else 0.0
+
+
 func movement_input() -> Vector2:
+	if cinematic_locked or health.is_dead():
+		return Vector2.ZERO
 	var input := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
 	return -input if is_controls_inverted() else input
 
@@ -611,7 +672,9 @@ func _process(delta: float) -> void:
 	_camera.fov = lerpf(_camera.fov, target_fov, minf(fov_lerp_speed * delta, 1.0))
 	_kick_left = maxf(_kick_left - delta, 0.0)
 	var recovery := _kick_left / maxf(weapon.data.camera_return_time, 0.001)
-	_visual_kick = _kick_origin * recovery * recovery
+	# Subtle 10% underdamped settle dip at tail of recovery gives recoil heavy weight.
+	var settle_curve := recovery * recovery - 0.10 * sin(PI * recovery) * (1.0 - recovery) if recovery > 0.0 else 0.0
+	_visual_kick = _kick_origin * settle_curve
 	_apply_look()
 	if current_trapped or _current_sink > 0.0:
 		var depth := CURRENT_SINK_DEPTH if current_trapped else 0.0
@@ -639,18 +702,28 @@ func _on_weapon_recoil(pitch: float, yaw: float, manual: float) -> void:
 ## kick takes over only if it is stronger than what is left of the last, so a
 ## burst shudders instead of piling up. Public because getting hurt flinches
 ## the view through the same path.
-func add_view_shake(degrees: float, fov_punch: float, duration: float) -> void:
+func add_view_shake(
+	degrees: float,
+	fov_punch: float,
+	duration: float,
+	unscaled := false,
+	punch_duration := -1.0
+) -> void:
 	var left_fraction := _shake_left / maxf(_shake_total, 0.001)
 	if degrees >= _shake_degrees * left_fraction * left_fraction:
 		_shake_degrees = degrees
 		_shake_left = duration
 		_shake_total = duration
+		_shake_unscaled = unscaled
 		_shake_phase = Vector3(_feel_rng.randf() * TAU, _feel_rng.randf() * TAU, _feel_rng.randf() * TAU)
 	var punch_fraction := _punch_left / maxf(_punch_total, 0.001)
-	if fov_punch >= _punch * punch_fraction * punch_fraction:
-		_punch = fov_punch
-		_punch_left = duration
-		_punch_total = duration
+	var clamped_punch := clampf(fov_punch, -0.22, 0.28)
+	var resolved_punch_dur := punch_duration if punch_duration > 0.0 else duration
+	if absf(clamped_punch) >= absf(_punch * punch_fraction * punch_fraction):
+		_punch = clamped_punch
+		_punch_left = resolved_punch_dur
+		_punch_total = resolved_punch_dur
+		_punch_unscaled = unscaled
 
 
 ## A shot's camera shake, straight from the weapon.
@@ -658,49 +731,149 @@ func _on_weapon_shake(degrees: float, fov_punch: float, duration: float) -> void
 	add_view_shake(degrees, fov_punch, duration)
 
 
+## Directional roll pulse on the rendering camera only (never tilts aim ray).
+func _on_weapon_roll_kick(degrees: float) -> void:
+	var scale := 0.35 if reduced_motion else 1.0
+	_cam_roll_vel = clampf(_cam_roll_vel + degrees * 28.0 * scale, -42.0, 42.0)
+
+
 ## Taking damage knocks the rendering camera only: `$Head/Camera3D` stays where
 ## the player aims, so rays, melee and the fixture replay do not move.
-func _on_hurt(dealt: float, _part: Hitbox.BodyPart, _source: Node) -> void:
+func _on_hurt(dealt: float, part: Hitbox.BodyPart, source: Node) -> void:
 	# Armor resists the existing hurt flinch; Health/HUD still report damage.
 	if stats.get_value(Stats.ARMOR) > 0.0:
 		return
 	var max_health := maxf(health.max_health, 1.0)
+	var motion_scale := 0.45 if reduced_motion else 1.0
 	add_view_shake(clampf(HURT_SHAKE_BASE + HURT_SHAKE_PER_HP * dealt / max_health,
-		HURT_SHAKE_BASE, HURT_SHAKE_MAX), 0.0, HURT_SHAKE_DURATION)
+		HURT_SHAKE_BASE, HURT_SHAKE_MAX) * motion_scale, 0.0, HURT_SHAKE_DURATION)
+	_apply_hurt_camera_kick(dealt, part, source)
+
+
+func _apply_hurt_camera_kick(dealt: float, part: Hitbox.BodyPart, source: Node) -> void:
+	var max_health := maxf(health.max_health, 1.0)
+	var severity := clampf(dealt / (max_health * 0.28), 0.0, 1.0)
+	var head_mul := 1.25 if part == Hitbox.BodyPart.HEAD else 1.0
+	var motion_mul := 0.35 if reduced_motion else 1.0
+	var roll_deg := lerpf(HURT_ROLL_MIN_DEG, HURT_ROLL_MAX_DEG, severity) * head_mul * motion_mul
+	var pitch_deg := lerpf(HURT_PITCH_MIN_DEG, HURT_PITCH_MAX_DEG, severity) * head_mul * motion_mul
+	var roll_sign := _hurt_roll_alt
+	var pitch_sign := 1.0
+	if source is Node3D and is_instance_valid(source):
+		var to_src := ((source as Node3D).global_position - global_position) * Vector3(1.0, 0.0, 1.0)
+		if to_src.length_squared() > 0.001:
+			var dir := to_src.normalized()
+			var fwd := (-global_basis.z * Vector3(1.0, 0.0, 1.0)).normalized()
+			var right := (global_basis.x * Vector3(1.0, 0.0, 1.0)).normalized()
+			var side := dir.dot(right)
+			var front := dir.dot(fwd)
+			# Hit from left (side < 0) rolls camera right (-Z); hit from right rolls left (+Z).
+			if absf(side) > 0.12:
+				roll_sign = 1.0 if side > 0.0 else -1.0
+			else:
+				_hurt_roll_alt = -_hurt_roll_alt
+				roll_sign = _hurt_roll_alt
+				roll_deg *= 0.65
+			# Backstab jolts nose downward (-pitch); frontal hit snaps head back (+pitch).
+			pitch_sign = -1.0 if front < -0.25 else 1.0
+	else:
+		_hurt_roll_alt = -_hurt_roll_alt
+		roll_sign = _hurt_roll_alt
+		roll_deg *= 0.70
+	_hurt_kick_peak = Vector3(pitch_deg * pitch_sign, 0.0, roll_deg * roll_sign)
+	_hurt_kick_total = HURT_KICK_DURATION
+	_hurt_kick_left = HURT_KICK_DURATION
+
+
+func hurt_kick_euler() -> Vector3:
+	if _hurt_kick_left <= 0.0:
+		return Vector3.ZERO
+	var frac := clampf(_hurt_kick_left / maxf(_hurt_kick_total, 0.001), 0.0, 1.0)
+	return _hurt_kick_peak * (frac * frac)
 
 
 ## Poses the rendering camera: shake rotation on its local transform and the FOV
 ## punch on top of the aimed field of view. Settles back to exactly identity.
 func _update_view_camera(delta: float) -> void:
+	var unscaled_dt := clampf(delta / Engine.time_scale, 0.0, 0.05) if Engine.time_scale > 0.0001 else 0.0
+	var shake_dt := unscaled_dt if _shake_unscaled else delta
+	var punch_dt := unscaled_dt if _punch_unscaled else delta
 	var rotation_shake := Vector3.ZERO
 	if _shake_left > 0.0:
-		_shake_left = maxf(_shake_left - delta, 0.0)
-		_shake_time += delta
-		var fade := _shake_left / _shake_total
+		_shake_left = maxf(_shake_left - shake_dt, 0.0)
+		_shake_time += shake_dt
+		var fade := clampf(_shake_left / maxf(_shake_total, 0.001), 0.0, 1.0)
 		var amp := _shake_degrees * fade * fade
 		rotation_shake = Vector3(
 			sin(_shake_time * 61.0 + _shake_phase.x) * amp,
 			sin(_shake_time * 47.0 + _shake_phase.y) * amp * 0.6,
 			sin(_shake_time * 38.0 + _shake_phase.z) * amp * 0.9)
+		if _shake_left == 0.0:
+			_shake_unscaled = false
+	if absf(_cam_roll) > 0.002 or absf(_cam_roll_vel) > 0.04:
+		var rem := minf(delta, 0.05)
+		while rem > 0.0:
+			var step := minf(rem, 0.008333)
+			_cam_roll_vel += (-620.0 * _cam_roll - 44.0 * _cam_roll_vel) * step
+			_cam_roll = clampf(_cam_roll + _cam_roll_vel * step, -3.5, 3.5)
+			rem -= step
+		if absf(_cam_roll) <= 0.002 and absf(_cam_roll_vel) <= 0.04:
+			_cam_roll = 0.0
+			_cam_roll_vel = 0.0
+	else:
+		_cam_roll = 0.0
+		_cam_roll_vel = 0.0
+	var kick_deg := Vector3.ZERO
+	if _hurt_kick_left > 0.0:
+		_hurt_kick_left = maxf(_hurt_kick_left - delta, 0.0)
+		kick_deg = hurt_kick_euler()
+		if _hurt_kick_left == 0.0:
+			_hurt_kick_peak = Vector3.ZERO
+	var total_rot := rotation_shake + kick_deg + Vector3(0.0, 0.0, _cam_roll)
 	view_camera.transform = Transform3D(Basis.from_euler(Vector3(
-		deg_to_rad(rotation_shake.x), deg_to_rad(rotation_shake.y), deg_to_rad(rotation_shake.z))), Vector3.ZERO)
+		deg_to_rad(total_rot.x), deg_to_rad(total_rot.y), deg_to_rad(total_rot.z))), Vector3.ZERO)
 	var punch := 0.0
 	if _punch_left > 0.0:
-		_punch_left = maxf(_punch_left - delta, 0.0)
-		var fade := _punch_left / _punch_total
-		punch = _punch * fade * fade
-	view_camera.fov = _camera.fov * (1.0 + punch)
+		_punch_left = maxf(_punch_left - punch_dt, 0.0)
+		var fade := clampf(_punch_left / maxf(_punch_total, 0.001), 0.0, 1.0)
+		if _punch_unscaled:
+			# Hold cinematic FOV inhale through freeze + slow-mo drag, then rebound cleanly on release.
+			var p := 1.0 - fade
+			var envelope := lerpf(1.0, 0.78, p / 0.62) if p < 0.62 else 0.78 * pow(1.0 - (p - 0.62) / 0.38, 1.85)
+			punch = _punch * envelope
+		else:
+			punch = _punch * fade * fade
+		if _punch_left == 0.0:
+			_punch = 0.0
+			_punch_unscaled = false
+	view_camera.fov = _camera.fov * clampf(1.0 + punch, 0.75, 1.35)
 
 
 ## True while the rendering camera is off the aim camera. For tests.
 func view_is_shaking() -> bool:
-	return _shake_left > 0.0 or _punch_left > 0.0
+	return _shake_left > 0.0 or _punch_left > 0.0 or _hurt_kick_left > 0.0 or not is_zero_approx(_cam_roll)
 
 
 func _on_died(_source: Node) -> void:
 	current_trapped = false
 	_was_panicked = false
+	velocity = Vector3.ZERO
+	_shake_left = 0.0
+	_shake_unscaled = false
+	_cam_roll = 0.0
+	_cam_roll_vel = 0.0
+	_hurt_kick_left = 0.0
+	_hurt_kick_peak = Vector3.ZERO
+	_punch = 0.0
+	_punch_left = 0.0
+	_punch_unscaled = false
+	if is_instance_valid(view_camera) and is_instance_valid(_camera):
+		view_camera.transform = Transform3D.IDENTITY
+		view_camera.fov = _camera.fov
+	cancel_forced_movement()
+	set_cinematic_locked(true)
 	melee.deactivate()
+	melee.hide()
 	dash.cancel()
 	dash.set_physics_process(false)
 	shield.cancel()
@@ -708,6 +881,7 @@ func _on_died(_source: Node) -> void:
 	combat_traits.clear()
 	combat_traits.set_process(false)
 	weapon.deactivate()
+	weapon.hide()
 	Events.player_died.emit()
 
 
@@ -721,6 +895,8 @@ func _on_melee_lunge(direction: Vector3, speed: float, duration: float) -> void:
 func _on_dash(direction: Vector3, speed: float, duration: float) -> void:
 	_dash_velocity = direction.normalized() * speed
 	_dash_left = duration
+	if realm_effects != null:
+		realm_effects.break_dash_effects()
 	if is_instance_valid(weapon) and is_instance_valid(weapon.ballistic_hammers):
 		weapon.ballistic_hammers.on_dash_started()
 

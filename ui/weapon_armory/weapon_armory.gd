@@ -165,6 +165,8 @@ var store: MetaProgressionStore
 var player: Player
 var selected_weapon_id: String = WeaponCatalog.DEFAULT_WEAPON_ID
 var _wallet: Label
+var _wallet_will_label: Label
+var _wallet_anchor_label: Label
 var _equipped_summary: Label
 var _detail_title: Label
 var _detail_meta: Label
@@ -177,6 +179,8 @@ var _aspect_row: HBoxContainer
 var _was_paused := false
 var _previous_mouse := Input.MOUSE_MODE_VISIBLE
 var _closed := false
+var _close_finished := false
+var _motion: CrystalModalMotion
 
 
 func _ready() -> void:
@@ -187,6 +191,12 @@ func _ready() -> void:
 	get_tree().paused = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	_build()
+	if _motion != null:
+		var stagger: Array = []
+		for entry in _cards.values():
+			if entry is Dictionary and entry.has("panel"):
+				stagger.append(entry["panel"])
+		_motion.play_open(stagger)
 
 
 func setup(value: MetaProgressionStore, owner_player: Player = null) -> void:
@@ -231,6 +241,8 @@ func _build() -> void:
 	shell.custom_minimum_size = Vector2(1220, 676)
 	shell.add_theme_stylebox_override("panel", _box(SHELL_BG, SHELL_BORDER, 6, 1, 20, 14, SHELL_TOP_EDGE))
 	center.add_child(shell)
+	CrystalModalOrnaments.attach_frame(shell, {"corner_scale": 0.84})
+	_motion = CrystalModalMotion.create(self, scrim, shell, {"slide_target": center})
 
 	var root_col := VBoxContainer.new()
 	root_col.add_theme_constant_override("separation", 12)
@@ -255,10 +267,30 @@ func _build() -> void:
 
 	var wallet_box := PanelContainer.new()
 	wallet_box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	wallet_box.add_theme_stylebox_override("panel", _box(INSET_BG, BRONZE_DIM, 4, 1, 16, 8))
+	wallet_box.add_theme_stylebox_override("panel", _box(INSET_BG, BRONZE_DIM, 4, 1, 14, 6))
 	header.add_child(wallet_box)
+	var wallet_row := HBoxContainer.new()
+	wallet_row.add_theme_constant_override("separation", 14)
+	wallet_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	wallet_box.add_child(wallet_row)
+
+	var will_pill := CrystalIconBadge.make_stat_pill(
+		"will_shard", "0", TEXT_BRIGHT, Color("141722"), Color("4b3c6e"),
+		"意志碎屑", 22, 17, 8, 3
+	)
+	_wallet_will_label = will_pill.label
+	wallet_row.add_child(will_pill.panel)
+
+	var anchor_pill := CrystalIconBadge.make_stat_pill(
+		"reality_anchor", "0", BRONZE_SOFT, Color("141722"), BRONZE_DIM,
+		"现实锚点", 22, 17, 8, 3
+	)
+	_wallet_anchor_label = anchor_pill.label
+	wallet_row.add_child(anchor_pill.panel)
+
 	_wallet = _label("", 15, BRONZE_SOFT, 800)
-	wallet_box.add_child(_wallet)
+	_wallet.visible = false
+	wallet_row.add_child(_wallet)
 
 	var close_btn := _button("关闭 [ESC]", 112, 36, false)
 	close_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -637,6 +669,10 @@ func _refresh() -> void:
 		_rebuild_aspect_cards()
 
 	_wallet.text = "意志碎屑 %d   //   现实锚点 %d" % [store.will_shards, store.reality_anchors]
+	if is_instance_valid(_wallet_will_label):
+		_wallet_will_label.text = str(store.will_shards)
+	if is_instance_valid(_wallet_anchor_label):
+		_wallet_anchor_label.text = str(store.reality_anchors)
 	var eq_spec := WeaponCatalog.get_spec(store.equipped_weapon)
 	var eq_name := eq_spec.display_name if eq_spec != null else store.equipped_weapon
 	var eq_lvl := store.get_weapon_level(store.equipped_weapon)
@@ -1010,21 +1046,37 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 
 
-func close() -> void:
-	if _closed:
+func close(immediate := false) -> void:
+	if _close_finished or (_closed and not immediate):
 		return
 	_closed = true
+	if _motion != null:
+		_motion.play_close(_finish_close, immediate)
+	else:
+		_finish_close()
+
+
+func _finish_close() -> void:
+	if _close_finished:
+		return
+	_close_finished = true
 	if is_instance_valid(store):
 		store.save()
-	get_tree().paused = _was_paused
+	if get_tree() != null:
+		get_tree().paused = _was_paused
 	Input.mouse_mode = _previous_mouse
 	closed.emit()
 	queue_free()
 
 
 func _exit_tree() -> void:
+	if _motion != null:
+		_motion.cancel()
 	if is_instance_valid(store) and store.changed.is_connected(_refresh):
 		store.changed.disconnect(_refresh)
-	if not _closed and get_tree() != null:
-		get_tree().paused = _was_paused
+	if not _close_finished:
+		if is_instance_valid(store):
+			store.save()
+		if get_tree() != null:
+			get_tree().paused = _was_paused
 		Input.mouse_mode = _previous_mouse

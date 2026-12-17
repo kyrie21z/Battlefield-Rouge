@@ -1,7 +1,10 @@
 class_name SorrowSoundBank
 extends RefCounted
 ## Original deterministic PCM. Local noise generator never advances gameplay RNG.
-const KINDS := [&"rain", &"water_bell", &"tear_return", &"tear_spray", &"glass", &"water_step", &"water_slide"]
+const KINDS := [
+	&"rain", &"water_bell", &"tear_return", &"tear_spray", &"tear_burst",
+	&"glass", &"water_step", &"water_slide", &"corroder_dive", &"corroder_emerge",
+]
 const RATE := 22050
 const RAIN_SECONDS := 4.0
 const RAIN_OVERLAP := 0.25
@@ -25,8 +28,11 @@ static func get_sound(kind: StringName, loop := false) -> AudioStreamWAV:
 		&"water_bell": duration = 2.4
 		&"tear_return": duration = 1.1
 		&"tear_spray": duration = 0.65
+		&"tear_burst": duration = 0.52
 		&"water_slide": duration = 0.65
 		&"glass": duration = 0.42
+		&"corroder_dive": duration = 0.50
+		&"corroder_emerge": duration = 0.72
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 179
 	var data := PackedByteArray()
@@ -52,11 +58,38 @@ static func get_sound(kind: StringName, loop := false) -> AudioStreamWAV:
 					var age: float = t - float(onset)
 					if age >= 0:
 						value += (noise - low) * exp(-age * 16.0) * 0.24 + sin(TAU * (950.0 * age - 580.0 * age * age)) * exp(-age * 23.0) * 0.12
+			&"tear_burst":
+				# Crisp crystalline chime + tight hydro snap for 3-tear empowered burst.
+				value += low * exp(-t * 11.0) * 0.28 + (noise - low) * exp(-t * 26.0) * 0.24
+				value += sin(TAU * (220.0 * t - 95.0 * t * t)) * exp(-t * 14.0) * 0.22
+				for freq in [1760.0, 2637.0, 3520.0, 5274.0]:
+					value += sin(TAU * float(freq) * t) * exp(-t * 13.5) * 0.095
+				if t >= 0.045:
+					var echo_t := t - 0.045
+					value += (noise - low) * exp(-echo_t * 22.0) * 0.14 + sin(TAU * 3136.0 * echo_t) * exp(-echo_t * 16.0) * 0.08
 			&"glass":
 				for frequency in [2700.0, 4250.0, 6150.0, 8310.0]:
 					value += sin(TAU * frequency * t) * exp(-t * 18.0) * 0.15
 				for onset in [0.0, 0.037, 0.083, 0.146]:
 					if t >= onset: value += (noise - low) * exp(-(t-onset)*75.0) * 0.19
+			&"corroder_dive":
+				# Muffled underwater suction + downward dark-water pressure plunge.
+				var plunge_freq := lerpf(165.0, 52.0, clampf(t / duration, 0.0, 1.0))
+				var plunge := sin(TAU * plunge_freq * t) * exp(-t * 6.5) * 0.42
+				var swirl := low * sin(PI * clampf(t / duration, 0.0, 1.0)) * 0.45
+				var bubbles := sin(TAU * (340.0 + 180.0 * sin(t * 28.0)) * t) * exp(-t * 9.0) * 0.16
+				value = plunge + swirl + bubbles
+			&"corroder_emerge":
+				# Surging water swell + penetrating ice-crystal breach hiss for behind-back readability.
+				var swell_env := sin(PI * clampf(t / duration, 0.0, 1.0))
+				var surge_freq := lerpf(92.0, 215.0, clampf(t / 0.28, 0.0, 1.0))
+				var surge := sin(TAU * surge_freq * t) * exp(-t * 4.8) * 0.46
+				var spray := (noise - low) * (exp(-t * 6.5) * 0.42 + swell_env * 0.16)
+				var ice_hiss := 0.0
+				for freq in [1860.0, 2790.0, 3940.0, 5280.0]:
+					ice_hiss += sin(TAU * freq * t + 0.08 * sin(t * 42.0)) * exp(-t * 8.2) * 0.13
+				var snap := (noise - low) * exp(-maxf(t - 0.04, 0.0) * 48.0) * 0.34 if t >= 0.04 else 0.0
+				value = tanh((surge + spray + ice_hiss + snap) * 1.15) * 0.92
 		var attack := minf(t / 0.003, 1.0)
 		var release := minf((duration-t) / 0.025, 1.0)
 		if loop: attack = 1.0; release = 1.0

@@ -2,12 +2,12 @@ class_name RealmVoid
 extends Node3D
 ## 四领域共用的坠落边界。
 ##
-## 玩家掉出战场：扣固定的 20 点真实生命，并送回上一次站得稳的位置；扣到 0 才死。
+## 玩家掉出战场：先结算固定 20 点真实生命伤害；若仍存活（血量足够或被复活机制救回），
+## 再送回上一次站得稳的位置并发出 `recovered`；若本次坠落致死，保留深渊坠落坐标与惯性
+## 速度（绝不传回桥面），发出 `fatal_fall` 交由深渊坠落死亡演出接管。复活天赋可在本次
+## 坠落罚伤致死时拦截：先播深渊坠落演出，再由过场送回安全地面重组。
 ## 其它角色（敌人）掉出去：直接死亡——走 environmental_fatal，绕过护盾、无敌与
 ## 伤害缓冲，因此不会出现"掉下去还活着"的敌人。
-##
-## 恐惧关有一份等价的内联实现（它要驱动翻转板与深渊视觉，测试也直接读那边
-## 的内部状态），这里抽出来给其余三关用，规则完全一致。
 
 signal recovered
 signal fatal_fall(body: Node3D)
@@ -29,6 +29,7 @@ var _safe_position := Vector3.INF
 var _safe_check_left := 0.0
 var _recover_pending := false
 var _recover_cooldown := 0.0
+var _revive_hold := false
 var abyss: Area3D
 
 
@@ -75,7 +76,7 @@ func _on_body_entered(body: Node3D) -> void:
 
 func _physics_process(delta: float) -> void:
 	_recover_cooldown = maxf(0.0, _recover_cooldown - delta)
-	if not is_instance_valid(player) or player.health.is_dead():
+	if not is_instance_valid(player) or player.health.is_dead() or player.cinematic_locked:
 		return
 	_safe_check_left -= delta
 	# 高度线兜底：Area 只报一次进入，快速穿过或从侧面掉出去都还能被抓到。
@@ -87,32 +88,71 @@ func _physics_process(delta: float) -> void:
 
 
 func _queue_recovery(value: Player) -> void:
-	if _recover_pending or _recover_cooldown > 0.0 or value.health.is_dead():
+	if _recover_pending or _recover_cooldown > 0.0 or value.health.is_dead() or value.cinematic_locked:
 		return
 	_recover_pending = true
 	_recover_cooldown = 0.3
-	value.cancel_forced_movement()
 	_recover_player.call_deferred(weakref(value))
+
+
+## Called when a revival guard intercepted this fall's lethal penalty: the
+## revive cinematic plays the abyss plunge from the falling position and
+## returns the player to solid ground at the shatter -> reassembly handoff.
+func begin_revive_hold() -> void:
+	_revive_hold = true
+
+
+func cancel_revive_hold() -> void:
+	_revive_hold = false
+
+
+## Hands a revived player back to solid ground (same landing as a survived fall).
+func return_revived_player(value: Player) -> void:
+	_revive_hold = false
+	if not is_instance_valid(value) or value.health.is_dead():
+		return
+	if value.has_meta(&"abyss_fall_velocity"):
+		value.remove_meta(&"abyss_fall_velocity")
+	value.recover_from_fall(_resolve_landing())
+	recovered.emit()
 
 
 func _recover_player(reference: WeakRef) -> void:
 	var value := reference.get_ref() as Player
 	if is_instance_valid(value) and not value.health.is_dead():
-		var landing := _safe_position
-		if landing == Vector3.INF or not _landing_clear(landing):
-			landing = _origin() + spawn_fallback + Vector3.UP * 0.12
-			for offset in [Vector3.ZERO, Vector3(-2, 0, 0), Vector3(2, 0, 0), Vector3(0, 0, -2),
-					Vector3(0, 0, 2), Vector3(-2, 0, -2), Vector3(2, 0, -2), Vector3(-2, 0, 2),
-					Vector3(2, 0, 2)]:
-				var candidate: Vector3 = _origin() + spawn_fallback + offset + Vector3.UP * 0.12
-				if _landing_clear(candidate):
-					landing = candidate
-					break
-		value.recover_from_fall(landing)
+		# Capture real plunge momentum before fatal damage zeros player.velocity.
+		value.set_meta(&"abyss_fall_velocity", value.velocity)
 		value.health.apply_damage(FALL_DAMAGE, Hitbox.BodyPart.BODY, null,
 			{"environmental_penalty": true, "true_damage": true, "tag": &"abyss"})
-		recovered.emit()
+		if not is_instance_valid(value):
+			_recover_pending = false
+			return
+		if value.health.is_dead():
+			fatal_fall.emit(value)
+		elif _revive_hold:
+			# The revive cinematic owns the abyss plunge death presentation from
+			# here and calls return_revived_player() after the shatter handoff.
+			pass
+		else:
+			if value.has_meta(&"abyss_fall_velocity"):
+				value.remove_meta(&"abyss_fall_velocity")
+			value.recover_from_fall(_resolve_landing())
+			recovered.emit()
 	_recover_pending = false
+
+
+func _resolve_landing() -> Vector3:
+	var landing := _safe_position
+	if landing == Vector3.INF or not _landing_clear(landing):
+		landing = _origin() + spawn_fallback + Vector3.UP * 0.12
+		for offset in [Vector3.ZERO, Vector3(-2, 0, 0), Vector3(2, 0, 0), Vector3(0, 0, -2),
+				Vector3(0, 0, 2), Vector3(-2, 0, -2), Vector3(2, 0, -2), Vector3(-2, 0, 2),
+				Vector3(2, 0, 2)]:
+			var candidate: Vector3 = _origin() + spawn_fallback + offset + Vector3.UP * 0.12
+			if _landing_clear(candidate):
+				landing = candidate
+				break
+	return landing
 
 
 ## 落点必须踩得住：脚下有 WORLD 支撑且法线朝上，胶囊体积不与世界或敌人重叠。

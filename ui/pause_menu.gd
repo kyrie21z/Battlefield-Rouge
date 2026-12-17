@@ -10,10 +10,15 @@ signal closed
 static var allow_headless := false
 
 var capture_requests := 0
+## Set by in-combat cinematics (e.g. talent revival) so Esc cannot open the menu
+## while the HUD is hidden and player control is locked.
+var input_blocked := false
 var _settings: GameSettings
 var _player: Player
 var _director: ZoneDirector
 var _open := false
+var _closing := false
+var _motion: CrystalModalMotion
 ## Whether the tree was already paused when the menu opened (buff screen).
 var _was_paused := false
 var _prev_mouse_mode := Input.MOUSE_MODE_CAPTURED
@@ -37,6 +42,8 @@ var _show_title_exit := false
 var _title_exit_note := ""
 var _title_exit: Button
 var _exit_note: Label
+var _footer_hint: Label
+var _panel: PanelContainer
 var _resume: Button
 var _esc_hint: Label
 var _build_strip: PanelContainer
@@ -58,6 +65,8 @@ func setup(settings: GameSettings, player: Player = null, director: ZoneDirector
 	_settings = settings
 	_player = player
 	_director = director
+	if _settings != null:
+		CrystalModalMotion.set_reduced_motion_cached(_settings.reduced_motion)
 	_refresh()
 	_refresh_exit_controls()
 
@@ -82,44 +91,65 @@ func is_open() -> bool:
 	return _open
 
 
+func set_input_blocked(blocked: bool) -> void:
+	input_blocked = blocked
+
+
 func try_open() -> bool:
-	if _open or not _can_open():
+	if input_blocked:
+		return false
+	if _open or _closing or not _can_open():
 		return false
 	_open = true
 	visible = true
 	_was_paused = get_tree().paused
 	_prev_mouse_mode = Input.mouse_mode
+	HitStop.restore()
 	get_tree().paused = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	_refresh()
 	_refresh_exit_controls()
+	if _motion != null:
+		_motion.play_open()
 	if not is_instance_valid(_player):
 		_tab_settings.grab_focus()
 	opened.emit()
 	return true
 
 
-func close() -> void:
-	_close(false)
+func close(immediate := false) -> void:
+	_close(false, immediate)
 
 
 func _return_to_title() -> void:
-	if not _open or not _title_exit.visible or RunState.fixture != null:
+	if not _open or _closing or not _title_exit.visible or RunState.fixture != null:
 		return
-	_close(true)
+	_close(true, true)
 	return_to_title_requested.emit()
 
 
-func _close(leaving_scene: bool) -> void:
-	if not _open:
+func _close(leaving_scene: bool, immediate := false) -> void:
+	if not _open or (_closing and not immediate):
 		return
-	_open = false
-	visible = false
+	_closing = true
 	if not _awaiting_action.is_empty():
 		_end_capture()
+	if _motion != null:
+		_motion.play_close(_finish_close.bind(leaving_scene), immediate)
+	else:
+		_finish_close(leaving_scene)
+
+
+func _finish_close(leaving_scene: bool) -> void:
+	if not _open:
+		return
+	_closing = false
+	_open = false
+	visible = false
 	if _settings != null and (DisplayServer.get_name() != "headless" or allow_headless):
 		_settings.save_to(GameSettings.settings_path)
-	get_tree().paused = _was_paused
+	if get_tree() != null:
+		get_tree().paused = _was_paused
 	if leaving_scene:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	else:
@@ -131,11 +161,32 @@ func _close(leaving_scene: bool) -> void:
 	closed.emit()
 
 
+func _exit_tree() -> void:
+	if _motion != null:
+		_motion.cancel()
+	if _open:
+		if _settings != null and (DisplayServer.get_name() != "headless" or allow_headless):
+			_settings.save_to(GameSettings.settings_path)
+		_open = false
+		_closing = false
+		if get_tree() != null:
+			get_tree().paused = _was_paused
+		Input.mouse_mode = _prev_mouse_mode
+
+
 func _can_open() -> bool:
 	if _settings == null or not is_node_ready():
 		return false
-	if get_tree().paused and (_director == null or _director.phase != ZoneDirector.Phase.BUFF_SELECT):
-		return false
+	if get_tree().paused:
+		if _director == null or _director.phase != ZoneDirector.Phase.BUFF_SELECT:
+			return false
+		var sel := _director.selection
+		if is_instance_valid(sel):
+			if sel.get("_selected") == true or sel.get("_resolved") == true:
+				return false
+			var sel_motion: Variant = sel.get("_motion")
+			if sel_motion is CrystalModalMotion and (sel_motion as CrystalModalMotion).is_closing():
+				return false
 	if RunState.fixture != null:
 		return false
 	if DisplayServer.get_name() == "headless" and not allow_headless:
@@ -146,7 +197,7 @@ func _can_open() -> bool:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event.is_echo():
+	if input_blocked or event.is_echo():
 		return
 	if _open:
 		if event.is_action_pressed("pause"):
@@ -196,6 +247,8 @@ func _build() -> void:
 	CrystalStyle.ensure_back_buffer_copy(self, 1)
 
 	var panel := PanelContainer.new()
+	panel.name = "PausePanel"
+	_panel = panel
 	panel.anchor_left = 0.5
 	panel.anchor_top = 0.5
 	panel.anchor_right = 0.5
@@ -216,6 +269,11 @@ func _build() -> void:
 		"pad_x": 0.0,
 		"pad_y": 0.0,
 	})
+	CrystalModalOrnaments.attach_frame(panel, {
+		"corner_scale": 1.04,
+		"show_finials": true,
+	})
+	_motion = CrystalModalMotion.create(self, dim, panel)
 
 	var shell := VBoxContainer.new()
 	shell.add_theme_constant_override("separation", 0)
@@ -302,6 +360,11 @@ func _build() -> void:
 
 	box.add_child(CrystalStyle.make_divider(CrystalStyle.DIVIDER_SLATE, 1))
 
+	const DEFAULT_FOOTER_HINT := "悬停或切换任意选项查看说明 · 设置改动立即生效并在关闭时自动落盘"
+	var footer_spec := CrystalModalOrnaments.create_footer_hint_bar(DEFAULT_FOOTER_HINT)
+	_footer_hint = footer_spec.label as Label
+	box.add_child(footer_spec.bar as Control)
+
 	var buttons := HBoxContainer.new()
 	buttons.alignment = BoxContainer.ALIGNMENT_END
 	buttons.add_theme_constant_override("separation", 14)
@@ -320,6 +383,18 @@ func _build() -> void:
 	_resume.pressed.connect(close)
 	buttons.add_child(_resume)
 	box.add_child(buttons)
+
+	CrystalModalOrnaments.attach_focus_cursor(_tab_settings, {"offset_x": -10.0, "show_when_toggled": true})
+	CrystalModalOrnaments.attach_focus_cursor(_tab_bindings, {"offset_x": -10.0, "show_when_toggled": true})
+	CrystalModalOrnaments.attach_focus_cursor(_title_exit, {"offset_x": -10.0})
+	CrystalModalOrnaments.attach_focus_cursor(reset, {"offset_x": -10.0})
+	CrystalModalOrnaments.attach_focus_cursor(_resume, {"offset_x": -10.0})
+
+	CrystalModalOrnaments.bind_footer_hint(_tab_settings, _footer_hint, "调整灵敏度、准星外观、音量与动态效果偏好。", DEFAULT_FOOTER_HINT)
+	CrystalModalOrnaments.bind_footer_hint(_tab_bindings, _footer_hint, "自定义移动、射击、意志短刃与技能快捷键。", DEFAULT_FOOTER_HINT)
+	CrystalModalOrnaments.bind_footer_hint(_title_exit, _footer_hint, "返回标题画面；当前房间起点快照与已结算碎屑将保留。", DEFAULT_FOOTER_HINT)
+	CrystalModalOrnaments.bind_footer_hint(reset, _footer_hint, "将当前标签页的灵敏度、准星或键位恢复为出厂默认值。", DEFAULT_FOOTER_HINT)
+	CrystalModalOrnaments.bind_footer_hint(_resume, _footer_hint, "保存当前设置并返回游戏（快捷键 ESC）。", DEFAULT_FOOTER_HINT)
 
 
 func _build_settings(parent: VBoxContainer) -> void:
@@ -449,8 +524,11 @@ func _build_bindings(parent: VBoxContainer) -> void:
 func _on_tab(on: bool, bindings: bool) -> void:
 	if _settings_box == null or _bindings_box == null:
 		return
-	_settings_box.visible = not (bindings and on)
-	_bindings_box.visible = bindings and on
+	var show_bindings := bindings and on
+	_settings_box.visible = not show_bindings
+	_bindings_box.visible = show_bindings
+	if _open and visible:
+		CrystalModalMotion.play_tab_reveal(_bindings_box if show_bindings else _settings_box)
 
 
 func _text(text: String, font_size: int, color: Color) -> Label:
@@ -508,6 +586,7 @@ func _slider(parent: VBoxContainer, key: String, text: String, min_value: float,
 
 func _after() -> void:
 	_settings.clamp_values()
+	CrystalModalMotion.set_reduced_motion_cached(_settings.reduced_motion)
 	_settings.changed.emit()
 	_update_preview()
 	_update_colors()

@@ -48,6 +48,20 @@ func _ready() -> void:
 
 	_platform("TransferRamp", WEST_X, WEST_WIDTH, WEST_PROFILE)
 	_platform("SlagLoadingDeck", EAST_X, EAST_WIDTH, EAST_PROFILE)
+	GroundLocomotion3D.add_elevation_link_pair(
+		self,
+		"TransferRampEdge",
+		Vector3(-11.7, 1.35, 7.0),
+		Vector3(-9.2, 0.0, 7.0),
+		true
+	)
+	GroundLocomotion3D.add_elevation_link_pair(
+		self,
+		"SlagLoadingDeckEdge",
+		Vector3(12.2, 0.65, 13.0),
+		Vector3(9.8, 0.0, 13.0),
+		true
+	)
 	_cover("TransferGuard", Vector3(-14.78, 1.35, 6.7), Vector3(0.52, 0.88, 2.95), _porcelain)
 	_build_tipped_skip()
 	_build_floor_details()
@@ -108,11 +122,48 @@ func _platform(label: String, x: float, width: float, profile: Array) -> void:
 			_detail_box(Vector3(x, y + 0.020, z), Vector3(width - 0.52, 0.025, 0.055), _iron)
 	_render_surface(body, sides, _basalt)
 	_render_surface(body, top, _deck)
+	_platform_side_nav_curbs(label, lo, hi, profile)
+
+
+func _platform_side_nav_curbs(label: String, lo: float, hi: float, profile: Array) -> void:
+	var curb := StaticBody3D.new()
+	curb.name = label + "SideNavCurb"
+	curb.collision_layer = CollisionLayers.ENEMY_TERRAIN_BOUNDARY
+	curb.collision_mask = CollisionLayers.NONE
+	curb.set_meta("walkable_surface", false)
+	curb.add_to_group("navigation_geometry")
+	add_child(curb)
+	for i in range(profile.size() - 1):
+		var a: Vector2 = profile[i]
+		var b: Vector2 = profile[i + 1]
+		var z_hi := maxf(a.x, b.x)
+		var z_lo := minf(a.x, b.x)
+		if minf(a.y, b.y) <= 0.05:
+			if a.y <= 0.05:
+				z_hi -= 0.25 if a.x > b.x else 0.0
+				z_lo += 0.25 if a.x < b.x else 0.0
+			if b.y <= 0.05:
+				z_hi -= 0.25 if b.x > a.x else 0.0
+				z_lo += 0.25 if b.x < a.x else 0.0
+		var z_len := z_hi - z_lo
+		if z_len <= 0.05:
+			continue
+		var top_y := maxf(a.y, b.y) + 1.2
+		var height := top_y + 0.2
+		var center_y := (top_y - 0.2) * 0.5
+		var center_z := (z_hi + z_lo) * 0.5
+		for side_x in [lo + 0.04, hi - 0.04]:
+			var node := CollisionShape3D.new()
+			var box := BoxShape3D.new()
+			box.size = Vector3(0.08, height, z_len)
+			node.shape = box
+			node.position = Vector3(side_x, center_y, center_z)
+			curb.add_child(node)
 
 
 func _build_tipped_skip() -> void:
 	var skip := _solid("TippedSlagSkip")
-	skip.position = Vector3(14.25, 0.65, 12.85)
+	skip.position = Vector3(14.72, 0.65, 12.85)
 	skip.rotation.y = -0.22
 	var base := [Vector3(-0.59, 0, 0.54), Vector3(0.59, 0, 0.54),
 		Vector3(0.59, 0, -0.49), Vector3(-0.59, 0, -0.49)]

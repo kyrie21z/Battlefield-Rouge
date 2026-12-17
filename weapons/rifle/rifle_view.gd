@@ -5,10 +5,10 @@ extends Node3D
 ## WeaponAspectVisuals skins the live split meshes.
 
 const MUZZLE_LIGHT_COLOR := Color(1.0, 0.72, 0.36)
-const MUZZLE_LIGHT_ENERGY := 2.6
-const MUZZLE_LIGHT_TIME := 0.045
-const FIRE_KICK_TIME := 0.08
-const FIRE_KICK_Z := 0.016
+const MUZZLE_LIGHT_ENERGY := 6.2
+const MUZZLE_LIGHT_TIME := 0.030
+const FIRE_KICK_TIME := 0.085
+const FIRE_KICK_Z := 0.028
 const DUST_CENTER := Vector3(0.010, 0.052, -0.155)
 const DUST_RADIUS := Vector3(0.044, 0.042, 0.095)
 const CORE_POS := Vector3(0.002, 0.058, -0.145)
@@ -111,7 +111,6 @@ func _register_extra_accents(parent: Node) -> void:
 		["Top_Sight_Rail_Right", Vector3(0.022, 0.044, -0.012), Vector3(-0.06, -0.05, -0.12), 0.0018, 5.7],
 		["Receiver_Crystal_Vein_Left", Vector3(-0.028, 0.008, -0.018), Vector3(0.03, 0.06, 0.10), 0.0015, 6.1],
 		["Receiver_Crystal_Vein_Right", Vector3(0.036, 0.010, -0.018), Vector3(0.03, -0.06, -0.10), 0.0015, 6.6],
-		["Foregrip_Crystal_Ledge", Vector3(0.008, -0.032, -0.024), Vector3(0.08, 0.0, -0.06), 0.0016, 7.1],
 	]
 	for item in extras:
 		var node := parent.find_child(str(item[0]), true, false) as MeshInstance3D

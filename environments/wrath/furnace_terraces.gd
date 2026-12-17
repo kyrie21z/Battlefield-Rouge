@@ -86,8 +86,10 @@ func _build_floor() -> void:
 	for i in TRENCHES.size():
 		var slot: Vector2 = TRENCHES[i]
 		_floor_strip("DryChannelCrossing", edge, slot.x, FAR_BANK, NEAR_BANK)
-		_block("SlagChannelBed", Vector3((slot.x + slot.y) * 0.5,TRENCH_FLOOR - 0.18,-8.5),
+		var slag_bed := _block("SlagChannelBed", Vector3((slot.x + slot.y) * 0.5,TRENCH_FLOOR - 0.18,-8.5),
 			Vector3(slot.y - slot.x,0.36,5.0),_ash,false)
+		slag_bed.set_meta("walkable_surface", false)
+		slag_bed.set_meta("lava_hazard", true)
 		_guard_channel(slot)
 		for bank: float in [NEAR_BANK, FAR_BANK]:
 			_detail(Vector3((slot.x+slot.y)*0.5,0.077,bank),Vector3(slot.y-slot.x,0.16,0.34),_iron)
@@ -99,15 +101,16 @@ func _build_floor() -> void:
 
 	# Different elevations create a covered detour, a bridge and a back route.
 	_deck("WestTransferBridge",-14.0,5.8,[
-		Vector2(10,0.012),Vector2(1,2.1),Vector2(-15,2.1),Vector2(-22,0.012)])
+		Vector2(10,0.002),Vector2(1,2.1),Vector2(-15,2.1),Vector2(-22,0.002)])
 	_deck("EastLoadingTerrace",18.0,7.2,[
-		Vector2(32,0.012),Vector2(24.3,1.45),Vector2(16.6,1.45),Vector2(8.5,0.012)])
+		Vector2(32,0.002),Vector2(24.3,1.45),Vector2(16.6,1.45),Vector2(8.5,0.002)])
 	_deck("FurnaceThroat",7.0,10.8,[
-		Vector2(-22,0.012),Vector2(-29,2.2),Vector2(-38,2.2),Vector2(-44,0.012)])
+		Vector2(-22,0.002),Vector2(-29,2.2),Vector2(-38,2.2),Vector2(-44,0.002)])
 	_deck("EastTrenchBypass",32.0,4.65,[
-		Vector2(9.0,0.012),Vector2(-0.5,2.45),Vector2(-17,2.45),Vector2(-26,0.012)])
+		Vector2(9.0,0.002),Vector2(-0.5,2.45),Vector2(-17,2.45),Vector2(-26,0.002)])
 	_deck("AnnealingTerrace",-27.2,6.5,[
-		Vector2(-22.2,0.012),Vector2(-31,1.85),Vector2(-40,1.85),Vector2(-47,0.012)])
+		Vector2(-22.2,0.002),Vector2(-31,1.85),Vector2(-40,1.85),Vector2(-47,0.002)])
+	_build_elevation_nav_links()
 
 	for side: float in [-1.0,1.0]:
 		_block("CeramicBank",Vector3(side*(half_width-0.35),2.15,0),Vector3(0.7,4.3,LENGTH),_ash)
@@ -129,68 +132,82 @@ func _build_floor() -> void:
 func _guard_channel(slot: Vector2) -> void:
 	var center := Vector3((slot.x + slot.y) * 0.5, 1.1, (NEAR_BANK + FAR_BANK) * 0.5)
 	var span := Vector3(slot.y - slot.x - 0.08, 4.0, NEAR_BANK - FAR_BANK - 0.08)
+	# Affect NavMesh without zero-margin carve so Recast erodes by agent_radius,
+	# and clamp top to y = 1.20m (TRENCH_FLOOR + 1.85m) so WestTransferBridge at y = 2.1m stays intact.
+	var carver := NavigationObstacle3D.new()
+	carver.name = "SlagNavCarver"
+	carver.position = Vector3(center.x, TRENCH_FLOOR, center.z)
+	carver.affect_navigation_mesh = true
+	carver.carve_navigation_mesh = false
+	carver.avoidance_enabled = false
+	carver.height = 1.85
+	var hx := (slot.y - slot.x) * 0.5 + 0.12
+	var hz := (NEAR_BANK - FAR_BANK) * 0.5 + 0.12
+	carver.vertices = PackedVector3Array([
+		Vector3(-hx, 0.0, -hz),
+		Vector3(hx, 0.0, -hz),
+		Vector3(hx, 0.0, hz),
+		Vector3(-hx, 0.0, hz),
+	])
+	carver.add_to_group("navigation_geometry")
+	add_child(carver, true)
 	var barrier := StaticBody3D.new()
 	barrier.name = "SlagGuardBoundary"
 	barrier.collision_layer = CollisionLayers.ENEMY_TERRAIN_BOUNDARY
 	barrier.collision_mask = CollisionLayers.NONE
+	barrier.set_meta("walkable_surface", false)
+	barrier.set_meta("lava_hazard", true)
 	barrier.position = center
 	var shape := BoxShape3D.new()
 	shape.size = span
 	_collision(barrier, shape)
 	add_child(barrier, true)
 
-	var recovery := Area3D.new()
-	recovery.name = "StrandedGuardRecovery"
-	recovery.collision_layer = CollisionLayers.NONE
-	recovery.collision_mask = CollisionLayers.ENEMIES
-	recovery.monitorable = false
-	recovery.position = Vector3(center.x, TRENCH_FLOOR, center.z)
-	var detector := CollisionShape3D.new()
-	var recovery_shape := BoxShape3D.new()
-	recovery_shape.size = Vector3(span.x, 0.43, span.z)
-	detector.shape = recovery_shape
-	recovery.add_child(detector)
-	recovery.body_entered.connect(_queue_slag_recovery.bind(slot))
-	add_child(recovery, true)
 
-
-func _queue_slag_recovery(body: Node3D, slot: Vector2) -> void:
-	if body is WrathRealmEnemy and (body as WrathRealmEnemy).use_slag_boundary:
-		_recover_slag_guard.call_deferred(body, slot)
-
-
-func _recover_slag_guard(guard: WrathRealmEnemy, slot: Vector2) -> void:
-	if not is_instance_valid(guard) or guard.health.is_dead():
-		return
-	var position_in_court := to_local(guard.global_position)
-	if position_in_court.y > -0.4 or position_in_court.x < slot.x or position_in_court.x > slot.y \
-			or position_in_court.z > NEAR_BANK or position_in_court.z < FAR_BANK:
-		return
-	var nav := get_world_3d().navigation_map
-	var collider := guard.get_node("CollisionShape3D") as CollisionShape3D
-	var query := PhysicsShapeQueryParameters3D.new()
-	query.shape = collider.shape
-	query.collision_mask = CollisionLayers.WORLD | CollisionLayers.ACTORS | CollisionLayers.ENEMY_TERRAIN_BOUNDARY
-	var bank_candidates: Array[Vector3] = [
-		Vector3(position_in_court.x, 0.0, NEAR_BANK + 1.05),
-		Vector3(position_in_court.x, 0.0, FAR_BANK - 1.05),
-		Vector3(slot.x - 1.05, 0.0, position_in_court.z),
-		Vector3(slot.y + 1.05, 0.0, position_in_court.z),
-	]
-	bank_candidates.append_array(wave_points(1))
-	var closest := Vector3.INF
-	var best_distance := INF
-	for point in bank_candidates:
-		var landing := NavigationServer3D.map_get_closest_point(nav, to_global(point)) + Vector3.UP * 0.10
-		var distance := guard.global_position.distance_squared_to(landing)
-		if distance >= best_distance:
-			continue
-		query.transform = Transform3D(guard.global_basis, landing + guard.global_basis * collider.position)
-		if get_world_3d().direct_space_state.intersect_shape(query, 1).is_empty():
-			best_distance = distance
-			closest = landing
-	if closest != Vector3.INF:
-		guard.recover_from_slag(closest)
+func _build_elevation_nav_links() -> void:
+	# Dry-bank vertical links only (strictly clear of the slag trenches at z in [-11.0, -6.0]).
+	GroundLocomotion3D.add_elevation_link_pair(
+		self,
+		"WestTransferSouth",
+		Vector3(-12.1, 2.1, -1.5),
+		Vector3(-9.5, 0.0, -1.5),
+		true
+	)
+	GroundLocomotion3D.add_elevation_link_pair(
+		self,
+		"WestTransferNorth",
+		Vector3(-12.1, 2.1, -13.5),
+		Vector3(-9.5, 0.0, -13.5),
+		true
+	)
+	GroundLocomotion3D.add_elevation_link_pair(
+		self,
+		"EastLoadingTerraceEdge",
+		Vector3(15.5, 1.45, 20.5),
+		Vector3(12.8, 0.0, 20.5),
+		true
+	)
+	GroundLocomotion3D.add_elevation_link_pair(
+		self,
+		"FurnaceThroatWest",
+		Vector3(2.8, 2.2, -33.5),
+		Vector3(0.0, 0.0, -33.5),
+		true
+	)
+	GroundLocomotion3D.add_elevation_link_pair(
+		self,
+		"FurnaceThroatEast",
+		Vector3(11.2, 2.2, -33.5),
+		Vector3(14.0, 0.0, -33.5),
+		true
+	)
+	GroundLocomotion3D.add_elevation_link_pair(
+		self,
+		"AnnealingTerraceEdge",
+		Vector3(-25.0, 1.85, -35.5),
+		Vector3(-22.2, 0.0, -35.5),
+		true
+	)
 
 
 func _build_courts() -> void:
@@ -228,6 +245,11 @@ func _build_courts() -> void:
 	_brazier(Vector3(22.8,0,-40.2),1.12)
 	for x: float in [-4.3,4.3]:
 		_buttress("ExitJamb",Vector3(x,0,-51.5),Vector3(2.2,6.4,2.30),0)
+		_block("ExitJambBacking",Vector3(x,3.19,-53.33),Vector3(2.16,6.38,1.38),_ash)
+		var side := signf(x)
+		_block("FurnacePierShoulder",Vector3(side*6.18,3.18,-52.77),Vector3(1.60,6.36,2.48),_ash)
+	_block("FurnaceThroatSill",Vector3(0,0.925,-52.76),Vector3(6.46,1.85,2.48),_iron)
+	_solid_collider("FurnaceThroatUpperSeal",Vector3(0,4.15,-52.76),Vector3(6.6,4.6,2.48))
 	_detail(Vector3(0,6.32,-51.5),Vector3(8.9,0.96,2.09),_ceramic)
 	_detail(Vector3(0,6.18,-50.35),Vector3(7.5,0.18,0.22),_copper)
 
@@ -263,6 +285,7 @@ func _build_loading_hoist() -> void:
 		_drum(Vector3(-31.1,y+0.35,35.5),1.37,0.11,_copper)
 		_drum(Vector3(-27.7,y-0.02,38.6),0.94,0.36,_ceramic)
 	_buttress("QuenchedIngotRack",Vector3(-30.6,0,34.9),Vector3(4.6,1.2,6.1),0.15)
+	_solid_collider("IngotDrumStack",Vector3(-27.7,0.85,38.6),Vector3(1.88,1.70,1.88))
 	for row in 3:
 		for slot in 4:
 			_detail(Vector3(-31.3+slot*0.67,1.17+row*0.25,34.35+0.19*row),
@@ -301,7 +324,8 @@ func _build_furnace() -> void:
 	# Grounded tiers and an inset circular mouth give this end a shape distinct from the unloading court.
 	for side: float in [-1.0,1.0]:
 		var x := side * 10.1
-		_detail(Vector3(x,7.15,-54.2),Vector3(6.3,16.5,5.4),_ash)
+		_block("FurnacePier",Vector3(x,7.15,-54.2),Vector3(6.3,16.5,5.4),_ash)
+		_solid_collider("FurnacePipeBank",Vector3(side*14.20,7.0,-53.50),Vector3(2.50,14.0,0.96))
 		_detail(Vector3(x,15.78,-54.5),Vector3(7.1,0.72,5.92),_copper)
 		_detail(Vector3(x,18.3,-54.7),Vector3(4.8,4.8,4.5),_iron)
 		for vent in 4:
@@ -438,7 +462,7 @@ func _floor_strip(label: String, left: float, right: float, back: float, front: 
 
 
 func _deck(label: String, x: float, width: float, profile: Array[Vector2]) -> void:
-	var body := _world_body(label, true)
+	var body := _make_world_body(label, true)
 	var finish := SurfaceTool.new()
 	finish.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var left := x - width * 0.5
@@ -467,6 +491,79 @@ func _deck(label: String, x: float, width: float, profile: Array[Vector2]) -> vo
 	roof.mesh = finish.commit()
 	roof.material_override = _clinker
 	body.add_child(roof)
+	_carve_deck_underside(body, left, right, profile)
+	add_child(body, true)
+	_deck_side_nav_curbs(label, left, right, profile)
+
+
+func _carve_deck_underside(body: StaticBody3D, left: float, right: float, profile: Array[Vector2]) -> void:
+	for i in range(profile.size() - 1):
+		var a := profile[i]
+		var b := profile[i + 1]
+		var hi_y := maxf(a.y, b.y)
+		if hi_y < 1.6:
+			continue
+		var lo_y := minf(a.y, b.y)
+		var z0 := a.x
+		var z1 := b.x
+		var carve_top := lo_y - 0.35
+		if lo_y < 1.5:
+			var t := (1.5 - a.y) / (b.y - a.y)
+			if a.y < b.y:
+				z0 = lerpf(a.x, b.x, t)
+			else:
+				z1 = lerpf(a.x, b.x, t)
+			carve_top = 1.15
+		if absf(z1 - z0) < 0.25 or carve_top <= 0.2:
+			continue
+		var obs := NavigationObstacle3D.new()
+		obs.affect_navigation_mesh = true
+		obs.carve_navigation_mesh = false
+		obs.position = Vector3(0.0, -0.2, 0.0)
+		obs.height = carve_top + 0.2
+		var z_min := minf(z0, z1)
+		var z_max := maxf(z0, z1)
+		obs.vertices = PackedVector3Array([
+			Vector3(left, 0.0, z_min), Vector3(right, 0.0, z_min),
+			Vector3(right, 0.0, z_max), Vector3(left, 0.0, z_max),
+		])
+		body.add_child(obs)
+
+
+func _deck_side_nav_curbs(label: String, left: float, right: float, profile: Array[Vector2]) -> void:
+	var curb := StaticBody3D.new()
+	curb.name = label + "SideNavCurb"
+	curb.collision_layer = CollisionLayers.ENEMY_TERRAIN_BOUNDARY
+	curb.collision_mask = CollisionLayers.NONE
+	curb.set_meta("walkable_surface", false)
+	curb.add_to_group("navigation_geometry")
+	for i in range(profile.size() - 1):
+		var a := profile[i]
+		var b := profile[i + 1]
+		var z_hi := maxf(a.x, b.x)
+		var z_lo := minf(a.x, b.x)
+		if minf(a.y, b.y) <= 0.05:
+			if a.y <= 0.05:
+				z_hi -= 0.25 if a.x > b.x else 0.0
+				z_lo += 0.25 if a.x < b.x else 0.0
+			if b.y <= 0.05:
+				z_hi -= 0.25 if b.x > a.x else 0.0
+				z_lo += 0.25 if b.x < a.x else 0.0
+		var z_len := z_hi - z_lo
+		if z_len <= 0.05:
+			continue
+		var top_y := maxf(a.y, b.y) + 1.2
+		var height := top_y + 0.2
+		var center_y := (top_y - 0.2) * 0.5
+		var center_z := (z_hi + z_lo) * 0.5
+		for side_x in [left + 0.04, right - 0.04]:
+			var node := CollisionShape3D.new()
+			var box := BoxShape3D.new()
+			box.size = Vector3(0.08, height, z_len)
+			node.shape = box
+			node.position = Vector3(side_x, center_y, center_z)
+			curb.add_child(node)
+	add_child(curb, true)
 
 
 func _quad(st: SurfaceTool,a: Vector3,b: Vector3,c: Vector3,d: Vector3) -> void:
@@ -476,8 +573,7 @@ func _quad(st: SurfaceTool,a: Vector3,b: Vector3,c: Vector3,d: Vector3) -> void:
 
 
 func _buttress(label: String, foot: Vector3, size: Vector3, yaw: float) -> void:
-	var pivot := _block(label,foot + Vector3.UP*(size.y*0.5),size,_ash)
-	pivot.rotation.y = yaw
+	var pivot := _block(label,foot + Vector3.UP*(size.y*0.5),size,_ash,true,yaw)
 	_fittings.register(pivot.transform, size)
 	for edge: float in [-1.0,1.0]:
 		var frame := Basis(Vector3.UP,yaw)
@@ -522,20 +618,38 @@ func _glow(point: Vector3, reach: float, energy: float) -> void:
 	_lamps.append(lamp)
 
 
-func _world_body(label: String, bake: bool) -> StaticBody3D:
+func _make_world_body(label: String, bake: bool, point := Vector3.ZERO, yaw := 0.0) -> StaticBody3D:
 	var body := StaticBody3D.new()
 	body.name = label
+	body.position = point
+	body.rotation.y = yaw
 	body.collision_layer = CollisionLayers.WORLD
 	body.collision_mask = CollisionLayers.NONE
 	if bake:
 		body.add_to_group("navigation_geometry")
-	add_child(body, true)
 	return body
 
 
-func _block(label: String, point: Vector3, size: Vector3, material: Material, bake := true) -> StaticBody3D:
-	var body := _world_body(label,bake)
-	body.position = point
+func _attach_box_nav_obstacle(body: StaticBody3D, size: Vector3) -> void:
+	# Mark tall solid box interiors non-walkable without zero-margin carving so Recast
+	# eliminates hollow-box interior polygons while still applying full agent_radius erosion.
+	var obs := NavigationObstacle3D.new()
+	obs.affect_navigation_mesh = true
+	obs.carve_navigation_mesh = false
+	obs.avoidance_enabled = false
+	obs.position = Vector3(0.0, -size.y * 0.5 - 0.5, 0.0)
+	obs.height = size.y + 1.0
+	var hx := size.x * 0.5
+	var hz := size.z * 0.5
+	obs.vertices = PackedVector3Array([
+		Vector3(-hx, 0.0, -hz), Vector3(hx, 0.0, -hz),
+		Vector3(hx, 0.0, hz), Vector3(-hx, 0.0, hz),
+	])
+	body.add_child(obs)
+
+
+func _block(label: String, point: Vector3, size: Vector3, material: Material, bake := true, yaw := 0.0) -> StaticBody3D:
+	var body := _make_world_body(label, bake, point, yaw)
 	var box := BoxShape3D.new()
 	box.size = size
 	_collision(body,box)
@@ -545,6 +659,19 @@ func _block(label: String, point: Vector3, size: Vector3, material: Material, ba
 	model.mesh = mesh
 	model.material_override = material
 	body.add_child(model)
+	if bake and point.y + size.y * 0.5 > 0.3:
+		_attach_box_nav_obstacle(body, size)
+	add_child(body, true)
+	return body
+
+
+func _solid_collider(label: String, point: Vector3, size: Vector3, yaw := 0.0) -> StaticBody3D:
+	var body := _make_world_body(label, true, point, yaw)
+	var box := BoxShape3D.new()
+	box.size = size
+	_collision(body, box)
+	_attach_box_nav_obstacle(body, size)
+	add_child(body, true)
 	return body
 
 

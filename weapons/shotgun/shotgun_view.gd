@@ -4,10 +4,10 @@ extends Node3D
 ## obsidian crystal drum shotgun. Preserves body materials for WeaponAspectVisuals.
 
 const MUZZLE_LIGHT_COLOR := Color(1.0, 0.66, 0.28)
-const MUZZLE_LIGHT_ENERGY := 3.2
-const MUZZLE_LIGHT_TIME := 0.06
-const FIRE_KICK_TIME := 0.11
-const CHARGING_KICK_Z := 0.022
+const MUZZLE_LIGHT_ENERGY := 8.2
+const MUZZLE_LIGHT_TIME := 0.038
+const FIRE_KICK_TIME := 0.13
+const CHARGING_KICK_Z := 0.038
 const DUST_CENTER := Vector3(0.02, 0.055, -0.18)
 const DUST_RADIUS := Vector3(0.056, 0.060, 0.12)
 
@@ -18,8 +18,9 @@ const UPPER_PIVOT := Vector3(0.0, 0.090, -0.090)
 const DRUM_OFFSET := Vector3(0.026, -0.078, -0.020)
 const DRUM_ROT := Vector3(0.06, 0.05, -0.35)
 const DRUM_CORE_OFFSET := Vector3(0.032, -0.090, -0.024)
-const FOREND_OFFSET := Vector3(0.008, 0.008, -0.050)
-const FOREND_ROT := Vector3(0.0, 0.0, 0.06)
+# Let the upper shell slide along the supporting hand without rolling through it.
+const FOREND_OFFSET := Vector3(0.0, 0.008, -0.050)
+const FOREND_ROT := Vector3.ZERO
 const UPPER_OFFSET := Vector3(0.016, 0.036, -0.010)
 const UPPER_ROT := Vector3(-0.06, 0.0, -0.08)
 

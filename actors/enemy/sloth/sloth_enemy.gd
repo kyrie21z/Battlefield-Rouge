@@ -22,6 +22,9 @@ var last_hit_point := Vector3.INF
 var last_hit_direction := Vector3.ZERO
 var cloak_recover_left := 0.0
 var _bastion_allies: Dictionary = {}
+var _bastion_tethers: Dictionary = {}
+var _bastion_hub_ring: MeshInstance3D
+var _bastion_pulse_time := 0.0
 @export_range(0.0, 1.0) var evade_chance := 0.30
 @export_range(0.1, 10.0) var evade_cooldown := 2.5
 var evade_cooldown_left := 0.0
@@ -48,7 +51,7 @@ func _ready() -> void:
 	cooldown_left = opening_delay
 	eye_height = 1.65
 	min_engage_distance = 4.0
-	engage_range = [24.0, 18.0, 6.0][kind]
+	engage_range = [20.0, 18.0, 6.0][kind]
 	_cache_hitboxes()
 	health.max_health = [90.0, 140.0, 180.0][kind]
 	health.health = health.max_health
@@ -90,6 +93,11 @@ func begin_retreat(goal: Vector3, timeout: float) -> void:
 
 func _physics_process(delta: float) -> void:
 	if boon_time_scale <= 0.0 or boon_stunned:
+		if state != State.DEAD and state != State.FLEE and kind == Kind.ANCHOR:
+			if not is_instance_valid(target) or (target is Player and target.health.is_dead()):
+				_clear_bastion_aura()
+			else:
+				_update_bastion_aura()
 		return
 	delta *= boon_time_scale
 	if state == State.DEAD:
@@ -109,10 +117,14 @@ func _physics_process(delta: float) -> void:
 		velocity.z = _impact_velocity.z
 		_impact_velocity = _impact_velocity.move_toward(Vector3.ZERO, IMPACT_DECAY * delta)
 		_boon_move_and_slide()
+		if kind == Kind.ANCHOR:
+			_bastion_pulse_time += delta
+			_update_bastion_aura()
 		return
 	_stop()
 	if not is_instance_valid(target) or (target is Player and target.health.is_dead()):
 		_cancel_attack()
+		_clear_bastion_aura()
 		_boon_move_and_slide()
 		return
 	_sight_timer -= delta
@@ -130,6 +142,7 @@ func _physics_process(delta: float) -> void:
 	_exposed_left = maxf(0.0, _exposed_left - delta)
 	_face(_target_point() - global_position, delta)
 	if kind == Kind.ANCHOR:
+		_bastion_pulse_time += delta
 		_update_bastion_aura()
 	if is_instance_valid(active_attack):
 		visual.set_cast(clampf(active_attack.elapsed / active_attack.warning_time(), 0.0, 1.0))
@@ -141,7 +154,7 @@ func _physics_process(delta: float) -> void:
 	set_core_exposed(_exposed_left > 0.0 or cloak_recover_left > 0.0)
 	# A clear shot should not wait for a distant cover marker. Reserve the
 	# actual stopping place, retaining the shared 3.5 m separation contract.
-	if _sees_target and _distance_to_target() <= engage_range and _can_fight_here():
+	if _sees_target and _is_target_in_attack_range(engage_range) and _can_fight_here():
 		if state != State.ENGAGE:
 			firing_position = global_position
 			if _firing_board != null:
@@ -172,6 +185,9 @@ func _physics_process(delta: float) -> void:
 
 func _can_fight_here() -> bool:
 	if not realm_encounter and kind == Kind.LINGERER and _distance_to_target() < min_engage_distance:
+		return false
+	if kind == Kind.LINGERER and is_instance_valid(target) \
+			and not _has_clear_los_to(target.global_position, 1.42, [AIM_HEIGHT]):
 		return false
 	return _firing_board == null or not _firing_board.is_taken(global_position, seek_spacing, self)
 
@@ -264,6 +280,7 @@ func _update_bastion_aura() -> void:
 	else:
 		clear_bastion_source(self)
 	var active_ids: Dictionary = {}
+	var anchor_origin := global_position + Vector3.UP * 1.38
 	for child in get_parent().get_children():
 		if not (child is Enemy) or child == self:
 			continue
@@ -277,6 +294,20 @@ func _update_bastion_aura() -> void:
 			active_ids[id] = true
 			_bastion_allies[id] = weakref(sibling)
 			sibling.set_bastion_source(self, ANCHOR_BASTION_REDUCTION)
+			if sibling.bastion_stripped_left <= 0.0:
+				var tether: RealmCounterVfx.BastionTetherFx = _bastion_tethers.get(id)
+				if not is_instance_valid(tether):
+					tether = RealmCounterVfx.build_bastion_tether()
+					tether.name = "BastionTether_%d" % id
+					add_child(tether)
+					_bastion_tethers[id] = tether
+				tether.update_endpoints(anchor_origin, sibling.global_position + Vector3.UP * 1.12,
+					_bastion_pulse_time + float(id % 7) * 0.45, 1.0)
+			elif _bastion_tethers.has(id):
+				var stripped_tether: Node = _bastion_tethers[id]
+				if is_instance_valid(stripped_tether):
+					stripped_tether.queue_free()
+				_bastion_tethers.erase(id)
 	for id in _bastion_allies.keys():
 		if active_ids.has(id):
 			continue
@@ -285,6 +316,28 @@ func _update_bastion_aura() -> void:
 		if is_instance_valid(ally):
 			ally.clear_bastion_source(self)
 		_bastion_allies.erase(id)
+		var old_tether: Node = _bastion_tethers.get(id)
+		if is_instance_valid(old_tether):
+			old_tether.queue_free()
+		_bastion_tethers.erase(id)
+	_update_bastion_hub_ring(not _bastion_tethers.is_empty() or (field_up and bastion_stripped_left <= 0.0))
+
+
+func _update_bastion_hub_ring(show_ring: bool) -> void:
+	if show_ring:
+		if not is_instance_valid(_bastion_hub_ring):
+			_bastion_hub_ring = MeshInstance3D.new()
+			_bastion_hub_ring.name = "AnchorBastionCrest"
+			_bastion_hub_ring.mesh = EnemyVfxStyle.carved_halo_mesh(0.84, 0.98, 0.055, 24)
+			_bastion_hub_ring.material_override = EnemyVfxStyle.make_status_material(
+				2, Color(0.96, 0.48, 0.04), Color(1.0, 0.78, 0.18), 1.08)
+			_bastion_hub_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			_bastion_hub_ring.position = Vector3(0.0, 0.10, 0.0)
+			add_child(_bastion_hub_ring)
+		_bastion_hub_ring.visible = true
+		_bastion_hub_ring.rotation.y = _bastion_pulse_time * 0.85
+	elif is_instance_valid(_bastion_hub_ring):
+		_bastion_hub_ring.visible = false
 
 
 func _clear_bastion_aura() -> void:
@@ -295,6 +348,25 @@ func _clear_bastion_aura() -> void:
 		if is_instance_valid(ally):
 			ally.clear_bastion_source(self)
 	_bastion_allies.clear()
+	for id in _bastion_tethers.keys():
+		var tether: Node = _bastion_tethers[id]
+		if is_instance_valid(tether):
+			tether.queue_free()
+	_bastion_tethers.clear()
+	if is_instance_valid(_bastion_hub_ring):
+		_bastion_hub_ring.visible = false
+
+
+func bastion_tether_count() -> int:
+	return _bastion_tethers.size()
+
+
+func get_bastion_tethers() -> Array[Node3D]:
+	var result: Array[Node3D] = []
+	for tether in _bastion_tethers.values():
+		if is_instance_valid(tether) and tether is Node3D:
+			result.append(tether as Node3D)
+	return result
 
 
 func try_cloak_evade() -> bool:
@@ -316,6 +388,12 @@ func try_cloak_evade() -> bool:
 	if state == State.IDLE:
 		_alert(global_position - contact.surface_direction * 6.0)
 	return true
+
+
+func _preferred_navigation_layers() -> int:
+	if kind == Kind.ANCHOR:
+		return GroundLocomotion3D.NAV_MASK_MELEE
+	return GroundLocomotion3D.NAV_MASK_RANGED
 
 
 func set_boon_animation_scale(value: float) -> void:

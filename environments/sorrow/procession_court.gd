@@ -176,12 +176,13 @@ func _build_vigil(st: SurfaceTool) -> void:
 	for side: float in [-1.0,1.0]:
 		_pew(st,Vector3(side*5.45,0,10.6 if side<0 else 6.8),side*0.20)
 		_pew(st,Vector3(side*9.6,0,-6.0 if side<0 else -2.6),-side*0.32)
-		var pier := Vector3(side*4.9,0,-10.0 if side<0 else -12.1)
+		# Keep the rear cover outside the side doors (x = ±5.6, half-width 2.24).
+		var pier := Vector3(-9.3,0,-9.0) if side < 0 else Vector3(8.6,0,-12.1)
 		_pier(st,pier,3.2 if side<0 else 4.3,0.78)
 		_solid(pier+Vector3.UP*1.62,Vector3(1.67,3.24,1.67))
 		_pier(st,Vector3(side*14.2,0,-4.1+side*1.1),5.2-side*0.55,0.89)
 		_solid(Vector3(side*14.2,2.1,-4.1+side*1.1),Vector3(1.76,4.2,1.76))
-		_stele(st,Vector3(side*6.25,0,-17.8),side*0.13,2.15)
+		_stele(st,Vector3(side*8.75,0,-17.8),side*0.13,2.15)
 		# A submerged row of worn paving only appears at the crooked edges.
 		for i in 6:
 			_box(st,Vector3(side*2.45,0.037,13.5-i*4.52+0.25*side),Vector3(1.38,0.16,1.9),INDIGO,
@@ -210,6 +211,29 @@ func _grand_aisles(st: SurfaceTool) -> void:
 	_procession_gate(st, -25.0, 10.6, 8.2)
 	_gallery(st, Vector3(-22, 0, 15), 24.0, 1.6)
 	_gallery(st, Vector3(22, 0, -14), 29.0, 2.1)
+	GroundLocomotion3D.add_elevation_link_pair(
+		self,
+		"WestArchiveGallery",
+		Vector3(-19.8, 1.6, 15.0),
+		Vector3(-17.0, 0.0, 15.0),
+		true
+	)
+	GroundLocomotion3D.add_elevation_link_pair(
+		self,
+		"EastArchiveGallery",
+		Vector3(19.8, 2.1, -14.0),
+		Vector3(17.0, 0.0, -14.0),
+		true
+	)
+	for deg: float in [108.0, 252.0]:
+		var rad := deg_to_rad(deg)
+		GroundLocomotion3D.add_elevation_link_pair(
+			self,
+			"AnnularWalk%d" % int(deg),
+			_radial(rad, INNER_RADIUS + 1.25, WALK_HEIGHT),
+			_radial(rad, INNER_RADIUS - 1.55, 0.0),
+			true
+		)
 	for side: float in [-1,1]:
 		# Sloping rows of names, open at the centre and interrupted on the sides.
 		for i in 3:
@@ -217,7 +241,7 @@ func _grand_aisles(st: SurfaceTool) -> void:
 			_pew(st, Vector3(side*x,0,37.8 - i*4.6 + side*1.3), -side*0.32)
 			_stele(st, Vector3(side*(x + 2.5),0,-43 + i*5.5 + side*1.1), side*0.27, 1.8 + i*0.53)
 		_vigil_statue(st,Vector3(side*12.8,0,19.6),-side*0.44,side<0)
-		_vigil_statue(st,Vector3(side*5.2,0,-42.4),-side*0.25,side>0)
+		_vigil_statue(st,Vector3(side*10.1,0,-47.3),-side*0.25,side>0)
 		for i in 6:
 			var at := Vector3(side*(29.7 + sin(i*2.6)),0,40.0 - i*16.0)
 			var height := 4.6 if (i + int(side)) % 3 == 0 else 10.7
@@ -606,9 +630,10 @@ func _cover(st: SurfaceTool, center: Vector3, size: Vector3, axis := Basis.IDENT
 		_box(st,center+axis*Vector3.UP*(size.y*0.5-0.10),Vector3(size.x+0.075,0.12,size.z+0.08),MARBLE,axis)
 	_solid(center,size,axis)
 
-func _stone_body(label: String) -> StaticBody3D:
+func _stone_body(label: String, xform := Transform3D.IDENTITY) -> StaticBody3D:
 	var body := StaticBody3D.new()
 	body.name = label
+	body.transform = xform
 	body.collision_layer = CollisionLayers.WORLD
 	body.collision_mask = CollisionLayers.NONE
 	body.add_to_group("navigation_geometry")
@@ -616,13 +641,13 @@ func _stone_body(label: String) -> StaticBody3D:
 	return body
 
 func _solid(center: Vector3, size: Vector3, axis := Basis.IDENTITY, label := "ProcessionMasonry") -> void:
-	var body := _stone_body(label)
-	body.transform = Transform3D(axis,center)
+	var body := _stone_body(label, Transform3D(axis, center))
 	var shape := BoxShape3D.new()
 	shape.size = size
 	var collider := CollisionShape3D.new()
 	collider.shape = shape
 	body.add_child(collider)
+	GroundLocomotion3D.attach_solid_pillar_nav_blocker(body, size, size.y <= 2.35)
 	_solids.append(body)
 
 func funnel_clear(point: Vector2, radius: float) -> bool:

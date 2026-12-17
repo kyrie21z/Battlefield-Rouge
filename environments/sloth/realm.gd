@@ -123,6 +123,11 @@ func _build_terraces() -> void:
 				box(cover, Vector3(0, 0.31, face * 0.783), Vector3(1.75, 0.046, 0.025), trim, false)
 				box(cover, Vector3(0, 0.07, face * 0.786), Vector3(0.26, 0.34, 0.035), trim, false)
 		box(self,Vector3(x - side * 3.37,TERRACE_HEIGHT * 0.76,z),Vector3(0.075,0.12,7.6),trim,false)
+		var link_z := z + (1.2 if (side < 0.0 and chamber_style == 0) else 0.0)
+		var high_pt := Vector3(x - side * 2.1, TERRACE_HEIGHT, link_z)
+		var low_pt := Vector3(x - side * 4.5, 0.0, link_z)
+		var link_tag := "WestTerrace" if side < 0.0 else "EastTerrace"
+		GroundLocomotion3D.add_elevation_link_pair(self, link_tag, high_pt, low_pt, true)
 	for index in 3:
 		var side := -1.0 if (index + chamber_style) % 2 == 0 else 1.0
 		var z := 6.0 - index * 9.25
@@ -137,7 +142,7 @@ func _terrace_z(side: float) -> float:
 	return 3.0 if side < 0.0 else -5.0
 
 func charge_mage_spawn() -> Vector3:
-	return Vector3(2.55, 0.08, 38.0 if counterweight_yard else 11.0)
+	return Vector3(0.0, 0.08, 26.0) if counterweight_yard else Vector3(3.0, 0.08, -1.0)
 
 
 func guard_positions() -> Array[Vector3]:
@@ -156,8 +161,8 @@ func guard_positions() -> Array[Vector3]:
 func wave_spawn_points() -> Array[Vector3]:
 	if counterweight_yard:
 		return [
-			Vector3(-7,0.08,31), Vector3(8,0.08,28), Vector3(-2,0.08,23),
-			Vector3(13,0.08,34), Vector3(-15,0.08,25), Vector3(0,0.08,32),
+			Vector3(-8,0.08,27), Vector3(8,0.08,28), Vector3(-2,0.08,23),
+			Vector3(13,0.08,34), Vector3(-15,0.08,25), Vector3(10,0.08,24),
 		]
 	var points: Array[Vector3] = [
 		Vector3(-7.8,0.08,3), Vector3(7.7,0.08,-6), Vector3(0,0.08,-12),
@@ -283,8 +288,8 @@ static func material(color: Color,metallic: float,roughness: float,emission := 0
 
 static func box(parent: Node3D,pos: Vector3,size: Vector3,mat: Material,solid: bool) -> Node3D:
 	var holder := StaticBody3D.new() if solid else Node3D.new()
-	parent.add_child(holder)
 	holder.position = pos
+	parent.add_child(holder)
 	var mesh := MeshInstance3D.new()
 	var shape := BoxMesh.new()
 	shape.size = size
@@ -300,6 +305,7 @@ static func box(parent: Node3D,pos: Vector3,size: Vector3,mat: Material,solid: b
 		collision_shape.size = size
 		collision.shape = collision_shape
 		holder.add_child(collision)
+		GroundLocomotion3D.attach_solid_pillar_nav_blocker(holder, size, size.y <= 2.35)
 	return holder
 
 static func torus(parent: Node3D,pos: Vector3,radius: float,width: float,mat: Material) -> MeshInstance3D:
@@ -324,8 +330,8 @@ static func line(parent: Node3D,a: Vector3,b: Vector3,width: float,mat: Material
 	mesh.radial_segments = 5
 	result.mesh = mesh
 	result.material_override = mat
-	parent.add_child(result)
 	result.position = (a+b)*0.5
+	parent.add_child(result)
 	var up := (b-a).normalized()
 	var side := up.cross(Vector3.FORWARD)
 	if side.length_squared()<0.001:

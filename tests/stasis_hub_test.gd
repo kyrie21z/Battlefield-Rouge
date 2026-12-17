@@ -36,20 +36,29 @@ func _run() -> void:
 	var stage := RunDirector.current_stage as RealmStage
 	_fall_into_abyss(stage)
 	await _frames()
-	_check("death displays Hub exit and clears old checkpoint",
-		stage.hud._hub_button.is_visible_in_tree() and not MetaProgression.has_active_run())
+	_check("death starts shatter without popup and clears old checkpoint",
+		stage.fallen and not stage.hud._death_panel.visible
+		and is_instance_valid(stage.death_shatter) and stage.death_shatter.is_active()
+		and not MetaProgression.has_active_run())
 	var spawn_points: Array[Vector3] = []
 	var record_spawn := func(node: Node) -> void:
 		if node is Player and node.get_parent() is StasisHub:
 			spawn_points.append(node.position)
 	tree.node_added.connect(record_spawn)
-	stage.hud._hub_button.pressed.emit()
-	await tree.process_frame
+	for _frame in 360:
+		if tree.current_scene is StasisHub:
+			break
+		await tree.physics_frame
 	tree.node_added.disconnect(record_spawn)
 	var hub := tree.current_scene as StasisHub
-	if not _check("death button routes to real post-death Hub", hub != null and hub.hub_reason == "post_death"):
+	if not _check("death shatter routes directly to real post-death Hub", hub != null and hub.hub_reason == "post_death"):
 		tree.quit(1)
 		return
+	for _frame in 360:
+		if not hub.is_reassembling():
+			break
+		await tree.physics_frame
+	await _frames()
 
 	var player := hub.player
 	_check("spawn and camera face -Z at the prescribed point",
@@ -170,11 +179,29 @@ func _run() -> void:
 	await _frames()
 	_send_key(KEY_R)
 	await _frames()
+	_check("R no longer directly restarts after death", RunDirector.current_stage == stage and RunDirector._dead)
+	for _frame in 360:
+		if tree.current_scene is StasisHub:
+			break
+		await tree.physics_frame
+	var return_hub := tree.current_scene as StasisHub
+	if not _check("second death routes automatically back to post-death Hub",
+		return_hub != null and return_hub.hub_reason == "post_death"):
+		tree.quit(1)
+		return
+	for _frame in 360:
+		if not return_hub.is_reassembling():
+			break
+		await tree.physics_frame
+	await tree.create_timer(0.5).timeout
+	_check("post-death Hub debrief reflects the persisted abyss death",
+		return_hub.crown.played_keys == ["early_abyss"])
+	return_hub.confirm_armory_pickup(false)
+	return_hub._request_departure()
 	await _wait_for_room()
 	stage = RunDirector.current_stage as RealmStage
-	if not _check("R directly retries Floor 1 Room 1 with normal history playback",
-		stage != null and stage.get_instance_id() != stage_id and RunDirector.run_count == 3
-		and (stage.player.get_node("CrownVoiceSystem") as CrownVoiceSystem).played_keys == ["early_abyss"]):
+	if not _check("departing post-death Hub starts Floor 1 Room 1 for run 3",
+		stage != null and stage.get_instance_id() != stage_id and RunDirector.run_count == 3):
 		tree.quit(1)
 		return
 
@@ -238,9 +265,9 @@ func _test_forge(hub: StasisHub) -> void:
 	var forge := hub.get_node_or_null("CrownForge") as CrownForge
 	if not _check("interact opens and pauses the real Forge", forge != null and get_tree().paused):
 		return
-	(forge._cards["resolve"].button as Button).pressed.emit()
-	(forge._cards["reflex"].button as Button).pressed.emit()
-	(forge._cards["focus"].button as Button).pressed.emit()
+	forge.get_active_upgrade_button("r2").pressed.emit()
+	forge.get_active_upgrade_button("r4").pressed.emit()
+	forge.get_active_upgrade_button("r5").pressed.emit()
 	_check("real purchases deduct the wallet and update health, dash and crit multiplier while open",
 		MetaProgression.will_shards == 0 and hub.player.health.max_health == 110.0
 		and hub.player.dash_max_charges() == 3 and is_equal_approx(hub.player.stats.get_value(Stats.CRIT_MULTIPLIER), 1.35 * 1.12))
@@ -256,27 +283,43 @@ func _test_forge(hub: StasisHub) -> void:
 
 func _test_archive(hub: StasisHub) -> void:
 	var stele := hub.get_node("ArchiveStele")
+	var lectern := stele.get_node_or_null("ArchiveLectern") as ArchiveLectern
+	_check("archive replaces four tall pillars with ArchiveLectern and open tome",
+		lectern != null and lectern.get_open_tome_node() != null
+		and stele.get_node_or_null("Pillar0") == null
+		and stele.get_node_or_null("Pillar3") == null)
 	for realm in 4:
-		var pillar := stele.get_node("Pillar%d" % realm)
-		var core := pillar.get_node("Crystal") as MeshInstance3D
-		var trim := pillar.get_node("Trim") as MeshInstance3D
-		var inlay := pillar.get_node("Kintsugi") as Node3D
-		var white := _mesh_color(core)
+		var vol := lectern.get_volume_node(realm)
+		var cover := vol.get_node("Cover") as MeshInstance3D
+		var gem := vol.get_node("RealmGem") as MeshInstance3D
+		var inlay := vol.get_node("Kintsugi") as Node3D
+		var gem_mat := gem.material_override as StandardMaterial3D
 		var unvisited := not MetaProgression.visited_realms.has(realm)
-		var white_initial := not unvisited or _mesh_color(trim) == white
+		var dormant_initial := not unvisited or (
+			_mesh_color(cover).is_equal_approx(ArchiveLectern.LEATHER_DORMANT)
+			and not gem_mat.emission_enabled
+		)
 		MetaProgression.record_archive(realm)
 		var accent := EditorialStyle.realm_accent(realm)
-		var visited_only := _mesh_color(core) == white and _mesh_color(trim) == accent and not inlay.visible
+		var visited_only := (
+			_mesh_color(cover).is_equal_approx(ArchiveLectern.LEATHER_DORMANT)
+			and gem_mat.emission_enabled
+			and gem_mat.emission.is_equal_approx(accent)
+			and not inlay.visible
+		)
 		MetaProgression.record_archive(realm, true)
-		_check("realm %d maps white, visited trim and defeated tint" % realm,
-			white_initial and visited_only and _mesh_color(core).is_equal_approx(white.lerp(accent, 0.66)))
+		var expected_cover := ArchiveLectern.LEATHER_DORMANT.lerp(accent, 0.24)
+		_check("realm %d volume maps dormant, visited crystal gem, and defeated leather tint" % realm,
+			dormant_initial and visited_only
+			and _mesh_color(cover).is_equal_approx(expected_cover)
+			and gem_mat.emission_energy_multiplier > 0.9)
 	MetaProgression.record_archive(-1, false, true)
-	var inlays := stele.find_children("Kintsugi", "Node3D", true, false)
-	_check("reconciliation reveals gold inlays on all four pillars",
+	var inlays := lectern.find_children("Kintsugi", "Node3D", true, false)
+	_check("reconciliation reveals gold kintsugi inlays on all four bound volumes",
 		inlays.size() == 4 and inlays.all(func(inlay: Node3D):
-			return inlay.visible and _mesh_color(inlay.get_child(0)) == StasisHub.GOLD))
+			return inlay.visible and _mesh_color(inlay.get_child(0)).is_equal_approx(ArchiveLectern.GOLD_KINTSUGI)))
 
-	_place_player(hub.player, Vector3(4.2, 0.02, 0.65), Vector3(4.2, 1.35, -1.8))
+	_place_player(hub.player, Vector3(4.2, 0.02, 0.65), Vector3(4.2, 1.05, -1.5))
 	await _physics_frames()
 	_check("right-side prompt names both archive pages",
 		hub._prompt.visible and hub._prompt_label.text == "[ F ] 心象档案与赐福图鉴")

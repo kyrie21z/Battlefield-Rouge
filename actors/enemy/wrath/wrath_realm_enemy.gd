@@ -8,6 +8,7 @@ const READER_COMBAT_SPEED := 4.5
 ## 射击距离区间：远了会靠近，进了区间就站定开火（不再后退）。
 
 const READER_KITE_MAX := 13.0
+const READER_FIRE_MAX := 18.0
 
 
 const READER_SHOT_DAMAGE := 8.0
@@ -44,6 +45,7 @@ const ACCUMULATOR_WAVE_SPEED := 13.0
 @export_enum("Piercer", "Accumulator", "Aggressor", "Reader") var variant := 0
 @export var warnings_enabled := true
 @export var realm_damage_scale := 1.0
+@export var opening_delay := 0.0
 var shield_standoff_requires_sight := false
 var use_slag_boundary := false
 var visual: WrathVisual
@@ -71,7 +73,8 @@ func _enter_tree() -> void:
 	($Model as WrathVisual).kind = variant
 	collision_layer = CollisionLayers.ENEMIES
 	collision_mask = CollisionLayers.WORLD | CollisionLayers.ACTORS
-	if use_slag_boundary:
+	terrain_boundary_enabled = use_slag_boundary and not is_boss and not is_flying
+	if terrain_boundary_enabled:
 		collision_mask |= CollisionLayers.ENEMY_TERRAIN_BOUNDARY
 
 func _ready() -> void:
@@ -82,6 +85,9 @@ func _ready() -> void:
 	health.max_health = [90.0, 220.0, 160.0, 90.0][variant]
 	health.health = health.max_health
 	run_speed = [3.2, 1.6, 5.0, READER_WALK_SPEED][variant]
+	engage_range = [16.0, 8.0, 4.5, READER_KITE_MAX][variant]
+	attack_left = maxf(0.0, opening_delay)
+	wall_min_slide_angle = 0.0
 	health.before_damage.connect(_before_damage)
 	health.damaged.connect(_on_damaged)
 	health.died.connect(_on_died)
@@ -111,11 +117,11 @@ func _physics_process(delta: float) -> void:
 		_boon_move_and_slide()
 		return
 	if _impact_left > 0:
-		_impact_left -= delta
 		velocity.x = _impact_velocity.x
 		velocity.z = _impact_velocity.z
 		_impact_velocity = _impact_velocity.move_toward(Vector3.ZERO, IMPACT_DECAY * delta)
 		_boon_move_and_slide()
+		_impact_left = maxf(0.0, _impact_left - delta)
 		return
 	var offset := target.global_position - global_position
 	var flat := Vector3(offset.x, 0, offset.z)
@@ -145,49 +151,46 @@ func _physics_process(delta: float) -> void:
 	# 冲刺时也亮起来，读起来像红着眼睛撞过来。
 	visual.set_cast(1.0 if warnings_enabled and attack_phase in [Attack.WINDUP, Attack.RUSH] else 0.0)
 	attack_left -= delta * effective_attack_scale()
+	var was_rushing := attack_phase == Attack.RUSH
 	if attack_phase == Attack.APPROACH:
 		_pursue(flat, chase_speed())
 		if variant == Variant.ACCUMULATOR:
 			# The divided kiln has deep cover inside the normal standoff range.
-			# Sample at the shockwave's height so low cover cannot trap it either.
+			# Require both sightline and an actual NavMesh path <= 10m so the
+			# Accumulator crosses bridges instead of stalling across a lava trench.
 			if distance < 8.0 and (not shield_standoff_requires_sight
-					or _line_clear(target.global_position + Vector3.UP * 0.4, 0.4)):
+					or _line_clear(target.global_position + Vector3.UP * 0.4, 0.4)) \
+					and _nav_path_length_to(target.global_position) <= 10.0:
 				_stop()
 			if pressure >= 100.0:
 				start_attack()
-		elif distance < (16.0 if variant == Variant.PIERCER else 4.5) and attack_left <= 0 and _line_clear(target.global_position + Vector3.UP):
+		elif distance < (16.0 if variant == Variant.PIERCER else 4.5) and attack_left <= 0 \
+				and _line_clear(target.global_position + Vector3.UP) \
+				and _can_rush_toward(target.global_position) \
+				and _try_acquire_attack_token(&"wrath_rush", 3.0):
 			start_attack()
 	elif attack_phase == Attack.WINDUP:
 		_stop()
+		if variant == Variant.AGGRESSOR and flat.length_squared() > 0.01:
+			locked_direction = flat.normalized()
 		if attack_left <= 0:
 			attack_phase = Attack.RUSH if variant != Variant.ACCUMULATOR else Attack.RELEASE
 			attack_left = 1.6 if variant == Variant.PIERCER else 0.42
+			_rush_elapsed = 0.0
 			if variant == Variant.ACCUMULATOR:
 				release_wave()
 	elif attack_phase == Attack.RUSH:
+		_rush_elapsed += delta
 		var speed_value := 14.0
 		if variant == Variant.PIERCER:
-			_rush_elapsed += delta
 			# 疯狗咬人：冲刺前段小幅追踪，之后方向锁死，留一个能躲的窗口。
-			if _rush_elapsed <= HOMING_WINDOW and flat.length_squared() > 0.01:
-				var to_target := flat.normalized()
-				var turn := locked_direction.signed_angle_to(to_target, Vector3.UP)
-				locked_direction = locked_direction.rotated(Vector3.UP,
-					clampf(turn, -HOMING_RATE * delta, HOMING_RATE * delta))
+			_steer_rush_direction(delta, flat, HOMING_WINDOW)
 			speed_value = 23.0 + frenzy * FRENZY_SPEED
+		elif variant == Variant.AGGRESSOR:
+			_steer_rush_direction(delta, flat, 0.18)
 		velocity.x = locked_direction.x * speed_value
 		velocity.z = locked_direction.z * speed_value
-		if distance < 1.3 and not _contact_hit:
-			_contact_hit = true
-			var hp := target.get_node_or_null("Health") as Health
-			if hp != null:
-				var damp := charge_damage_damp_scale if charge_damage_damp_left > 0.0 else 1.0
-				hp.apply_damage((22.0 if variant == Variant.PIERCER else 13.0) * realm_damage_scale * damp, Hitbox.BodyPart.BODY, self, {"tag": &"wrath_contact"})
-			if target.has_method("apply_external_impulse"):
-				target.call("apply_external_impulse", locked_direction, 8.0, 0.18)
-		if attack_left <= 0:
-			attack_phase = Attack.RECOVER
-			attack_left = 1.0
+		_try_rush_contact_hit(offset, distance, false)
 	else:
 		_stop()
 		if attack_left <= 0:
@@ -195,38 +198,157 @@ func _physics_process(delta: float) -> void:
 			attack_phase = Attack.APPROACH
 			attack_left = 1.8 if variant == Variant.PIERCER else 0.8
 	_boon_move_and_slide()
-	if attack_phase == Attack.RUSH and (variant == Variant.PIERCER or use_slag_boundary):
+	if attack_phase == Attack.RUSH:
+		var hit_player_body := false
 		for i in get_slide_collision_count():
-			var collision := get_slide_collision(i)
-			var object := collision.get_collider() as CollisionObject3D
-			if object == null or absf(collision.get_normal().y) >= 0.5:
-				continue
-			if object.collision_layer & CollisionLayers.ENEMY_TERRAIN_BOUNDARY:
-				_stop()
-				attack_phase = Attack.RECOVER
-				attack_left = 1.0
+			if get_slide_collision(i).get_collider() == target:
+				hit_player_body = true
 				break
-			if variant == Variant.PIERCER and object.collision_layer & CollisionLayers.WORLD:
-				detonate_at_wall(collision.get_position(), collision.get_normal())
-				break
+		var post_offset := target.global_position - global_position
+		var post_distance := Vector3(post_offset.x, 0.0, post_offset.z).length()
+		_try_rush_contact_hit(post_offset, post_distance, hit_player_body)
+		if variant == Variant.PIERCER or use_slag_boundary:
+			for i in get_slide_collision_count():
+				var collision := get_slide_collision(i)
+				var object := collision.get_collider() as CollisionObject3D
+				if object == null or absf(collision.get_normal().y) >= 0.5:
+					continue
+				if object.collision_layer & CollisionLayers.ENEMY_TERRAIN_BOUNDARY:
+					_stop()
+					_release_attack_token()
+					attack_phase = Attack.RECOVER
+					attack_left = 1.0
+					break
+				if variant == Variant.PIERCER and object.collision_layer & CollisionLayers.WORLD:
+					detonate_at_wall(collision.get_position(), collision.get_normal())
+					break
+		elif variant == Variant.AGGRESSOR and _has_horizontal_wall_collision(target):
+			_stop()
+			_release_attack_token()
+			attack_phase = Attack.RECOVER
+			attack_left = 0.65
+		if was_rushing and attack_phase == Attack.RUSH and _rush_elapsed > 0.0 \
+				and get_slide_collision_count() == 0 \
+				and Vector2(velocity.x, velocity.z).length() < 1.0 \
+				and not is_knockback_bypassing_terrain_boundary():
+			_stop()
+			_release_attack_token()
+			attack_phase = Attack.RECOVER
+			attack_left = 1.0 if variant == Variant.PIERCER else 0.65
+		if attack_phase == Attack.RUSH and attack_left <= 0:
+			_release_attack_token()
+			attack_phase = Attack.RECOVER
+			attack_left = 1.0
 
-func recover_from_slag(landing: Vector3) -> void:
-	global_position = landing
-	velocity = Vector3.ZERO
-	_impact_left = 0.0
-	_impact_velocity = Vector3.ZERO
-	attack_phase = Attack.RECOVER
-	attack_left = 0.75
-	_agent.target_position = landing
 
-func _pursue(flat: Vector3, speed: float) -> void:
-	var direction := flat.normalized()
-	velocity.x = direction.x * speed
-	velocity.z = direction.z * speed
-	var nav := _agent.get_navigation_map()
-	if nav.is_valid() and NavigationServer3D.map_get_iteration_id(nav) > 0:
-		_move_to(target.global_position, speed)
+func _steer_rush_direction(delta: float, flat: Vector3, window: float) -> void:
+	if _rush_elapsed <= window and flat.length_squared() > 0.01:
+		var to_target := flat.normalized()
+		var turn := locked_direction.signed_angle_to(to_target, Vector3.UP)
+		locked_direction = locked_direction.rotated(Vector3.UP,
+			clampf(turn, -HOMING_RATE * delta, HOMING_RATE * delta))
+
+
+func _try_rush_contact_hit(offset: Vector3, distance: float, hit_player_body: bool) -> void:
+	if _contact_hit or not is_instance_valid(target):
+		return
+	if absf(offset.y) >= 2.0 or (distance >= 1.3 and not hit_player_body):
+		return
+	_contact_hit = true
+	var hp := target.get_node_or_null("Health") as Health
+	if hp != null:
+		var damp := charge_damage_damp_scale if charge_damage_damp_left > 0.0 else 1.0
+		hp.apply_damage((22.0 if variant == Variant.PIERCER else 13.0) * realm_damage_scale * damp, Hitbox.BodyPart.BODY, self, {"tag": &"wrath_contact"})
+	if target.has_method("apply_external_impulse"):
+		target.call("apply_external_impulse", locked_direction, 8.0, 0.18)
+
+func _pursue(_flat: Vector3, speed: float) -> void:
+	_move_or_direct(target.global_position, speed)
 	visual.play_motion("walk")
+
+
+## Verifies that the FULL rush corridor toward `goal` is clear of lava boundaries,
+## lava hazards, hazardous drops, and ramp/cover walls so Piercers/Aggressors route
+## around via NavMesh bridges instead of blindly charging into or across lava trenches.
+func _can_rush_toward(goal: Vector3) -> bool:
+	if not is_inside_tree():
+		return true
+	var delta_vec := goal - global_position
+	if absf(delta_vec.y) > 1.8:
+		return false
+	var flat := Vector3(delta_vec.x, 0.0, delta_vec.z)
+	var dist := flat.length()
+	if dist < 0.4:
+		return true
+	var dir := flat / dist
+	var check_len := dist
+	var space := get_world_3d().direct_space_state
+	if space != null:
+		var side := Vector3(-dir.z, 0.0, dir.x) * 0.35
+		var rush_mask := CollisionLayers.WORLD | CollisionLayers.ENEMY_TERRAIN_BOUNDARY
+		for lateral: Vector3 in [Vector3.ZERO, side, -side]:
+			var ray := PhysicsRayQueryParameters3D.create(
+				global_position + Vector3.UP * 0.5 + lateral,
+				global_position + Vector3.UP * 0.5 + lateral + dir * check_len,
+				rush_mask,
+				_hitbox_rids
+			)
+			ray.collide_with_areas = true
+			var hit := space.intersect_ray(ray)
+			if not hit.is_empty():
+				var col_obj := hit.collider as CollisionObject3D
+				if col_obj != null and (col_obj.collision_layer & CollisionLayers.ENEMY_TERRAIN_BOUNDARY) != 0:
+					return false
+				if _is_lava_or_unwalkable(hit.collider):
+					return false
+				if lateral == Vector3.ZERO and col_obj is PhysicsBody3D:
+					var hit_pos: Vector3 = hit.position
+					var hit_normal: Vector3 = hit.get("normal", Vector3.ZERO)
+					if hit_normal.y < cos(floor_max_angle) \
+							and Vector2(hit_pos.x - global_position.x, hit_pos.z - global_position.z).length() < dist - 0.5:
+						return false
+	var step := 0.70
+	var last_checked := 0.0
+	while step <= check_len:
+		if not _is_rush_floor_safe(space, global_position + dir * step):
+			return false
+		last_checked = step
+		step += 0.75
+	var end_probe := maxf(0.5, check_len - 0.35)
+	if end_probe > last_checked + 0.15:
+		if not _is_rush_floor_safe(space, global_position + dir * end_probe):
+			return false
+	return true
+
+
+func _is_lava_or_unwalkable(obj: Object) -> bool:
+	if obj == null or not (obj is Node):
+		return false
+	var node := obj as Node
+	if bool(node.get_meta("lava_hazard", false)):
+		return true
+	if node.has_meta("walkable_surface") and not bool(node.get_meta("walkable_surface")):
+		return true
+	return false
+
+
+func _is_rush_floor_safe(space: PhysicsDirectSpaceState3D, probe_pt: Vector3) -> bool:
+	if space != null:
+		var rim_ray := PhysicsRayQueryParameters3D.create(
+			Vector3(probe_pt.x, global_position.y + 1.2, probe_pt.z),
+			Vector3(probe_pt.x, global_position.y - 1.4, probe_pt.z),
+			CollisionLayers.ENEMY_TERRAIN_BOUNDARY | CollisionLayers.WORLD,
+			_hitbox_rids
+		)
+		rim_ray.collide_with_areas = true
+		var rim_hit := space.intersect_ray(rim_ray)
+		if not rim_hit.is_empty():
+			var h_obj := rim_hit.collider as CollisionObject3D
+			if h_obj != null and (h_obj.collision_layer & CollisionLayers.ENEMY_TERRAIN_BOUNDARY) != 0:
+				return false
+			if _is_lava_or_unwalkable(rim_hit.collider):
+				return false
+	return _has_safe_floor_at(probe_pt)
 
 
 ## 追击速度：穿刺者每层狂怒再快一点，其它变体保持原速。
@@ -242,6 +364,7 @@ func is_charging_attack() -> bool:
 func interrupt_charge_by_sloth(_source_tag: StringName, _slow_scale: float) -> bool:
 	if not is_charging_attack():
 		return false
+	_release_attack_token()
 	attack_phase = Attack.RECOVER
 	attack_left = 1.35
 	velocity.x = 0.0
@@ -267,6 +390,10 @@ func _process_reader(delta: float, flat: Vector3) -> void:
 			return
 		# 连发中：不再走前摇，直接补下一发；打完一轮进冷却。
 		if paper_torn and _burst_left > 0:
+			if distance > READER_FIRE_MAX or not _has_reader_sight():
+				_burst_left = 0
+				attack_phase = Attack.APPROACH
+				return
 			_fire_reader_bolt()
 			_burst_left -= 1
 			attack_left = READER_BURST_INTERVAL if _burst_left > 0 else READER_BURST_COOLDOWN
@@ -278,8 +405,11 @@ func _process_reader(delta: float, flat: Vector3) -> void:
 		_face(flat, delta)
 		visual.set_cast(1.0 if warnings_enabled else 0.0)
 		if attack_left <= 0.0:
-			_fire_reader_bolt()
 			visual.set_cast(0.0)
+			if distance > READER_FIRE_MAX or not _has_reader_sight():
+				attack_phase = Attack.APPROACH
+				return
+			_fire_reader_bolt()
 			attack_phase = Attack.RECOVER
 			if paper_torn:
 				_burst_left = READER_BURST_COUNT - 1
@@ -288,34 +418,69 @@ func _process_reader(delta: float, flat: Vector3) -> void:
 				attack_left = READER_SHOT_INTERVAL
 		return
 	_face(flat, delta)
+	var has_sight := _has_reader_sight()
 	# 报纸完好时它也一手拿枪，只是打得慢；撕碎后节奏翻倍。
-	if distance > READER_KITE_MAX:
-		_pursue(flat, run_speed)
+	# 超过射程或被掩体/斜坡挡住视线时请求 3D EQS 战术射角/切入位，不再无脑直线逼近。
+	if distance > READER_KITE_MAX or not has_sight:
+		_move_with_tactical_query(
+			delta,
+			run_speed,
+			READER_KITE_MAX * 0.75,
+			4.0,
+			READER_KITE_MAX * 0.95,
+			1.30,
+			TacticalQuery3D.DEFAULT_MUZZLE_FORWARD,
+			0.90
+		)
+		visual.play_motion("walk")
 		return
-	# 不再后退：进了射程就站定开火，玩家压上来它也不会跑。
+	# 不再后退：进了射程且视线通畅就站定开火，玩家压上来它也不会跑。
+	_clear_tactical_goal()
 	_stop()
 	visual.play_motion("idle")
-	# 不限制高度差：玩家跳到多高都要能锁到，否则高台就是无伤位。
-	# 遮挡仍然由视线判定负责，所以隔着楼板还是打不到。
+	if is_traversing_nav_link() or attack_left > 0.0:
+		return
+	attack_phase = Attack.WINDUP
+	attack_left = (READER_SHOT_WINDUP_TORN if paper_torn else READER_SHOT_WINDUP) * boon_windup_scale
+
+
+func _has_reader_sight() -> bool:
+	if not is_instance_valid(target):
+		return false
 	if _line_clear(target.global_position + Vector3.UP):
-		attack_phase = Attack.WINDUP
-		attack_left = (READER_SHOT_WINDUP_TORN if paper_torn else READER_SHOT_WINDUP) * boon_windup_scale
+		return true
+	return _has_clear_los_to(target.global_position, 1.35, [1.35, 0.85, 1.65])
 
 
 ## 从枪管末端打一发直线弹丸；玩家能看清来向，也留出了左右横移的空间。
 func _fire_reader_bolt() -> void:
 	if not is_instance_valid(target):
 		return
+	var chest := global_position + Vector3.UP * 1.3
+	var space := get_world_3d().direct_space_state
 	var origin := visual.muzzle_position() if is_instance_valid(visual) else global_position + Vector3.UP * 1.15
-	var aim := target.global_position + Vector3.UP * 0.9
+	var default_aim := target.global_position + Vector3.UP * 0.9
+	if chest.distance_squared_to(default_aim) <= chest.distance_squared_to(origin):
+		origin = chest
+	else:
+		var wall_hit := space.intersect_ray(
+			PhysicsRayQueryParameters3D.create(chest, origin, CollisionLayers.WORLD))
+		if not wall_hit.is_empty():
+			origin = (wall_hit["position"] as Vector3) + (wall_hit["normal"] as Vector3) * 0.08
+	var aim := default_aim
+	for aim_h: float in [0.9, 1.35, 1.65]:
+		var candidate := target.global_position + Vector3.UP * aim_h
+		if space.intersect_ray(PhysicsRayQueryParameters3D.create(origin, candidate, CollisionLayers.WORLD)).is_empty():
+			aim = candidate
+			break
 	var direction := (aim - origin).normalized()
 	var bolt := Projectile.spawn(get_parent(), origin, direction, self,
 		READER_SHOT_DAMAGE * realm_damage_scale, READER_SHOT_SPEED,
 		_hitbox_rids, Projectile.realm_tint(&"wrath"))
-	bolt.max_distance = 40.0
+	bolt.max_distance = 24.0
 
 func start_attack() -> void:
-	if not is_instance_valid(target) or state == State.DEAD:
+	if is_traversing_nav_link() or not is_instance_valid(target) or state == State.DEAD:
 		return
 	if variant == Variant.READER and (not paper_torn or attack_phase != Attack.APPROACH):
 		return
@@ -363,6 +528,7 @@ func detonate_at_wall(point: Vector3, normal: Vector3) -> void:
 	_impact_velocity = Vector3.ZERO
 	_contact_hit = false
 	# 比正常冲刺后的 1.0 秒恢复略短，读起来是"撞完缓一口气又来"。
+	_release_attack_token()
 	attack_phase = Attack.RECOVER
 	attack_left = FRENZY_STAGGER
 	visual.pressure = float(frenzy) / float(FRENZY_MAX)
@@ -446,6 +612,16 @@ func apply_impact(direction: Vector3, force: float, stagger: float) -> void:
 func set_boon_animation_scale(value: float) -> void:
 	if is_instance_valid(visual) and visual.animation != null:
 		visual.animation.speed_scale = value
+
+func _preferred_navigation_layers() -> int:
+	if variant == Variant.READER:
+		return GroundLocomotion3D.NAV_MASK_RANGED
+	return GroundLocomotion3D.NAV_MASK_MELEE
+
+
+func _is_in_intentional_action_hold() -> bool:
+	return attack_phase != Attack.APPROACH
+
 
 func _line_clear(point: Vector3, origin_height := 1.0) -> bool:
 	var ray := PhysicsRayQueryParameters3D.create(global_position + Vector3.UP * origin_height, point, CollisionLayers.WORLD)

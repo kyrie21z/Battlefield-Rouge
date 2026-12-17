@@ -36,7 +36,7 @@ func _ready() -> void:
 	enable_crystal_feedback(0)
 	visual = $Model
 	run_speed = [2.2,0.0,2.8][variant]
-	engage_range = [22.0,8.0,16.0][variant]
+	engage_range = [20.0,8.0,16.0][variant]
 	eye_height = 1.5
 	health.max_health = [110.0,190.0,125.0][variant]
 	health.health = health.max_health
@@ -108,25 +108,33 @@ func _physics_process(delta: float) -> void:
 		if cast_left <= 0.0:
 			_release_volley()
 	elif retreat_left > 0.0:
-		var away := global_position-target.global_position
-		away.y = 0.0
-		away = away.normalized()
-		velocity.x = away.x*run_speed*1.8
-		velocity.z = away.z*run_speed*1.8
-		if cooldown_left <= 0.0:
+		_safe_retreat_step(global_position - target.global_position, run_speed * 1.8)
+		if cooldown_left <= 0.0 and _is_target_in_attack_range(engage_range * 1.15) and clear_path(_eye(), _target_point()):
 			_release_retaliation()
-	elif _distance_to_target() > engage_range or not clear_path(_eye(),_target_point()):
-		_move_to(target.global_position,run_speed)
+	elif not _is_target_in_attack_range(engage_range) or not clear_path(_eye(),_target_point()):
+		_move_with_tactical_query(
+			delta,
+			run_speed,
+			engage_range * 0.72,
+			4.5,
+			engage_range * 0.95,
+			eye_height,
+			TacticalQuery3D.DEFAULT_MUZZLE_FORWARD,
+			AIM_HEIGHT
+		)
 	elif cooldown_left <= 0.0:
+		_clear_tactical_goal()
 		if variant == Variant.LAGGARD:
 			start_volley()
 		else:
 			_release_retaliation()
+	else:
+		_clear_tactical_goal()
 	visual.play_motion("walk" if Vector2(velocity.x,velocity.z).length()>0.2 else "CowerIdle" if variant == 2 else "idle")
 	_boon_move_and_slide()
 
 func start_volley() -> bool:
-	if state == State.DEAD or cast_left > 0.0 or not is_instance_valid(target):
+	if is_traversing_nav_link() or state == State.DEAD or cast_left > 0.0 or not is_instance_valid(target):
 		return false
 	cast_left = 1.2
 	_locked_point = _target_point()
@@ -260,6 +268,12 @@ func _on_died(_source: Node) -> void:
 func set_boon_animation_scale(value: float) -> void:
 	if is_instance_valid(visual) and is_instance_valid(visual.animation):
 		visual.animation.speed_scale = value
+
+func _preferred_navigation_layers() -> int:
+	if variant == Variant.ANCHOR:
+		return GroundLocomotion3D.NAV_MASK_MELEE
+	return GroundLocomotion3D.NAV_MASK_RANGED
+
 
 func _exit_tree() -> void:
 	_clear_anchor()

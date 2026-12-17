@@ -82,8 +82,22 @@ func _ready() -> void:
 			banks.append(_block("Boundary", Vector3(side*size.x*0.5,2,0), Vector3(0.5,4,size.y)))
 			banks.append(_block("Boundary", Vector3(0,2,side*size.y*0.5), Vector3(size.x,4,0.5)))
 	if boss_arena or ordinary_layout != 2:
-		for pos in [Vector3(-7,0.3,6),Vector3(7,0.3,-5),Vector3(-7,0.6,-13),Vector3(8,0.6,14)]:
+		var plat_idx := 0
+		# Leave a straight walk to the Vigil's left exit without moving the whale refuges.
+		var rear_x := -8.15 if ordinary_layout == 1 and not boss_arena else -7.0
+		for pos in [Vector3(-7,0.3,6),Vector3(7,0.3,-5),Vector3(rear_x,0.6,-13),Vector3(8,0.6,14)]:
 			platforms.append(_block("DrowningPlatform",pos,Vector3(4, pos.y*2,4)))
+			if not boss_arena:
+				var top_y: float = pos.y * 2.0
+				var inward: float = -signf(pos.x)
+				GroundLocomotion3D.add_elevation_link_pair(
+					self,
+					"DrowningPlatform%d" % plat_idx,
+					Vector3(pos.x + inward * 1.1, top_y, pos.z),
+					Vector3(pos.x + inward * 3.1, 0.0, pos.z),
+					true
+				)
+			plat_idx += 1
 	if provides_stage_lighting():
 		if boss_arena:
 			_court = WHALE_BASIN.new()
@@ -543,7 +557,7 @@ func spawn_points() -> Array[Vector3]:
 		return [
 			Vector3(-7,0.1,33), Vector3(4,0.1,32), Vector3(-3,0.1,27),
 			Vector3(12,0.1,28), Vector3(-14,0.1,25), Vector3(14,0.1,38),
-			Vector3(-17,0.1,30), Vector3(6,0.1,23), Vector3(2,0.1,36),
+			Vector3(-17,0.1,30), Vector3(6,0.1,23), Vector3(2,0.1,30),
 		]
 	return [
 		Vector3(-8, 0.1, 3), Vector3(11.5, 0.1, -4), Vector3(0, 0.1, -12),
@@ -560,7 +574,7 @@ func court_wave_threshold(next_wave: int) -> float:
 func court_wave_points(wave_index: int) -> Array[Vector3]:
 	if ordinary_layout == 1:
 		if wave_index == 0:
-			return [Vector3(-8,0.1,3), Vector3(2,0.1,8), Vector3(0,0.1,2),
+			return [Vector3(-8,0.1,3), Vector3(6,0.1,1.5), Vector3(0,0.1,0.2),
 				Vector3(14,0.1,8), Vector3(-14,0.1,10)]
 		return [Vector3(-11,0.1,-12), Vector3(11,0.1,-14), Vector3(0,0.1,-12),
 			Vector3(-12,0.1,-19), Vector3(13,0.1,-18), Vector3(3,0.1,-16), Vector3(-3,0.1,-16)]
@@ -805,14 +819,14 @@ func _block(label: String, pos: Vector3, size_value: Vector3) -> StaticBody3D:
 	visual.mesh = mesh
 	visual.material_override = _white
 	node.add_child(visual)
-	add_child(node)
 	node.position = pos
+	add_child(node)
 	return node
 
 func _column(pos: Vector3) -> void:
 	var root := Node3D.new()
-	add_child(root)
 	root.position = pos
+	add_child(root)
 	columns.append(root)
 	for tier in 6:
 		var mesh := CylinderMesh.new()

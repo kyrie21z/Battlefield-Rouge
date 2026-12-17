@@ -6,6 +6,8 @@ extends Node
 
 signal damaged(amount: float, body_part: Hitbox.BodyPart, source: Node)
 signal died(source: Node)
+## A lethal hit was intercepted by `lethal_guard` and restored HP instead of killing.
+signal death_prevented(restored: float, context: Dictionary)
 signal blocked(amount: float, source: Node)
 signal parried(amount: float, source: Node)
 signal shield_changed(amount: float)
@@ -16,6 +18,12 @@ signal before_damage(context: Dictionary)
 signal after_damage(context: Dictionary)
 
 const DEFAULT_HEADSHOT_MULTIPLIER := 1.5
+const DEFAULT_PLAYER_HURT_GRACE_SECONDS := 0.40
+const DEFAULT_UNBUFFERED_HURT_GRACE_SECONDS := 0.25
+const HURT_GRACE_MIN_DAMAGE := 5.0
+const HURT_GRACE_EXEMPT_TAGS: Array[StringName] = [&"sloth_resin", &"sorrow_whirlpool_core", &"lava"]
+const OSP_HEALTHY_RATIO := 0.55
+const OSP_SURVIVE_FLOOR_RATIO := 0.12
 
 @export var max_health := 100.0
 @export var headshot_multiplier := DEFAULT_HEADSHOT_MULTIPLIER
@@ -32,6 +40,11 @@ const DEFAULT_HEADSHOT_MULTIPLIER := 1.5
 ## shop heal pedestal, sanctuary rest altar, boon heals). Does not affect
 ## death-defiance / keepsake revive HP resets, which assign `health` directly.
 @export var healing_multiplier := 1.0
+## Post-hit i-frame window preventing same-frame multi-pellet / overlapping wave
+## instakills. Negative = auto (0.40s for player team == 0, 0.0 for enemies).
+@export var hurt_grace_seconds := -1.0
+## Healthy-HP One-Shot Protection for player (team == 0).
+@export var osp_enabled := true
 
 var shield_points := 0.0
 var _last_stats_max_shield := 0.0
@@ -51,6 +64,10 @@ var dash_invulnerable := false
 ## `invulnerable` and `dash_invulnerable` so shield/dash frames cannot clear it.
 var revival_invulnerable := false
 var _revival_invulnerable_left := 0.0
+## Post-hit hurt grace (i-frames) for player. Kept independent from shield, dash
+## and revival invulnerability so none can overwrite or clear each other.
+var hurt_invulnerable := false
+var _hurt_grace_left := 0.0
 var parrying := false
 ## Optional component hook: consumes already-scaled damage and returns the rest.
 ## Health retains team filtering, other immunities, hit points and death order.
@@ -61,7 +78,8 @@ var boon_absorber: Callable
 var unbuffered := false
 var fragment_absorber: Callable
 ## Returns restored HP only after every absorber has resolved a lethal hit.
-## Abyss/environmental_fatal deliberately bypasses this callback.
+## Environmental penalties (e.g. an abyss fall) still ask this for the player,
+## while `environmental_fatal` and enemies deliberately bypass it.
 var lethal_guard: Callable
 var last_damage_context: Dictionary = {}
 var _damage_resolution_depth := 0
@@ -100,18 +118,20 @@ func apply_damage(amount: float, body_part: Hitbox.BodyPart, source: Node = null
 	if parrying and source != null:
 		parried.emit(amount, source)
 		return 0.0
-	if (invulnerable and not unbuffered) or (dash_invulnerable and not context.get("ignore_dash_immunity", false)) or revival_invulnerable:
+	var blocked_by_hurt_grace := hurt_invulnerable and not bool(context.get("true_damage", false)) and not bool(context.get("ignore_hurt_grace", false))
+	if (invulnerable and not unbuffered) or (dash_invulnerable and not context.get("ignore_dash_immunity", false)) or revival_invulnerable or blocked_by_hurt_grace:
 		blocked.emit(amount, source)
 		return 0.0
 
 	var dealt := amount
 	if body_part == Hitbox.BodyPart.HEAD and not context.get("true_damage", false):
-		if context.has("weakpoint_multiplier") and headshot_multiplier > 1.0:
-			var enemy_scale := headshot_multiplier / DEFAULT_HEADSHOT_MULTIPLIER
-			var wp_mult := maxf(1.0, float(context["weakpoint_multiplier"]) * enemy_scale)
-			dealt *= wp_mult
-		else:
-			dealt *= headshot_multiplier
+		if team != 0:
+			if context.has("weakpoint_multiplier") and headshot_multiplier > 1.0:
+				var enemy_scale := headshot_multiplier / DEFAULT_HEADSHOT_MULTIPLIER
+				var wp_mult := maxf(1.0, float(context["weakpoint_multiplier"]) * enemy_scale)
+				dealt *= wp_mult
+			else:
+				dealt *= headshot_multiplier
 	elif body_part == Hitbox.BodyPart.LIMB and not context.get("true_damage", false):
 		dealt *= limb_multiplier
 
@@ -154,6 +174,18 @@ func apply_damage(amount: float, body_part: Hitbox.BodyPart, source: Node = null
 		var remainder := clampf(float(fragment_absorber.call(dealt)), 0.0, dealt)
 		absorbed += dealt - remainder
 		dealt = remainder
+	var osp_triggered := false
+	if team == 0 and osp_enabled and dealt > 0.0 and max_health > 0.0 \
+			and not ctx.get("true_damage", false) and not ctx.get("bypass_osp", false) \
+			and health + 1e-4 >= max_health * OSP_HEALTHY_RATIO:
+		var survive_floor := maxf(1.0, max_health * OSP_SURVIVE_FLOOR_RATIO)
+		if health > survive_floor and dealt > health - survive_floor:
+			var clamped_dealt := maxf(0.0, health - survive_floor)
+			ctx["osp_triggered"] = true
+			ctx["osp_prevented"] = dealt - clamped_dealt
+			dealt = clamped_dealt
+			ctx.damage = dealt
+			osp_triggered = true
 	ctx.dealt = minf(dealt, health)
 	ctx.absorbed = absorbed
 	ctx.resolved_damage = ctx.dealt + absorbed
@@ -171,9 +203,19 @@ func apply_damage(amount: float, body_part: Hitbox.BodyPart, source: Node = null
 		health = maxf(health - dealt, 0.0)
 		if restored > 0.0:
 			health = restored
+		elif not is_dead() and not ctx.get("true_damage", false) \
+				and not ctx.get("ignore_hurt_grace", false) and not ctx.get("no_hurt_grace", false):
+			var grace := effective_hurt_grace_seconds()
+			var tag_name := StringName(ctx.get("tag", &"direct"))
+			if grace > 0.0 and (osp_triggered or (dealt >= HURT_GRACE_MIN_DAMAGE and not HURT_GRACE_EXEMPT_TAGS.has(tag_name))):
+				grant_hurt_grace(grace)
+				ctx["hurt_grace_granted"] = grace
 		damaged.emit(dealt, body_part, source)
 		if is_dead():
+			clear_hurt_grace()
 			died.emit(source)
+		if restored > 0.0:
+			death_prevented.emit(restored, ctx)
 	if absorbed > 0.0:
 		blocked.emit(absorbed, source)
 	ctx.killed = is_dead()
@@ -245,6 +287,7 @@ func apply_true_damage(amount: float, source: Node = null, tag: StringName = &"t
 	last_damage_context = ctx
 	damaged.emit(dealt, Hitbox.BodyPart.BODY, source)
 	if is_dead():
+		clear_hurt_grace()
 		died.emit(source)
 	after_damage.emit(ctx)
 	_damage_resolution_depth -= 1
@@ -293,6 +336,8 @@ func apply_rift_cost(amount: float, min_remaining: float = 1.0) -> float:
 
 ## Falling beyond an authored abyss is a lethal boundary, not an absorbable hit.
 ## It still supplies the same actual-HP/death events, once, for run settlement.
+## Enemies always die outright; the player's lethal fall penalty may still be
+## answered by a revival guard (Defiance, Stubborn Ember, Anchor Watch, Rift).
 func _environmental_fatal(source: Node, context: Dictionary) -> float:
 	return _environmental_hit(health, source, context)
 
@@ -303,16 +348,29 @@ func _environmental_hit(amount: float, source: Node, context: Dictionary) -> flo
 	if dealt <= 0.0:
 		return 0.0
 	var ctx := context.duplicate()
+	var env_tag: StringName = context.get("tag", &"abyss")
 	ctx.merge({"source": source, "target": get_parent(), "health": self,
 		"damage": dealt, "dealt": dealt, "absorbed": 0.0, "resolved_damage": dealt,
 		"body_part": Hitbox.BodyPart.BODY, "cancelled": false, "killed": dealt >= health,
-		"tag": &"abyss", "proc_depth": 0}, true)
+		"tag": env_tag, "proc_depth": 0}, true)
+	var restored := 0.0
+	if dealt >= health and team == 0 and not context.get("environmental_fatal", false) and lethal_guard.is_valid():
+		restored = clampf(float(lethal_guard.call(ctx)), 0.0, max_health)
+		if restored > 0.0:
+			ctx.death_prevented = true
+			ctx.restored_health = restored
 	_damage_resolution_depth += 1
 	health = maxf(health - dealt, 0.0)
+	if restored > 0.0:
+		health = restored
 	last_damage_context = ctx
 	damaged.emit(dealt, Hitbox.BodyPart.BODY, source)
 	if is_dead():
+		clear_hurt_grace()
 		died.emit(source)
+	if restored > 0.0:
+		death_prevented.emit(restored, ctx)
+	ctx.killed = is_dead()
 	after_damage.emit(ctx)
 	_damage_resolution_depth -= 1
 	if _damage_resolution_depth == 0:
@@ -355,6 +413,29 @@ func revival_invulnerable_remaining() -> float:
 	return _revival_invulnerable_left
 
 
+func effective_hurt_grace_seconds() -> float:
+	var base := hurt_grace_seconds if hurt_grace_seconds >= 0.0 else (DEFAULT_PLAYER_HURT_GRACE_SECONDS if team == 0 else 0.0)
+	if base <= 0.0:
+		return 0.0
+	return minf(base, DEFAULT_UNBUFFERED_HURT_GRACE_SECONDS) if unbuffered else base
+
+
+func grant_hurt_grace(duration: float) -> void:
+	if duration <= 0.0:
+		return
+	_hurt_grace_left = maxf(_hurt_grace_left, duration)
+	hurt_invulnerable = _hurt_grace_left > 0.0
+
+
+func clear_hurt_grace() -> void:
+	_hurt_grace_left = 0.0
+	hurt_invulnerable = false
+
+
+func hurt_grace_remaining() -> float:
+	return _hurt_grace_left
+
+
 func _physics_process(delta: float) -> void:
 	if _revival_invulnerable_left > 0.0:
 		if is_dead():
@@ -363,6 +444,13 @@ func _physics_process(delta: float) -> void:
 		else:
 			_revival_invulnerable_left = maxf(0.0, _revival_invulnerable_left - delta)
 			revival_invulnerable = _revival_invulnerable_left > 0.0
+	if _hurt_grace_left > 0.0:
+		if is_dead():
+			_hurt_grace_left = 0.0
+			hurt_invulnerable = false
+		else:
+			_hurt_grace_left = maxf(0.0, _hurt_grace_left - delta)
+			hurt_invulnerable = _hurt_grace_left > 0.0
 	if shield_regeneration_rate <= 0.0 or max_shield <= 0.0 or is_dead():
 		return
 	var regen_delta := delta

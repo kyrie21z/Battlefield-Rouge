@@ -278,6 +278,35 @@ func _verify_enemy_vfx_upgrades() -> void:
 	_check("Enemy death flash light slots release cleanly to 0 on tree exit",
 		EnemyVfxStyle.active_death_light_count() == 0)
 
+	# Carbon R1 regressions: valid beam uniforms, uncapped cylinder UVs, shockwave opacity fade,
+	# and detached-owner guard on attach_death_flash_light.
+	var detached := Node3D.new()
+	var detached_light := EnemyVfxStyle.attach_death_flash_light(detached, Color.WHITE)
+	_check("attach_death_flash_light refuses detached owner (zero slot leak)",
+		detached_light == null and EnemyVfxStyle.active_death_light_count() == 0)
+	detached.free()
+
+	var aspect_src := _read_text("res://weapons/aspects/weapon_aspect_vfx.gd")
+	_check("PrismRefractorTower split beams use uncapped cylinders + valid vfx_weapon_beam uniforms",
+		aspect_src.contains("om.cap_top = false")
+		and aspect_src.contains("cm.cap_bottom = false")
+		and aspect_src.contains('"cold_outer"')
+		and aspect_src.contains('"beam_length"')
+		and not aspect_src.contains('"outer_color"'))
+
+	var fear_src := _read_text("res://actors/enemy/fear/fear_realm_enemy.gd")
+	_check("Fear Watcher sniper lock line uses uncapped cylinder + vfx_weapon_beam (no trail UV clip)",
+		fear_src.contains("_line_mesh.cap_top = false")
+		and fear_src.contains("_line_mesh.cap_bottom = false")
+		and fear_src.contains("WeaponVFXStyle.make_beam_material(0.0)")
+		and fear_src.contains('"beam_length"'))
+
+	var zd_src := _read_text("res://zone/zone_director.gd")
+	_check("ZoneDirector shockwave uses radial_wave_band_mesh + opacity fadeout",
+		zd_src.contains("EnemyVfxStyle.radial_wave_band_mesh(")
+		and zd_src.contains('"opacity"')
+		and wave_src.contains("uniform float opacity"))
+
 
 func _collect_gd_files(dir_path: String, out: Array[String]) -> void:
 	var dir := DirAccess.open(dir_path)

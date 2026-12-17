@@ -419,6 +419,10 @@ class BoonVolumetricBlastNode extends Node3D:
 	func _exit_tree() -> void:
 		_release_light()
 
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			_release_light()
+
 	func _process(delta: float) -> void:
 		_age += delta
 		var p_core := clampf(_age / _duration, 0.0, 1.0)

@@ -24,6 +24,7 @@ uniform vec4 core_color : source_color = vec4(1.0, 0.78, 0.28, 1.0);
 uniform vec4 dark_color : source_color = vec4(0.018, 0.010, 0.009, 1.0);
 uniform float soft_distance : hint_range(0.0, 1.5) = 0.22;
 uniform float intersection_width : hint_range(0.0, 1.5) = 0.30;
+uniform float opacity : hint_range(0.0, 1.0) = 1.0;
 
 varying vec3 v_local;
 varying vec2 v_polar;
@@ -97,7 +98,7 @@ void fragment() {
 			+ ridge_core * (white_hot * mix(2.1, 3.0, surge) + lead_edge * 0.95)
 			+ contact_em;
 		EMISSION = lava_em * hdr;
-		ALPHA = clamp(back_erode * outer_cut * depth_gate * (0.86 + fissure * 0.14 + lead_edge * 0.25 + contact_rim * 0.45), 0.0, 0.98);
+		ALPHA = clamp(back_erode * outer_cut * depth_gate * (0.86 + fissure * 0.14 + lead_edge * 0.25 + contact_rim * 0.45), 0.0, 0.98) * opacity;
 
 	} else if (wave_mode == 1) {
 		// SORROW CRY WAVE: deep abyssal obsidian-sapphire curtain + caustics + glowing pillar contact seam
@@ -127,7 +128,7 @@ void fragment() {
 			+ foam_col * (fres * mix(0.42, 0.80, surge) + lead_crest * 1.05 + pow(caustic, 2.2) * 0.65)
 			+ contact_em;
 		EMISSION = cry_em * hdr;
-		ALPHA = clamp(fade_tail * outer_cut * depth_gate * (0.82 + caustic * 0.14 + lead_crest * 0.24 + fres * 0.12 + contact_rim * 0.45), 0.0, 0.96);
+		ALPHA = clamp(fade_tail * outer_cut * depth_gate * (0.82 + caustic * 0.14 + lead_crest * 0.24 + fres * 0.12 + contact_rim * 0.45), 0.0, 0.96) * opacity;
 
 	} else if (wave_mode == 2) {
 		// SPIRE ERUPTION GROUND FISSURE WARNING DISC
@@ -153,7 +154,7 @@ void fragment() {
 		vec3 em = primary_color.rgb * (fissures * (1.5 + progress * 2.4) + outer_ring * 2.6 + inner_countdown * 1.9)
 			+ core_color.rgb * (pow(fissures, 2.2) * (1.0 + progress * 2.2) + outer_ring * 0.72 + contact_rim * 1.8);
 		EMISSION = em * pulse * hdr;
-		ALPHA = clamp((scorching * (0.36 + 0.34 * progress) + fissures * 0.74 + outer_ring * 0.94 + inner_countdown * 0.70 + contact_rim * 0.45) * depth_gate, 0.0, 0.98);
+		ALPHA = clamp((scorching * (0.36 + 0.34 * progress) + fissures * 0.74 + outer_ring * 0.94 + inner_countdown * 0.70 + contact_rim * 0.45) * depth_gate, 0.0, 0.98) * opacity;
 
 	} else if (wave_mode == 3) {
 		// SORROW MONOLITH ABYSSAL VORTEX / MOVE TELEGRAPH
@@ -185,7 +186,7 @@ void fragment() {
 			+ caustics * 0.36 + outer_ring * 0.92 + core_rim * 0.62
 			+ smoothstep(0.96, 0.0, r) * mix(0.18, 0.30, surge)
 			+ contact_rim * 0.40
-		) * depth_gate, 0.0, 0.96);
+		) * depth_gate, 0.0, 0.96) * opacity;
 
 	} else if (wave_mode == 5) {
 		// SLOTH AMBER CLOCKWORK GRAVITY / BELL PULSE DISC (planar UV 0..1, 100% palette-driven)
@@ -221,7 +222,7 @@ void fragment() {
 		vec3 em = primary_color.rgb * (crest * mix(2.2, 2.9, surge) + echo * 1.45 + outer_bezel * 1.9 + inner_bezel * 0.95 + dial_ticks * 1.6 + facet_veins * 0.95)
 			+ core_color.rgb * (pow(crest, 2.0) * 1.45 + core_flash * 1.85 + outer_bezel * 0.55 + dial_ticks * 0.45 + contact_rim * 1.75);
 		EMISSION = em * hdr;
-		ALPHA = clamp((crest * 0.90 + echo * 0.52 + outer_bezel * 0.86 + inner_bezel * 0.45 + dial_ticks * 0.68 + facet_veins * 0.34 + core_flash * 0.58 + contact_rim * 0.40) * life_fade * depth_gate, 0.0, 0.95);
+		ALPHA = clamp((crest * 0.90 + echo * 0.52 + outer_bezel * 0.86 + inner_bezel * 0.45 + dial_ticks * 0.68 + facet_veins * 0.34 + core_flash * 0.58 + contact_rim * 0.40) * life_fade * depth_gate, 0.0, 0.95) * opacity;
 
 	} else {
 		// CRYSTAL BURST IMPACT SHOCKWAVE: jagged organic shatter burst (zero wagon-wheel spokes)
@@ -244,6 +245,6 @@ void fragment() {
 		vec3 em = mix(primary_color.rgb, core_color.rgb, band * 0.58) * (band * 1.95 + crack_web * 0.95 + inner_mist * 0.85)
 			+ core_color.rgb * (contact_rim * 1.7);
 		EMISSION = em * hdr;
-		ALPHA = clamp((band * 0.82 + crack_web * 0.36 + inner_mist * 0.42 + contact_rim * 0.40) * life_fade * depth_gate, 0.0, 0.92);
+		ALPHA = clamp((band * 0.82 + crack_web * 0.36 + inner_mist * 0.42 + contact_rim * 0.40) * life_fade * depth_gate, 0.0, 0.92) * opacity;
 	}
 }

@@ -52,6 +52,10 @@ class EnemyDeathFlashLight extends OmniLight3D:
 	func _exit_tree() -> void:
 		_release_slot()
 
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			_release_slot()
+
 	func _process(delta: float) -> void:
 		_age += delta
 		if _age >= _duration:
@@ -69,7 +73,7 @@ static func attach_death_flash_light(
 		energy := DEATH_FLASH_ENERGY,
 		light_range := DEATH_FLASH_RANGE,
 		duration := DEATH_FLASH_DURATION) -> OmniLight3D:
-	if not is_instance_valid(owner_node):
+	if not is_instance_valid(owner_node) or not owner_node.is_inside_tree():
 		return null
 	if _active_death_lights >= MAX_DEATH_FLASH_LIGHTS:
 		return null

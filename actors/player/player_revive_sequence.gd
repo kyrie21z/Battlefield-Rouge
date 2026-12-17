@@ -128,6 +128,9 @@ func _on_shatter_completed() -> void:
 	reassembly = HubBodyReassembly.new()
 	add_child(reassembly)
 	reassembly.completed.connect(_on_reassembly_completed, CONNECT_ONE_SHOT)
+	if _cause != &"abyss":
+		# Floor death: gather the shards up off the ground, reversing the burst.
+		reassembly.set_grounded_assembly(true)
 	if has_framing:
 		# Keep the death shatter's final framing and glide in closer from the
 		# same side so the cut reads as one continuous shot.

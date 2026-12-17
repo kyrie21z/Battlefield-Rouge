@@ -109,6 +109,7 @@ func _test_abyss_fall_revive() -> void:
 		restored and not player.cinematic_locked and not stage.fallen
 		and player.get_viewport().get_camera_3d() == player.view_camera
 		and stage.hud.visible and not stage.hud.pause_menu.input_blocked
+		and player.melee.visible and player.melee.is_processing()
 		and player.global_position.y > -1.5
 		and not player.health.is_dead() and is_equal_approx(player.health.health, expected_hp)
 		and body.transform.is_equal_approx(body_rest_xf)

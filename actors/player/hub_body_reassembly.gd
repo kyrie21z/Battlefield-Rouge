@@ -544,6 +544,11 @@ func _restore_player_state() -> void:
 			_player.view_camera.make_current()
 		if _player.is_weapon_held() and is_instance_valid(_player.weapon):
 			_player.weapon.show()
+		# The death shatter and this reassembly both hid the melee blade; it is
+		# part of the armed first-person view during combat, so bring it back or
+		# melee swings stay invisible after a revival.
+		if _player.combat_enabled and is_instance_valid(_player.melee):
+			_player.melee.show()
 		_player.set_cinematic_locked(false)
 
 

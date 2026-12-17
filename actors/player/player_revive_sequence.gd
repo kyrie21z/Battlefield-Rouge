@@ -194,4 +194,6 @@ func _restore_player_fallback() -> void:
 		_player.view_camera.make_current()
 	if _player.is_weapon_held() and is_instance_valid(_player.weapon):
 		_player.weapon.show()
+	if _player.combat_enabled and is_instance_valid(_player.melee):
+		_player.melee.show()
 	_player.set_cinematic_locked(false)

@@ -80,7 +80,8 @@ func _test_talent_revive_cinematic() -> void:
 	_check("death presentation owns the camera with third-person body visible",
 		is_instance_valid(sequence.shatter.camera)
 		and player.get_viewport().get_camera_3d() == sequence.shatter.camera
-		and (player.get_node("ShadowBody") as ProtagonistBody).visible)
+		and (player.get_node("ShadowBody") as ProtagonistBody).visible
+		and not player.melee.visible)
 	_check("HUD hidden and pause blocked during revive cinematic",
 		not stage.hud.visible and stage.hud.pause_menu.input_blocked)
 	_check("revival shatter suppresses the fade-to-black cut",
@@ -148,6 +149,7 @@ func _test_talent_revive_cinematic() -> void:
 		restored and not player.cinematic_locked
 		and player.get_viewport().get_camera_3d() == player.view_camera
 		and player.weapon.visible == player.is_weapon_held()
+		and player.melee.visible and player.melee.is_processing()
 		and stage.hud.visible and not stage.hud.pause_menu.input_blocked
 		and not get_tree().paused
 		and not stage.fallen and not is_instance_valid(stage.death_shatter))

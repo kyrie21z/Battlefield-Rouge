@@ -45,6 +45,9 @@ const CAMERA_FOV := 62.0
 const MICRO_SHARD_COUNT := 24
 
 static var _abyss_audio_cache: Dictionary = {}
+static var _abyss_data_cache: Dictionary = {}
+static var _abyss_pending: Dictionary = {}
+static var _abyss_mutex := Mutex.new()
 
 var phase: Phase = Phase.IDLE
 var elapsed := 0.0
@@ -878,9 +881,70 @@ func _clip_abyss_camera_ray(origin: Vector3, desired: Vector3) -> Vector3:
 	return origin + dir * safe_dist
 
 
+## Queue the two abyss clips for background synthesis; their sample loops are
+## the heaviest in the game (~1s of GDScript), so the abyss revive must not
+## synthesize them on the frame the cinematic starts.
+static func prewarm_abyss_audio() -> void:
+	for kind: StringName in [&"abyss_wind", &"abyss_shatter"]:
+		if _abyss_audio_cache.has(kind):
+			continue
+		_reap_abyss_threads()
+		var thread: Thread = null
+		_abyss_mutex.lock()
+		if not _abyss_audio_cache.has(kind) and not _abyss_data_cache.has(kind) and not _abyss_pending.has(kind):
+			thread = Thread.new()
+			_abyss_pending[kind] = thread
+		_abyss_mutex.unlock()
+		if thread != null:
+			var err := thread.start(_abyss_thread_synth.bind(kind))
+			if err != OK:
+				_abyss_mutex.lock()
+				_abyss_pending.erase(kind)
+				_abyss_mutex.unlock()
+
+
+static func _abyss_thread_synth(kind: StringName) -> void:
+	var data := _synthesize_abyss_data(kind)
+	_abyss_mutex.lock()
+	_abyss_data_cache[kind] = data
+	_abyss_mutex.unlock()
+
+
+static func _reap_abyss_threads() -> void:
+	var finished: Array[Thread] = []
+	_abyss_mutex.lock()
+	for key in _abyss_pending.keys():
+		var thread: Thread = _abyss_pending[key]
+		if thread != null and not thread.is_alive():
+			finished.append(thread)
+			_abyss_pending.erase(key)
+	_abyss_mutex.unlock()
+	for thread in finished:
+		thread.wait_to_finish()
+
+
 static func _get_abyss_sound(kind: StringName) -> AudioStreamWAV:
 	if _abyss_audio_cache.has(kind):
 		return _abyss_audio_cache[kind] as AudioStreamWAV
+	_reap_abyss_threads()
+	_abyss_mutex.lock()
+	var ready_data: Variant = _abyss_data_cache.get(kind)
+	_abyss_mutex.unlock()
+	var data: PackedByteArray
+	if ready_data != null:
+		data = ready_data
+	else:
+		data = _synthesize_abyss_data(kind)
+	var stream := AudioStreamWAV.new()
+	stream.format = AudioStreamWAV.FORMAT_16_BITS
+	stream.mix_rate = ABYSS_AUDIO_RATE
+	stream.stereo = true
+	stream.data = data
+	_abyss_audio_cache[kind] = stream
+	return stream
+
+
+static func _synthesize_abyss_data(kind: StringName) -> PackedByteArray:
 	var duration := 2.15 if kind == &"abyss_wind" else 2.05
 	var count := int(duration * ABYSS_AUDIO_RATE)
 	var data := PackedByteArray()
@@ -927,13 +991,7 @@ static func _get_abyss_sound(kind: StringName) -> AudioStreamWAV:
 								value += sin(TAU * freq * s_age) * exp(-s_age * damp) * (0.042 * gain)
 			var env := minf(t / 0.004, 1.0) * minf((duration - t) / 0.14, 1.0)
 			data.encode_s16(i * 4 + channel * 2, int(clampf(value * env, -0.92, 0.92) * 32767.0))
-	var stream := AudioStreamWAV.new()
-	stream.format = AudioStreamWAV.FORMAT_16_BITS
-	stream.mix_rate = ABYSS_AUDIO_RATE
-	stream.stereo = true
-	stream.data = data
-	_abyss_audio_cache[kind] = stream
-	return stream
+	return data
 
 
 func _build_crystal_prism_mesh(radius: float, half_height: float) -> ArrayMesh:

@@ -298,6 +298,11 @@ func _ready() -> void:
 			override_path = "user://meta_test_autoload_%d.json" % OS.get_process_id()
 			isolated_profile = true
 			_cleanup_profile = true
+		if not testing:
+			# Synthesize the death/revive audio clips off the main thread at boot
+			# so the first shatter/reassembly never hitches on GDScript sample loops.
+			ClimaxSoundBank.prewarm_boot()
+			PlayerDeathShatter.prewarm_abyss_audio()
 	load_save()
 	if name == "MetaProgression":
 		Events.boon_chosen.connect(func(card: Resource): record_discoveries([card]))

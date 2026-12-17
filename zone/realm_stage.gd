@@ -3300,16 +3300,21 @@ func is_reviving() -> bool:
 ## A lethal hit was converted into HP by a revival talent/keepsake instead of death.
 ## Health already restored HP and granted its revival invulnerability; play the
 ## death shatter -> reassembly cinematic before handing control back.
-func _on_lethal_prevented(restored: float, _context: Dictionary) -> void:
+func _on_lethal_prevented(restored: float, context: Dictionary) -> void:
 	if not campaign or fallen or transitioning or restored <= 0.0:
 		return
 	if is_instance_valid(revive_sequence) or not is_instance_valid(player):
+		return
+	if context.get("environmental_penalty", false):
+		# RealmVoid returns the revived player to solid ground right after the
+		# damaging call; start the cinematic once they are back on the platform.
+		_start_revive_cinematic.call_deferred()
 		return
 	_start_revive_cinematic()
 
 
 func _start_revive_cinematic() -> void:
-	if is_instance_valid(revive_sequence):
+	if is_instance_valid(revive_sequence) or not is_instance_valid(player) or not player.is_inside_tree():
 		return
 	HitStop.restore()
 	_revive_prev_mouse_mode = Input.mouse_mode

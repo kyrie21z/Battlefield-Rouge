@@ -78,7 +78,8 @@ var boon_absorber: Callable
 var unbuffered := false
 var fragment_absorber: Callable
 ## Returns restored HP only after every absorber has resolved a lethal hit.
-## Abyss/environmental_fatal deliberately bypasses this callback.
+## Environmental penalties (e.g. an abyss fall) still ask this for the player,
+## while `environmental_fatal` and enemies deliberately bypass it.
 var lethal_guard: Callable
 var last_damage_context: Dictionary = {}
 var _damage_resolution_depth := 0
@@ -335,6 +336,8 @@ func apply_rift_cost(amount: float, min_remaining: float = 1.0) -> float:
 
 ## Falling beyond an authored abyss is a lethal boundary, not an absorbable hit.
 ## It still supplies the same actual-HP/death events, once, for run settlement.
+## Enemies always die outright; the player's lethal fall penalty may still be
+## answered by a revival guard (Defiance, Stubborn Ember, Anchor Watch, Rift).
 func _environmental_fatal(source: Node, context: Dictionary) -> float:
 	return _environmental_hit(health, source, context)
 
@@ -350,13 +353,24 @@ func _environmental_hit(amount: float, source: Node, context: Dictionary) -> flo
 		"damage": dealt, "dealt": dealt, "absorbed": 0.0, "resolved_damage": dealt,
 		"body_part": Hitbox.BodyPart.BODY, "cancelled": false, "killed": dealt >= health,
 		"tag": env_tag, "proc_depth": 0}, true)
+	var restored := 0.0
+	if dealt >= health and team == 0 and not context.get("environmental_fatal", false) and lethal_guard.is_valid():
+		restored = clampf(float(lethal_guard.call(ctx)), 0.0, max_health)
+		if restored > 0.0:
+			ctx.death_prevented = true
+			ctx.restored_health = restored
 	_damage_resolution_depth += 1
 	health = maxf(health - dealt, 0.0)
+	if restored > 0.0:
+		health = restored
 	last_damage_context = ctx
 	damaged.emit(dealt, Hitbox.BodyPart.BODY, source)
 	if is_dead():
 		clear_hurt_grace()
 		died.emit(source)
+	if restored > 0.0:
+		death_prevented.emit(restored, ctx)
+	ctx.killed = is_dead()
 	after_damage.emit(ctx)
 	_damage_resolution_depth -= 1
 	if _damage_resolution_depth == 0:

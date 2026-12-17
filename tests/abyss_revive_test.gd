@@ -1,9 +1,9 @@
 extends Node
 ## Lethal void-fall revival: an abyss fall that would kill the player must still
 ## be answered by a revival talent (Defiance / Stubborn Ember / Anchor Watch / Rift).
-## The player returns to solid ground and plays the standard revive cinematic there
-## (combat shatter -> reassembly), instead of being routed to the death hub; the
-## next unguarded fatal fall still follows the abyss death presentation.
+## The abyss plunge death presentation plays from the falling position first, then
+## the revived player is handed back to solid ground for the crystal reassembly.
+## The next unguarded fatal fall still follows the abyss death -> death hub route.
 
 const STAGE_SCENE := preload("res://maps/realms/sloth_1.tscn")
 
@@ -67,26 +67,29 @@ func _test_abyss_fall_revive() -> void:
 	_check("lethal void fall is converted by Defiance instead of killing the player",
 		revived and not player.health.is_dead() and not stage.fallen
 		and is_equal_approx(player.health.health, expected_hp)
-		and counts.recovered == 1 and counts.fatal == 0)
-	_check("revived player returns to solid ground before the cinematic starts",
+		and counts.recovered == 0 and counts.fatal == 0)
+	_check("void-fall revival still plays the abyss plunge shatter from the abyss",
 		stage.is_reviving() and is_instance_valid(sequence)
 		and is_instance_valid(sequence.shatter) and sequence.shatter.is_active()
-		and not sequence.shatter.is_abyss_fall()
-		and player.global_position.y > -1.5)
-	_check("revive cinematic owns camera/HUD on the landing with revival invulnerability",
-		is_instance_valid(sequence) and is_instance_valid(sequence.shatter.camera)
-		and player.get_viewport().get_camera_3d() == sequence.shatter.camera
-		and player.cinematic_locked and not stage.hud.visible
+		and sequence.shatter.is_abyss_fall()
+		and player.global_position.y <= -10.0
+		and is_instance_valid(sequence.shatter.camera)
+		and player.get_viewport().get_camera_3d() == sequence.shatter.camera)
+	_check("revive cinematic hides HUD and holds invulnerability through the abyss shatter",
+		is_instance_valid(sequence) and player.cinematic_locked
+		and not stage.hud.visible and stage.hud.pause_menu.input_blocked
 		and player.health.revival_invulnerable
-		and player.health.revival_invulnerable_remaining() >= PlayerReviveSequence.TOTAL_DURATION - 0.25)
+		and player.health.revival_invulnerable_remaining() >= PlayerReviveSequence.total_duration(&"abyss") - 0.25)
 
 	var reached_reassembly := await _wait_until(func() -> bool:
-		return is_instance_valid(sequence) and is_instance_valid(sequence.reassembly), 240)
-	_check("void-fall revive continues from the death shatter into the reassembly",
+		return is_instance_valid(sequence) and is_instance_valid(sequence.reassembly), 300)
+	_check("after the abyss shatter the revived player is returned to solid ground for reassembly",
 		reached_reassembly and is_instance_valid(sequence)
 		and not is_instance_valid(sequence.shatter)
 		and sequence.reassembly.is_active()
-		and player.get_viewport().get_camera_3d() == sequence.reassembly.camera)
+		and is_instance_valid(sequence.reassembly.camera)
+		and player.get_viewport().get_camera_3d() == sequence.reassembly.camera
+		and player.global_position.y > -1.5 and counts.recovered == 1)
 
 	var restored := await _wait_until(func() -> bool:
 		return not stage.is_reviving(), 300)
@@ -114,7 +117,7 @@ func _test_abyss_fall_revive() -> void:
 		and not stage.is_reviving()
 		and is_instance_valid(stage.death_shatter) and stage.death_shatter.is_active()
 		and stage.death_shatter.is_abyss_fall()
-		and counts.fatal == 1)
+		and counts.fatal == 1 and counts.recovered == 1)
 
 	stage.queue_free()
 	await get_tree().process_frame

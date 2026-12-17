@@ -3306,29 +3306,46 @@ func _on_lethal_prevented(restored: float, context: Dictionary) -> void:
 	if is_instance_valid(revive_sequence) or not is_instance_valid(player):
 		return
 	if context.get("environmental_penalty", false):
-		# RealmVoid returns the revived player to solid ground right after the
-		# damaging call; start the cinematic once they are back on the platform.
+		# Revived void fall: keep the abyss plunge death presentation from the
+		# falling position, then return the player to solid ground for the
+		# reassembly handoff.
+		var boundary := _revive_void_boundary()
+		if boundary != null:
+			_start_revive_cinematic(&"abyss", boundary)
+			return
 		_start_revive_cinematic.call_deferred()
 		return
 	_start_revive_cinematic()
 
 
-func _start_revive_cinematic() -> void:
+func _revive_void_boundary() -> RealmVoid:
+	if geometry != null:
+		var value: Variant = geometry.get("void_fall")
+		if value is RealmVoid:
+			return value as RealmVoid
+	return null
+
+
+func _start_revive_cinematic(cause: StringName = &"combat", boundary: RealmVoid = null) -> void:
 	if is_instance_valid(revive_sequence) or not is_instance_valid(player) or not player.is_inside_tree():
 		return
+	if boundary != null:
+		boundary.begin_revive_hold()
 	HitStop.restore()
 	_revive_prev_mouse_mode = Input.mouse_mode
 	revive_sequence = PlayerReviveSequence.new()
 	add_child(revive_sequence)
 	revive_sequence.completed.connect(_on_revive_sequence_completed)
-	if not revive_sequence.begin(player):
+	if not revive_sequence.begin(player, cause, boundary):
+		if boundary != null:
+			boundary.cancel_revive_hold()
 		revive_sequence.queue_free()
 		revive_sequence = null
 		return
 	# Input stays locked for the whole shatter + reassembly; hold revival
 	# invulnerability through it and keep a short grace after control returns.
 	player.health.grant_revival_invulnerability(
-		PlayerReviveSequence.TOTAL_DURATION + PlayerReviveSequence.POST_REVIVE_GRACE)
+		PlayerReviveSequence.total_duration(cause) + PlayerReviveSequence.POST_REVIVE_GRACE)
 	if is_instance_valid(hud):
 		hud.set_cinematic_hidden(true)
 		if is_instance_valid(hud.pause_menu):
@@ -3352,6 +3369,13 @@ func _cancel_revive_sequence() -> void:
 	var sequence := revive_sequence
 	revive_sequence = null
 	sequence.cancel()
+	# The cancelled cinematic may have hidden the HUD and blocked pause input;
+	# reset both so the caller can decide the next presentation state.
+	if is_instance_valid(hud):
+		if is_instance_valid(hud.pause_menu):
+			hud.pause_menu.set_input_blocked(false)
+		hud.set_cinematic_hidden(false)
+	Input.mouse_mode = _revive_prev_mouse_mode
 
 
 func _start_death_shatter(cause: StringName) -> void:

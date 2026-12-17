@@ -12,16 +12,25 @@ signal completed
 const POST_REVIVE_GRACE := 1.0
 ## Nominal lengths of the reused presentations:
 ## PlayerDeathShatter: PULLBACK 0.38 + SHATTER 1.05 + AFTERMATH 0.42
+## Abyss PlayerDeathShatter: ABYSS_PULLBACK 0.54 + ABYSS_SHATTER 1.10 + ABYSS_AFTERMATH 0.46
 ## HubBodyReassembly: SCATTERED 0.25 + CONVERGE 1.15 + SOLIDIFY 0.30 + CAMERA_RETURN 0.65
 const SHATTER_TOTAL := 0.38 + 1.05 + 0.42
+const ABYSS_SHATTER_TOTAL := 0.54 + 1.10 + 0.46
 const REASSEMBLY_TOTAL := 0.25 + 1.15 + 0.30 + 0.65
 const TOTAL_DURATION := SHATTER_TOTAL + REASSEMBLY_TOTAL
+const ABYSS_TOTAL_DURATION := ABYSS_SHATTER_TOTAL + REASSEMBLY_TOTAL
 
 var shatter: PlayerDeathShatter
 var reassembly: HubBodyReassembly
 
 var _player: Player
+var _cause: StringName = &"combat"
+var _abyss_boundary: RealmVoid
 var _completed := false
+
+
+static func total_duration(cause: StringName = &"combat") -> float:
+	return ABYSS_TOTAL_DURATION if cause == &"abyss" else TOTAL_DURATION
 
 
 func _init() -> void:
@@ -33,16 +42,18 @@ func is_active() -> bool:
 	return is_instance_valid(shatter) or is_instance_valid(reassembly)
 
 
-func begin(target_player: Player) -> bool:
+func begin(target_player: Player, cause: StringName = &"combat", abyss_boundary: RealmVoid = null) -> bool:
 	if _completed or is_active():
 		return false
 	if not is_instance_valid(target_player) or not target_player.is_inside_tree():
 		return false
 	_player = target_player
+	_cause = cause
+	_abyss_boundary = abyss_boundary
 	shatter = PlayerDeathShatter.new()
 	add_child(shatter)
 	shatter.completed.connect(_on_shatter_completed, CONNECT_ONE_SHOT)
-	if not shatter.begin(_player, &"combat"):
+	if not shatter.begin(_player, _cause):
 		shatter.queue_free()
 		shatter = null
 		return false
@@ -59,6 +70,7 @@ func begin(target_player: Player) -> bool:
 
 
 func cancel() -> void:
+	_release_abyss_boundary()
 	## Remove synchronously so children's _exit_tree restores camera / hitstop /
 	## player state before the caller starts another presentation (e.g. real death).
 	if is_inside_tree():
@@ -68,20 +80,37 @@ func cancel() -> void:
 	queue_free()
 
 
+func _release_abyss_boundary() -> void:
+	if is_instance_valid(_abyss_boundary):
+		_abyss_boundary.cancel_revive_hold()
+	_abyss_boundary = null
+
+
+func _exit_tree() -> void:
+	_release_abyss_boundary()
+
+
 func _on_shatter_completed() -> void:
 	if _completed:
 		return
 	var framing_start := Vector3.ZERO
 	var has_framing := false
-	if is_instance_valid(shatter) and is_instance_valid(shatter.camera) and shatter.camera.is_inside_tree():
+	if _cause != &"abyss" and is_instance_valid(shatter) and is_instance_valid(shatter.camera) and shatter.camera.is_inside_tree():
 		framing_start = shatter.camera.global_transform.origin
 		has_framing = true
 	if is_instance_valid(shatter):
 		shatter.queue_free()
 		shatter = null
 	if not is_instance_valid(_player) or not _player.is_inside_tree():
+		_release_abyss_boundary()
 		_finish()
 		return
+	if _cause == &"abyss":
+		# The abyss plunge shatter played in the void; hand the player back to
+		# solid ground before the reassembly takes over the camera there.
+		if is_instance_valid(_abyss_boundary):
+			_abyss_boundary.return_revived_player(_player)
+		_abyss_boundary = null
 	reassembly = HubBodyReassembly.new()
 	add_child(reassembly)
 	reassembly.completed.connect(_on_reassembly_completed, CONNECT_ONE_SHOT)

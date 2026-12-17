@@ -266,6 +266,9 @@ var exit_ready := false
 var transitioning := false
 var fallen := false
 var death_shatter: PlayerDeathShatter
+## In-combat talent/keepsake revival cinematic (death shatter -> reassembly).
+var revive_sequence: PlayerReviveSequence
+var _revive_prev_mouse_mode := Input.MOUSE_MODE_CAPTURED
 var _death_hub_routed := false
 var rest_used := false
 var _floor_has_rest := true
@@ -461,6 +464,8 @@ func _ready() -> void:
 	_apply_run()
 	_room_player_damaged = false
 	player.health.died.connect(_on_player_died)
+	if not player.health.death_prevented.is_connected(_on_lethal_prevented):
+		player.health.death_prevented.connect(_on_lethal_prevented)
 	if not player.health.damaged.is_connected(_on_player_damaged):
 		player.health.damaged.connect(_on_player_damaged)
 	if not player.boons.rift_changed.is_connected(_sync_warnings):
@@ -1883,7 +1888,8 @@ func get_floor_timer_remaining() -> float:
 
 
 func is_floor_timer_paused_room() -> bool:
-	return shop_room or rest_room or rift_room or cleared or boss_defeated or awaiting_entry_boon
+	return shop_room or rest_room or rift_room or cleared or boss_defeated or awaiting_entry_boon \
+		or is_instance_valid(revive_sequence)
 
 
 func _setup_edict_runtime() -> void:
@@ -3145,6 +3151,8 @@ func _commit_door_choice(door_index: int) -> bool:
 	return true
 
 func _unhandled_input(event: InputEvent) -> void:
+	if is_instance_valid(revive_sequence):
+		return
 	if event.is_action_pressed("interact"):
 		var focus := resolve_interact_focus()
 		match int(focus.get("kind", InteractFocus.Kind.NONE)):
@@ -3252,6 +3260,8 @@ func _standalone_next() -> void:
 func _on_player_died(_source: Node) -> void:
 	if fallen:
 		return
+	if is_instance_valid(revive_sequence):
+		_cancel_revive_sequence()
 	fallen = true
 	_death_hub_routed = false
 	if orb_spawn_state == OrbSpawnState.IMPACT_HOLD:
@@ -3281,6 +3291,62 @@ func _on_player_died(_source: Node) -> void:
 		cause = StringName(player.health.last_damage_context.get("tag",&"environment"))
 	player_fallen.emit(self,cause)
 	_start_death_shatter(cause)
+
+
+func is_reviving() -> bool:
+	return is_instance_valid(revive_sequence)
+
+
+## A lethal hit was converted into HP by a revival talent/keepsake instead of death.
+## Health already restored HP and granted its revival invulnerability; play the
+## death shatter -> reassembly cinematic before handing control back.
+func _on_lethal_prevented(restored: float, _context: Dictionary) -> void:
+	if not campaign or fallen or transitioning or restored <= 0.0:
+		return
+	if is_instance_valid(revive_sequence) or not is_instance_valid(player):
+		return
+	_start_revive_cinematic()
+
+
+func _start_revive_cinematic() -> void:
+	if is_instance_valid(revive_sequence):
+		return
+	HitStop.restore()
+	_revive_prev_mouse_mode = Input.mouse_mode
+	revive_sequence = PlayerReviveSequence.new()
+	add_child(revive_sequence)
+	revive_sequence.completed.connect(_on_revive_sequence_completed)
+	if not revive_sequence.begin(player):
+		revive_sequence.queue_free()
+		revive_sequence = null
+		return
+	# Input stays locked for the whole shatter + reassembly; hold revival
+	# invulnerability through it and keep a short grace after control returns.
+	player.health.grant_revival_invulnerability(
+		PlayerReviveSequence.TOTAL_DURATION + PlayerReviveSequence.POST_REVIVE_GRACE)
+	if is_instance_valid(hud):
+		hud.set_cinematic_hidden(true)
+		if is_instance_valid(hud.pause_menu):
+			hud.pause_menu.set_input_blocked(true)
+
+
+func _on_revive_sequence_completed() -> void:
+	if is_instance_valid(revive_sequence):
+		revive_sequence.queue_free()
+	revive_sequence = null
+	if is_instance_valid(hud):
+		if is_instance_valid(hud.pause_menu):
+			hud.pause_menu.set_input_blocked(false)
+		hud.set_cinematic_hidden(false)
+	Input.mouse_mode = _revive_prev_mouse_mode
+
+
+func _cancel_revive_sequence() -> void:
+	if not is_instance_valid(revive_sequence):
+		return
+	var sequence := revive_sequence
+	revive_sequence = null
+	sequence.cancel()
 
 
 func _start_death_shatter(cause: StringName) -> void:

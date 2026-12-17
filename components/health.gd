@@ -6,6 +6,8 @@ extends Node
 
 signal damaged(amount: float, body_part: Hitbox.BodyPart, source: Node)
 signal died(source: Node)
+## A lethal hit was intercepted by `lethal_guard` and restored HP instead of killing.
+signal death_prevented(restored: float, context: Dictionary)
 signal blocked(amount: float, source: Node)
 signal parried(amount: float, source: Node)
 signal shield_changed(amount: float)
@@ -211,6 +213,8 @@ func apply_damage(amount: float, body_part: Hitbox.BodyPart, source: Node = null
 		if is_dead():
 			clear_hurt_grace()
 			died.emit(source)
+		if restored > 0.0:
+			death_prevented.emit(restored, ctx)
 	if absorbed > 0.0:
 		blocked.emit(absorbed, source)
 	ctx.killed = is_dead()

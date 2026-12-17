@@ -343,6 +343,7 @@ var _prepared_orb: TalentOrb
 var _prepared_picker: BoonPicker
 static var _orb_sigil_mesh: QuadMesh
 static var _orb_prism_mesh: CylinderMesh
+static var _sloth_wave_visuals_warmed := false
 
 
 class RewardShaderWarmup extends Node3D:
@@ -624,20 +625,20 @@ func _multi_wave_enabled() -> bool:
 	return depth == 0 or not is_equal_approx(hp_multiplier,1.0) \
 		or not is_equal_approx(difficulty_multiplier,1.0)
 
-func _spawn_encounter() -> void:
+func _spawn_encounter(stagger := false) -> void:
 	if boss_room:
 		_spawn_boss()
 		return
 	var encounter_room := room_index % 2
 	if is_miniboss:
 		_encounter = RealmEncounter.new(depth, encounter_room, StringName(REALMS[realm]), true, _edict_elite_quota_multiplier())
-		_spawn_wave(0)
+		_spawn_wave(0, stagger)
 		return
 	var crossing := geometry as FearRealm
 	if crossing != null and crossing.broken_crossing:
 		_crossing_route = crossing
 		_encounter = RealmEncounter.new(depth, 1, &"fear", false, _edict_elite_quota_multiplier())
-		_spawn_wave(0)
+		_spawn_wave(0, stagger)
 		set_physics_process(true)
 		return
 	var kiln := geometry as WrathRealm
@@ -645,14 +646,14 @@ func _spawn_encounter() -> void:
 		_kiln_route = kiln
 		var kiln_room := 1 if kiln.furnace_terraces else 0
 		_encounter = RealmEncounter.new(depth, kiln_room, &"wrath", false, _edict_elite_quota_multiplier())
-		_spawn_wave(0)
+		_spawn_wave(0, stagger)
 		set_physics_process(true)
 		return
 	var court := geometry as SorrowRealm
 	if court != null and court.ordinary_layout > 0:
 		_court_route = court
 		_encounter = RealmEncounter.new(depth, court.ordinary_layout - 1, &"sorrow", false, _edict_elite_quota_multiplier())
-		_spawn_wave(0)
+		_spawn_wave(0, stagger)
 		set_physics_process(true)
 		return
 	if geometry is SlothRealm or _multi_wave_enabled():
@@ -660,7 +661,7 @@ func _spawn_encounter() -> void:
 			_yard_route = geometry as SlothRealm
 			set_physics_process(true)
 		_encounter = RealmEncounter.new(depth, encounter_room, StringName(REALMS[realm]), false, _edict_elite_quota_multiplier())
-		_spawn_wave(0)
+		_spawn_wave(0, stagger)
 		return
 	var path := "res://actors/enemy/%s/%s_realm_enemy.tscn" % [REALMS[realm],REALMS[realm]]
 	if not ResourceLoader.exists(path):
@@ -714,7 +715,7 @@ func remaining_encounter_enemies() -> int:
 			total += _encounter.wave_size(index)
 	return total
 
-func _spawn_wave(wave_index: int) -> void:
+func _spawn_wave(wave_index: int, stagger := false) -> void:
 	var slots := _encounter.wave_slots(wave_index)
 	var pool_count := 0
 	for slot in slots:
@@ -722,33 +723,63 @@ func _spawn_wave(wave_index: int) -> void:
 			pool_count += 1
 	var pool_points := _wave_points(wave_index,pool_count)
 	var points := _assign_wave_points(slots,pool_points,wave_index)
+	if stagger and slots.size() > 1:
+		_spawn_wave_staggered(wave_index, slots, points)
+		return
 	for i in slots.size():
-		var actor := _instantiate_slot(slots[i])
-		actor.position = points[i]
-		if is_instance_valid(_kiln_route) and actor is WrathRealmEnemy:
-			var guard := actor as WrathRealmEnemy
-			guard.shield_standoff_requires_sight = true
-			guard.use_slag_boundary = _kiln_route.furnace_terraces or _kiln_route.lava_pools != null
-		var opening := (WAVE0_OPENING_DELAY_BASE + i*WAVE0_OPENING_DELAY_STEP) if wave_index == 0 \
-			else (REINFORCEMENT_OPENING_DELAY_BASE + i*REINFORCEMENT_OPENING_DELAY_STEP)
-		if actor is SlothEnemy:
-			(actor as SlothEnemy).opening_delay = opening
-		elif "opening_delay" in actor:
-			actor.set("opening_delay",opening)
-		if "arena" in actor:
-			actor.set("arena",geometry)
-		add_child(actor)
-		_register_actor(actor)
-		if bool(slots[i].get("miniboss", false)):
-			actor.apply_miniboss_elite(str(slots[i].get("miniboss_title", "")))
-			miniboss_champion = actor
-		elif bool(slots[i].get("elite", false)):
-			var affix := _roll_elite_affix()
-			actor.apply_elite(0.65, 1.25, 1.10, affix)
-		if wave_index > 0:
-			CrystalBurst.spawn(self,points[i] + Vector3.UP*1.1,realm,&"spawn")
+		_spawn_wave_actor(wave_index, slots[i], points[i], i)
 	_waves_spawned = wave_index + 1
 	wave_spawned.emit(self,_waves_spawned,total_waves())
+
+
+## Spreads an opening wave's actor `_ready` work over consecutive frames so the
+## first-boon confirmation does not stall on five sets of enemy visuals/nodes.
+## The first actor still joins immediately, so gameplay and tests see a living
+## wave on the very next frame; the rest arrive within a few frames well before
+## their authored opening delays end.
+func _spawn_wave_staggered(wave_index: int, slots: Array, points: Array) -> void:
+	for i in slots.size():
+		if not is_inside_tree():
+			return
+		var actor := _spawn_wave_actor(wave_index, slots[i], points[i], i)
+		if is_instance_valid(actor):
+			_apply_actor_deprivation(actor)
+		_refresh_enemy_tempo()
+		if i + 1 < slots.size():
+			await get_tree().process_frame
+	if not is_inside_tree():
+		return
+	_waves_spawned = wave_index + 1
+	wave_spawned.emit(self,_waves_spawned,total_waves())
+
+
+func _spawn_wave_actor(wave_index: int, slot: Dictionary, point: Vector3, i: int) -> Enemy:
+	var actor := _instantiate_slot(slot)
+	actor.position = point
+	if is_instance_valid(_kiln_route) and actor is WrathRealmEnemy:
+		var guard := actor as WrathRealmEnemy
+		guard.shield_standoff_requires_sight = true
+		guard.use_slag_boundary = _kiln_route.furnace_terraces or _kiln_route.lava_pools != null
+	var opening := (WAVE0_OPENING_DELAY_BASE + i*WAVE0_OPENING_DELAY_STEP) if wave_index == 0 \
+		else (REINFORCEMENT_OPENING_DELAY_BASE + i*REINFORCEMENT_OPENING_DELAY_STEP)
+	if actor is SlothEnemy:
+		(actor as SlothEnemy).opening_delay = opening
+	elif "opening_delay" in actor:
+		actor.set("opening_delay",opening)
+	if "arena" in actor:
+		actor.set("arena",geometry)
+	add_child(actor)
+	_register_actor(actor)
+	if bool(slot.get("miniboss", false)):
+		actor.apply_miniboss_elite(str(slot.get("miniboss_title", "")))
+		miniboss_champion = actor
+	elif bool(slot.get("elite", false)):
+		var affix := _roll_elite_affix()
+		actor.apply_elite(0.65, 1.25, 1.10, affix)
+	if wave_index > 0:
+		CrystalBurst.spawn(self,point + Vector3.UP*1.1,realm,&"spawn")
+	return actor
+
 
 func _instantiate_slot(slot: Dictionary) -> Enemy:
 	match slot.type:
@@ -2301,6 +2332,20 @@ func _prepare_room_rewards() -> void:
 		halo_quad.material_override = warm_halo
 		warmup.add_child(halo_quad)
 		add_child(warmup)
+	if realm == 0 and not _sloth_wave_visuals_warmed:
+		_sloth_wave_visuals_warmed = true
+		# First sloth enemy `_ready` builds the shared shatter templates and the
+		# three outfit templates on the main thread (~0.2-0.3 s). Warm them while
+		# the room loads so the opening boon confirmation does not stall when the
+		# first wave spawns; templates are geometry-only and reused by all actors.
+		SlothShatter.prepare_templates()
+		SlothAttack.prepare_audio()
+		for kind in 3:
+			var visual := SlothVisual.new()
+			visual.kind = kind
+			add_child(visual)
+			remove_child(visual)
+			visual.free()
 
 
 func _exit_tree() -> void:
@@ -2389,8 +2434,10 @@ func _reroll_reward() -> void:
 	reroll_spent.emit(self)
 
 func _reward_chosen(card: BoonData) -> void:
+	MetaProgression.begin_save_batch()
 	Events.boon_chosen.emit(card)
 	reward_selected.emit(self,card)
+	MetaProgression.end_save_batch()
 	_finish_reward()
 
 func _reward_skipped() -> void:
@@ -2431,7 +2478,7 @@ func _finish_reward() -> void:
 			orb_spawn_state = OrbSpawnState.NONE
 			if floor_timer != null and floor_timer.enabled:
 				floor_timer.set_paused(is_floor_timer_paused_room(), SimClock.now())
-			_spawn_encounter()
+			_spawn_encounter(true)
 			for actor in enemies:
 				_apply_actor_deprivation(actor)
 			_refresh_enemy_tempo()

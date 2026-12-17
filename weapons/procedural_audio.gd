@@ -115,6 +115,11 @@ const GUNSHOT_PROFILES := {
 static var _cache: Dictionary = {}
 static var _variant_cache: Dictionary = {}
 static var _transient_cache: Dictionary = {}
+static var _cache_mutex := Mutex.new()
+static var _prewarm_started := false
+static var _prewarm_jobs: Array = []
+static var _prewarm_index := 0
+static var _prewarm_threads: Array[Thread] = []
 
 
 static func prepare_common() -> void:
@@ -131,19 +136,119 @@ static func prepare_arsenal() -> void:
 			generate_variants(kind, SHOT_VARIANT_COUNT)
 
 
+## Heavy GDScript sample synthesis for every weapon/impact cue blocks the frame
+## that first asks for it (equipping a gun costs ~0.4-0.8 s cold). Warm those
+## caches on worker threads during boot; generate() still falls back to
+## synchronous synthesis when something is requested before its job finishes
+## (headless tests, editor runs, or a very early weapon swap).
+static func prewarm_boot() -> void:
+	if _prewarm_started:
+		return
+	_prewarm_started = true
+	# Transient CC0 PCM is loaded from disk once on the main thread before any
+	# worker runs the gunshot layers that sample it.
+	for key in TRANSIENT_PATHS.keys():
+		_load_transient_pcm(str(key))
+	var jobs: Array = []
+	# Gunshot variant sets first: they are the clips weapon equipping needs.
+	for kind in ARSENAL_KINDS:
+		if GUNSHOT_PROFILES.has(kind) and bool(GUNSHOT_PROFILES[kind].get("stereo", false)):
+			jobs.append([&"variants", kind])
+	for kind in ARSENAL_KINDS:
+		if GUNSHOT_PROFILES.has(kind) and bool(GUNSHOT_PROFILES[kind].get("stereo", false)):
+			continue
+		jobs.append([&"kind", kind])
+	for kind in COMMON_KINDS:
+		if ARSENAL_KINDS.has(kind):
+			continue
+		jobs.append([&"kind", kind])
+	for kind in FEEDBACK_KINDS:
+		if not ARSENAL_KINDS.has(kind) and not COMMON_KINDS.has(kind):
+			jobs.append([&"kind", kind])
+	_prewarm_jobs = jobs
+	_prewarm_index = 0
+	var worker_count := clampi(OS.get_processor_count(), 2, 4)
+	for _i in worker_count:
+		var thread := Thread.new()
+		_prewarm_threads.append(thread)
+		if thread.start(_prewarm_worker) != OK:
+			_prewarm_threads.erase(thread)
+
+
+## Joins workers that have finished and returns true once every job is done.
+static func prewarm_idle() -> bool:
+	poll_prewarm()
+	_cache_mutex.lock()
+	var idle := _prewarm_threads.is_empty()
+	_cache_mutex.unlock()
+	return idle
+
+
+## Blocks until every worker finishes; used on application shutdown so no
+## Thread object is released while still running.
+static func wait_prewarm() -> void:
+	_cache_mutex.lock()
+	var threads := _prewarm_threads.duplicate()
+	_prewarm_threads.clear()
+	_cache_mutex.unlock()
+	for thread in threads:
+		if thread != null:
+			thread.wait_to_finish()
+
+
+static func poll_prewarm() -> void:
+	var finished: Array[Thread] = []
+	_cache_mutex.lock()
+	for thread in _prewarm_threads:
+		if thread != null and not thread.is_alive():
+			finished.append(thread)
+	for thread in finished:
+		_prewarm_threads.erase(thread)
+	_cache_mutex.unlock()
+	for thread in finished:
+		thread.wait_to_finish()
+
+
+static func _prewarm_worker() -> void:
+	while true:
+		_cache_mutex.lock()
+		if _prewarm_index >= _prewarm_jobs.size():
+			_cache_mutex.unlock()
+			return
+		var job: Array = _prewarm_jobs[_prewarm_index]
+		_prewarm_index += 1
+		_cache_mutex.unlock()
+		if job[0] == &"variants":
+			generate_variants(str(job[1]), SHOT_VARIANT_COUNT)
+		else:
+			generate(str(job[1]))
+
+
 static func generate(kind: String) -> AudioStreamWAV:
+	_cache_mutex.lock()
 	if _cache.has(kind):
-		return _cache[kind] as AudioStreamWAV
+		var cached := _cache[kind] as AudioStreamWAV
+		_cache_mutex.unlock()
+		return cached
+	_cache_mutex.unlock()
 	var stream := _generate_uncached(kind)
-	_cache[kind] = stream
-	return stream
+	_cache_mutex.lock()
+	if not _cache.has(kind):
+		_cache[kind] = stream
+	var result := _cache[kind] as AudioStreamWAV
+	_cache_mutex.unlock()
+	return result
 
 
 static func generate_variants(kind: String, count := SHOT_VARIANT_COUNT) -> Array[AudioStreamWAV]:
 	var safe_count := maxi(count, 1)
 	var key := "%s#%d" % [kind, safe_count]
+	_cache_mutex.lock()
 	if _variant_cache.has(key):
-		return _variant_cache[key] as Array[AudioStreamWAV]
+		var cached := _variant_cache[key] as Array[AudioStreamWAV]
+		_cache_mutex.unlock()
+		return cached
+	_cache_mutex.unlock()
 	var out: Array[AudioStreamWAV] = []
 	for i in safe_count:
 		if i == 0:
@@ -152,15 +257,24 @@ static func generate_variants(kind: String, count := SHOT_VARIANT_COUNT) -> Arra
 			out.append(_layered_gunshot(GUNSHOT_PROFILES[kind], i))
 		else:
 			out.append(generate(kind))
-	_variant_cache[key] = out
+	_cache_mutex.lock()
+	if _variant_cache.has(key):
+		out.assign(_variant_cache[key] as Array[AudioStreamWAV])
+	else:
+		_variant_cache[key] = out
+	_cache_mutex.unlock()
 	return out
 
 
 static func _load_transient_pcm(name: String) -> PackedFloat32Array:
 	if name.is_empty():
 		return PackedFloat32Array()
+	_cache_mutex.lock()
 	if _transient_cache.has(name):
-		return _transient_cache[name] as PackedFloat32Array
+		var cached := _transient_cache[name] as PackedFloat32Array
+		_cache_mutex.unlock()
+		return cached
+	_cache_mutex.unlock()
 	var path: String = str(TRANSIENT_PATHS.get(name, ""))
 	var samples := PackedFloat32Array()
 	if not path.is_empty() and ResourceLoader.exists(path):
@@ -178,7 +292,12 @@ static func _load_transient_pcm(name: String) -> PackedFloat32Array:
 				if v >= 32768:
 					v -= 65536
 				samples[i] = float(v) / 32768.0
-	_transient_cache[name] = samples
+	_cache_mutex.lock()
+	if not _transient_cache.has(name):
+		_transient_cache[name] = samples
+	else:
+		samples = _transient_cache[name] as PackedFloat32Array
+	_cache_mutex.unlock()
 	return samples
 
 

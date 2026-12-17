@@ -207,6 +207,7 @@ var _current_room_key := ""
 var active_run_id := ""
 var _bound_player: WeakRef
 var _read_only := false
+var _save_batch_depth := 0
 var history := {"run_count":0,"last_depth":0,"death_cause":""}
 var discovered_boons: Array[String] = []
 var visited_realms: Array[int] = []
@@ -303,11 +304,19 @@ func _ready() -> void:
 			# so the first shatter/reassembly never hitches on GDScript sample loops.
 			ClimaxSoundBank.prewarm_boot()
 			PlayerDeathShatter.prewarm_abyss_audio()
+			ProceduralAudio.prewarm_boot()
+			WeaponCatalog.prewarm_data_async()
 	load_save()
 	if name == "MetaProgression":
 		Events.boon_chosen.connect(func(card: Resource): record_discoveries([card]))
 
+func _process(_delta: float) -> void:
+	if ProceduralAudio.prewarm_idle():
+		set_process(false)
+
+
 func _exit_tree() -> void:
+	ProceduralAudio.wait_prewarm()
 	if _cleanup_profile:
 		for suffix in ["",".bak",".tmp"]:
 			if FileAccess.file_exists(override_path+suffix):
@@ -2363,6 +2372,20 @@ func save() -> bool:
 	return true
 
 
+## Coalesces deferred codex discovery writes with another save triggered in the
+## same gameplay transaction (e.g. the entry-boon run checkpoint) so one boon
+## choice pays at most one synchronous disk write instead of two.
+func begin_save_batch() -> void:
+	_save_batch_depth += 1
+
+
+func end_save_batch() -> bool:
+	_save_batch_depth = maxi(0, _save_batch_depth - 1)
+	if _save_batch_depth == 0 and codex_save_pending:
+		return save()
+	return true
+
+
 ## Discovery is durable across runs; failed writes keep new knowledge in memory
 ## and any later successful save includes it without replaying rewards.
 func record_discoveries(cards: Array) -> bool:
@@ -2377,6 +2400,8 @@ func record_discoveries(cards: Array) -> bool:
 	if added:
 		codex_save_pending = true
 		changed.emit()
+	if codex_save_pending and _save_batch_depth > 0:
+		return true
 	return save() if codex_save_pending else true
 
 

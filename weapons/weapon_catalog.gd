@@ -215,6 +215,16 @@ static func all() -> Array[WeaponSpec]:
 	return copy
 
 
+## Starts background loads for every weapon data resource (and the view scenes
+## they reference) at boot, so the first armory pickup does not stall on disk.
+static func prewarm_data_async() -> void:
+	_ensure_loaded()
+	for spec in _ordered_specs:
+		if spec.data_path.is_empty() or not ResourceLoader.exists(spec.data_path):
+			continue
+		ResourceLoader.load_threaded_request(spec.data_path, "", true)
+
+
 static func get_spec(id: String) -> WeaponSpec:
 	_ensure_loaded()
 	var spec := _specs_by_id.get(id, null) as WeaponSpec

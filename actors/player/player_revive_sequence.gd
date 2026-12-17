@@ -105,9 +105,17 @@ func _on_shatter_completed() -> void:
 		return
 	var framing_start := Vector3.ZERO
 	var has_framing := false
-	if _cause != &"abyss" and is_instance_valid(shatter) and is_instance_valid(shatter.camera) and shatter.camera.is_inside_tree():
-		framing_start = shatter.camera.global_transform.origin
-		has_framing = true
+	var ground_rest: Array[Transform3D] = []
+	if _cause != &"abyss" and is_instance_valid(shatter):
+		if is_instance_valid(shatter.camera) and shatter.camera.is_inside_tree():
+			framing_start = shatter.camera.global_transform.origin
+			has_framing = true
+		# Capture where each fragment's rigid body came to rest so the grounded
+		# reassembly starts from the exact debris field the player just saw.
+		for piece in shatter.pieces:
+			if is_instance_valid(piece):
+				var piece_xf: Transform3D = piece.global_transform
+				ground_rest.append(Transform3D(piece_xf.basis.orthonormalized(), piece_xf.origin))
 	if is_instance_valid(shatter):
 		shatter.queue_free()
 		shatter = null
@@ -129,8 +137,11 @@ func _on_shatter_completed() -> void:
 	add_child(reassembly)
 	reassembly.completed.connect(_on_reassembly_completed, CONNECT_ONE_SHOT)
 	if _cause != &"abyss":
-		# Floor death: gather the shards up off the ground, reversing the burst.
+		# Floor death: gather the shards up off the ground from the exact spots
+		# the death shatter's debris came to rest, reversing the burst.
 		reassembly.set_grounded_assembly(true)
+		if not ground_rest.is_empty():
+			reassembly.set_ground_rest_transforms(ground_rest)
 	if has_framing:
 		# Keep the death shatter's final framing and glide in closer from the
 		# same side so the cut reads as one continuous shot.

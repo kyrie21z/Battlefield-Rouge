@@ -93,13 +93,20 @@ func _test_talent_revive_cinematic() -> void:
 
 	# Shatter must finish, then the reassembly ritual starts immediately.
 	var last_shatter_cam := Vector3.INF
+	var last_shatter_pieces: Array[Transform3D] = []
 	var reached_reassembly := false
 	for _i in 240:
 		if is_instance_valid(sequence) and is_instance_valid(sequence.reassembly):
 			reached_reassembly = true
 			break
-		if is_instance_valid(sequence) and is_instance_valid(sequence.shatter) and is_instance_valid(sequence.shatter.camera):
-			last_shatter_cam = sequence.shatter.camera.global_transform.origin
+		if is_instance_valid(sequence) and is_instance_valid(sequence.shatter):
+			if is_instance_valid(sequence.shatter.camera):
+				last_shatter_cam = sequence.shatter.camera.global_transform.origin
+			if sequence.shatter.pieces.size() == 56:
+				last_shatter_pieces.clear()
+				for piece in sequence.shatter.pieces:
+					if is_instance_valid(piece):
+						last_shatter_pieces.append(piece.global_transform)
 		await get_tree().physics_frame
 	_check("death shatter completes and transitions straight into reassembly",
 		reached_reassembly and is_instance_valid(sequence)
@@ -115,26 +122,24 @@ func _test_talent_revive_cinematic() -> void:
 		and last_shatter_cam.is_finite()
 		and sequence.reassembly._cam_start_pos.distance_to(last_shatter_cam) < 0.15)
 	var scatter_max_y := -INF
-	var aligned_floor := 0
-	var compared_floor := 0
+	var scatter_max_r := 0.0
+	var floor_continuity := 0.0
 	if reached_reassembly:
 		for piece in sequence.reassembly.pieces:
 			scatter_max_y = maxf(scatter_max_y, piece.global_position.y)
 		for idx in sequence.reassembly.pieces.size():
 			var gpos: Vector3 = sequence.reassembly._origins[idx].origin
-			var tpos: Vector3 = sequence.reassembly._targets[idx].origin
-			var g2 := Vector2(gpos.x - player.global_position.x, gpos.z - player.global_position.z)
-			var t2 := Vector2(tpos.x - player.global_position.x, tpos.z - player.global_position.z)
-			if t2.length() > 0.12:
-				compared_floor += 1
-				if g2.length() > 0.05 and g2.normalized().dot(t2.normalized()) > 0.85:
-					aligned_floor += 1
-	_check("ground revival gathers shards up from the floor instead of floating them mid-air",
+			scatter_max_r = maxf(scatter_max_r, Vector2(gpos.x - player.global_position.x, gpos.z - player.global_position.z).length())
+			if idx < last_shatter_pieces.size():
+				floor_continuity = maxf(floor_continuity, gpos.distance_to(last_shatter_pieces[idx].origin))
+	_check("ground revival gathers the shards up from the floor (not floating mid-air)",
 		reached_reassembly and sequence.reassembly._grounded
 		and sequence.reassembly.pieces.size() == 56
-		and scatter_max_y < player.global_position.y + 0.45)
-	_check("each floor shard lies on its own body part's side, aligned with the socket it rises into",
-		reached_reassembly and compared_floor >= 20 and aligned_floor == compared_floor)
+		and not sequence.reassembly._ground_rest_transforms.is_empty()
+		and scatter_max_y < player.global_position.y + 0.75)
+	_check("reassembly starts from the death shatter's actual debris field (no repositioned shards)",
+		reached_reassembly and sequence.reassembly._ground_rest_transforms.size() == 56
+		and floor_continuity < 0.25 and scatter_max_r > 1.2)
 
 	var restored := await _wait_until(func() -> bool:
 		return not stage.is_reviving(), 300)

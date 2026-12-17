@@ -52,6 +52,7 @@ var _camera_override_start := Vector3.ZERO
 var _camera_override_converge := Vector3.ZERO
 var _grounded := false
 var _ground_y := 0.0
+var _ground_rest_transforms: Array[Transform3D] = []
 
 
 func _init() -> void:
@@ -78,6 +79,17 @@ func set_camera_framing(start_pos: Vector3, converge_pos: Vector3) -> void:
 ## right for an abyss plunge where the body shattered in mid-air.
 func set_grounded_assembly(enabled: bool) -> void:
 	_grounded = enabled
+
+
+## Continue the death shatter's debris field: the revive path first replays the
+## shatter's rigid-body burst, then hands over each fragment's final resting
+## transform (same fragment order). The grounded reassembly starts from exactly
+## those floor positions/orientations so the debris doesn't teleport elsewhere,
+## and each shard rises into its own socket.
+func set_ground_rest_transforms(rest: Array[Transform3D]) -> void:
+	_ground_rest_transforms.clear()
+	for xf in rest:
+		_ground_rest_transforms.append(Transform3D(xf.basis.orthonormalized(), xf.origin))
 
 
 func begin(target_player: Player) -> bool:
@@ -243,10 +255,15 @@ func _spawn_scattered_shards(fracture: BodyFracture) -> void:
 		var angle := float(idx) * 2.39996 + rel_y * 1.4
 		var origin_xf: Transform3D
 		if _grounded:
-			# Death-shatter in reverse: each shard starts lying on the floor along
-			# the burst direction its own socket fragment would have been thrown,
-			# so the piece that rises back up is the one matching that socket.
-			origin_xf = _grounded_rest_transform(idx, target_xf, shard_scale, fragment)
+			if idx < _ground_rest_transforms.size():
+				# Continue the death shatter's debris field: reuse where this exact
+				# fragment came to rest after the burst.
+				var rest_xf := _ground_rest_transforms[idx]
+				origin_xf = Transform3D(rest_xf.basis, rest_xf.origin)
+			else:
+				# Fallback (no handoff): lay each shard on the floor directly
+				# outward from the body socket it belongs to.
+				origin_xf = _grounded_rest_transform(idx, target_xf, shard_scale, fragment)
 		else:
 			var radius := 0.88 + float(idx % 6) * 0.22
 			var scatter_height := clampf(target_xf.origin.y + 0.16 + sin(float(idx) * 1.3) * 0.42, base_y + 0.22, base_y + 2.30)

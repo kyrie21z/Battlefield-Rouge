@@ -15,6 +15,7 @@ const SOOT_OPACITY_STONE := 0.42
 const SOOT_OPACITY_FLESH := 0.34
 
 static var _impact_seq := 0
+static var _active_lights := 0
 
 var _age := 0.0
 var _flash_node: MeshInstance3D
@@ -26,66 +27,11 @@ var _ring_mat: ShaderMaterial
 var _scorch_node: MeshInstance3D
 var _scorch_mat: ShaderMaterial
 var _impact_light: OmniLight3D
+var _has_light_slot := false
 var _flash_life := 0.045
 var _soot_life := 0.28
 var _ring_life := 0.20
 var _scorch_life := 0.90
-
-
-class _ImpactLightPool extends Node3D:
-	var lights: Array[OmniLight3D] = []
-	var busy: Array[bool] = []
-	var owners: Array[int] = []
-
-	func acquire(owner_id: int, pos: Vector3, color: Color, energy: float) -> OmniLight3D:
-		for i in lights.size():
-			if not busy[i] and is_instance_valid(lights[i]):
-				return _activate(i, owner_id, pos, color, energy)
-		if lights.size() < MAX_IMPACT_LIGHTS:
-			var l := OmniLight3D.new()
-			l.name = "PooledImpactLight_%d" % lights.size()
-			l.omni_range = IMPACT_LIGHT_RANGE
-			l.omni_attenuation = 1.45
-			l.shadow_enabled = false
-			l.light_energy = 0.0
-			l.visible = false
-			add_child(l)
-			lights.append(l)
-			busy.append(false)
-			owners.append(0)
-			return _activate(lights.size() - 1, owner_id, pos, color, energy)
-		return null
-
-	func _activate(idx: int, owner_id: int, pos: Vector3, color: Color, energy: float) -> OmniLight3D:
-		var l := lights[idx]
-		busy[idx] = true
-		owners[idx] = owner_id
-		l.global_position = pos
-		l.light_color = color
-		l.omni_range = IMPACT_LIGHT_RANGE
-		l.shadow_enabled = false
-		l.light_energy = energy
-		l.visible = true
-		return l
-
-	func release(owner_id: int) -> void:
-		for i in lights.size():
-			if busy[i] and owners[i] == owner_id:
-				busy[i] = false
-				owners[i] = 0
-				if is_instance_valid(lights[i]):
-					lights[i].light_energy = 0.0
-					lights[i].visible = false
-
-
-static func _get_light_pool(parent: Node) -> _ImpactLightPool:
-	var existing := parent.get_node_or_null("__ImpactLightPool")
-	if existing is _ImpactLightPool:
-		return existing as _ImpactLightPool
-	var pool := _ImpactLightPool.new()
-	pool.name = "__ImpactLightPool"
-	parent.add_child(pool)
-	return pool
 
 
 static func spawn(parent: Node, point: Vector3, normal: Vector3, flesh: bool, detail := true) -> void:
@@ -101,11 +47,20 @@ static func spawn(parent: Node, point: Vector3, normal: Vector3, flesh: bool, de
 	else:
 		impact.look_at(point + n, Vector3.FORWARD)
 	impact.emitting = true
-	if parent.is_inside_tree():
-		var pool := _get_light_pool(parent)
-		var lcol := Color(0.96, 0.30, 0.16) if flesh else Color(1.0, 0.68, 0.24)
-		var lenergy := IMPACT_LIGHT_ENERGY * (0.72 if flesh else 1.0)
-		impact._impact_light = pool.acquire(impact.get_instance_id(), point + n * 0.10, lcol, lenergy)
+	if _active_lights < MAX_IMPACT_LIGHTS:
+		_active_lights += 1
+		impact._has_light_slot = true
+		var l := OmniLight3D.new()
+		l.name = "ImpactTransientLight"
+		l.position = Vector3(0.0, 0.0, -0.08)
+		l.light_color = Color(0.96, 0.30, 0.16) if flesh else Color(1.0, 0.68, 0.24)
+		l.light_energy = IMPACT_LIGHT_ENERGY * (0.72 if flesh else 1.0)
+		l.omni_range = IMPACT_LIGHT_RANGE
+		l.omni_attenuation = 1.45
+		l.shadow_enabled = false
+		l.visible = true
+		impact.add_child(l)
+		impact._impact_light = l
 	if detail:
 		DebrisBurst.spawn(parent, impact.global_position, n, flesh)
 	impact.finished.connect(impact._on_particles_done)
@@ -114,13 +69,9 @@ static func spawn(parent: Node, point: Vector3, normal: Vector3, flesh: bool, de
 
 
 func _release_light() -> void:
-	if _impact_light == null:
-		return
-	var p := get_parent()
-	if p != null:
-		var pool := p.get_node_or_null("__ImpactLightPool") as _ImpactLightPool
-		if pool != null:
-			pool.release(get_instance_id())
+	if _has_light_slot:
+		_has_light_slot = false
+		_active_lights = maxi(_active_lights - 1, 0)
 	if is_instance_valid(_impact_light):
 		_impact_light.light_energy = 0.0
 		_impact_light.visible = false

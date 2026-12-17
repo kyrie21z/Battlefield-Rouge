@@ -316,17 +316,23 @@ func _verify_4layer_impact_scorch_and_crystal() -> void:
 		and imp._scorch_mat != null and imp._scorch_mat.shader == WeaponVFXStyle.SH_SCORCH
 		and is_equal_approx(float(imp._scorch_mat.get_shader_parameter("mode")), 0.0))
 
-	# Stress-spawn 9 more impacts to verify light pool caps at MAX_IMPACT_LIGHTS (4) & shadow=false
+	# Stress-spawn 9 more impacts to verify rate-limited unshadowed transient lights cap at MAX_IMPACT_LIGHTS (4)
+	# without injecting extra sibling nodes under host (preserves gun_feel_test node-count contract)
 	for k in 9:
 		Impact.spawn(host, Vector3(float(k) * 0.4, 1.0, -3.0), Vector3.BACK, false, false)
-	var pool := host.get_node_or_null("__ImpactLightPool")
-	var pool_lights := pool.find_children("*", "OmniLight3D", false, false) if pool != null else []
+	var all_lights := host.find_children("*", "OmniLight3D", true, false)
 	var all_unshadowed := true
-	for l in pool_lights:
+	for l in all_lights:
 		if (l as OmniLight3D).shadow_enabled:
 			all_unshadowed = false
-	_check("Impact transient OmniLight3D pool caps at <= %d unshadowed lights" % Impact.MAX_IMPACT_LIGHTS,
-		pool != null and pool_lights.size() > 0 and pool_lights.size() <= Impact.MAX_IMPACT_LIGHTS and all_unshadowed)
+	_check("Impact transient OmniLight3D caps at <= %d unshadowed lights with zero sibling pool node" % Impact.MAX_IMPACT_LIGHTS,
+		host.get_node_or_null("__ImpactLightPool") == null
+		and all_lights.size() > 0 and all_lights.size() <= Impact.MAX_IMPACT_LIGHTS and all_unshadowed)
+	for c in host.get_children():
+		if c is Impact:
+			(c as Impact)._process(Impact.IMPACT_LIGHT_TIME + 0.02)
+	_check("Impact transient lights release slots and zero out cleanly after lifetime",
+		Impact._active_lights == 0 and all_lights.all(func(l): return not (l as OmniLight3D).visible and is_equal_approx((l as OmniLight3D).light_energy, 0.0)))
 
 	# 3b. Scorch shader Mode 0 (warm char + depth clip + thermal cooling, zero violet) & Mode 1 intact
 	var scorch_src := _read_text("res://assets/shaders/vfx_weapon_scorch.gdshader")

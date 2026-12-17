@@ -110,13 +110,10 @@ void fragment() {
 		vec3 soot_anchor = char_color.rgb * mix(0.65, 1.05, fine_soot);
 		vec3 final_rgb = mix(soot_anchor, ember_rgb, smoothstep(0.04, 0.42, ember_heat));
 
-		// Depth-buffer projection clip: cleanly trims floating overhang past slab/floor edges
-		float raw_depth = texture(depth_tex, clamp(SCREEN_UV, vec2(0.001), vec2(0.999))).r;
-		float surf_clip = 1.0;
-		if (raw_depth > 0.00001) {
-			float depth_diff = abs(vfx_depth_delta(depth_tex, SCREEN_UV, FRAGCOORD.z, INV_PROJECTION_MATRIX));
-			surf_clip = 1.0 - smoothstep(depth_clip_dist * 0.45, depth_clip_dist, depth_diff);
-		}
+		// Depth-buffer projection clip: cleanly trims floating overhang past slab/floor/abyss edges
+		// (vfx_depth_delta safely returns 10000.0 for empty sky/abyss without NaN, yielding surf_clip = 0.0).
+		float depth_diff = abs(vfx_depth_delta(depth_tex, SCREEN_UV, FRAGCOORD.z, INV_PROJECTION_MATRIX));
+		float surf_clip = 1.0 - smoothstep(depth_clip_dist * 0.45, depth_clip_dist, depth_diff);
 
 		float alpha = clamp((char_mask * 0.90 + crack_mask * 0.78 * (0.20 + 0.80 * ember_cool)) * char_fade * surf_clip, 0.0, 0.97);
 		ALBEDO = final_rgb;

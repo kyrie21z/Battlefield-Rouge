@@ -114,6 +114,14 @@ func _test_talent_revive_cinematic() -> void:
 		reached_reassembly and sequence.reassembly._camera_override
 		and last_shatter_cam.is_finite()
 		and sequence.reassembly._cam_start_pos.distance_to(last_shatter_cam) < 0.15)
+	var scatter_max_y := -INF
+	if reached_reassembly:
+		for piece in sequence.reassembly.pieces:
+			scatter_max_y = maxf(scatter_max_y, piece.global_position.y)
+	_check("ground revival gathers shards up from the floor instead of floating them mid-air",
+		reached_reassembly and sequence.reassembly._grounded
+		and sequence.reassembly.pieces.size() == 56
+		and scatter_max_y < player.global_position.y + 0.75)
 
 	var restored := await _wait_until(func() -> bool:
 		return not stage.is_reviving(), 300)

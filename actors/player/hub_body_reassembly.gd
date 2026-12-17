@@ -50,6 +50,8 @@ var _head_restored := false
 var _camera_override := false
 var _camera_override_start := Vector3.ZERO
 var _camera_override_converge := Vector3.ZERO
+var _grounded := false
+var _ground_y := 0.0
 
 
 func _init() -> void:
@@ -68,6 +70,14 @@ func set_camera_framing(start_pos: Vector3, converge_pos: Vector3) -> void:
 	_camera_override = true
 	_camera_override_start = start_pos
 	_camera_override_converge = converge_pos
+
+
+## Grounded assembly (combat revival): shards rest scattered on the floor around
+## the fallen body and are drawn upward into their sockets, reversing the death
+## shatter's burst. Without it shards materialise floating mid-air, which is only
+## right for an abyss plunge where the body shattered in mid-air.
+func set_grounded_assembly(enabled: bool) -> void:
+	_grounded = enabled
 
 
 func begin(target_player: Player) -> bool:
@@ -97,6 +107,7 @@ func begin(target_player: Player) -> bool:
 	if is_instance_valid(fracture._skeleton):
 		fracture._skeleton.force_update_all_bone_transforms()
 	fracture._update_pose()
+	_ground_y = _resolve_ground_y()
 	_spawn_scattered_shards(fracture)
 	_body.hide()
 
@@ -230,19 +241,36 @@ func _spawn_scattered_shards(fracture: BodyFracture) -> void:
 
 		var rel_y := clampf((target_xf.origin.y - base_y) / 1.8, 0.0, 1.0)
 		var angle := float(idx) * 2.39996 + rel_y * 1.4
-		var radius := 0.88 + float(idx % 6) * 0.22
-		var scatter_height := clampf(target_xf.origin.y + 0.16 + sin(float(idx) * 1.3) * 0.42, base_y + 0.22, base_y + 2.30)
-		var scatter_origin := Vector3(
-			_player.global_position.x + cos(angle) * radius,
-			scatter_height,
-			_player.global_position.z + sin(angle) * radius
-		)
-		var scatter_basis := Basis.from_euler(Vector3(
-			float(idx) * 1.13,
-			float(idx) * 1.79,
-			float(idx) * 0.87
-		)).orthonormalized()
-		var origin_xf := Transform3D(scatter_basis, scatter_origin)
+		var origin_xf: Transform3D
+		if _grounded:
+			# Death-shatter in reverse: each shard starts lying on the floor around
+			# the body where the shattered pieces would have come to rest.
+			var ground_radius := 0.36 + float(idx % 7) * 0.17
+			var ground_origin := Vector3(
+				_player.global_position.x + cos(angle) * ground_radius,
+				_ground_y + 0.055 + float(idx % 3) * 0.028,
+				_player.global_position.z + sin(angle) * ground_radius
+			)
+			var resting_basis := Basis.from_euler(Vector3(
+				PI * 0.5 + sin(float(idx) * 1.73) * 0.42,
+				float(idx) * 1.79,
+				cos(float(idx) * 1.37) * 0.48
+			)).orthonormalized()
+			origin_xf = Transform3D(resting_basis, ground_origin)
+		else:
+			var radius := 0.88 + float(idx % 6) * 0.22
+			var scatter_height := clampf(target_xf.origin.y + 0.16 + sin(float(idx) * 1.3) * 0.42, base_y + 0.22, base_y + 2.30)
+			var scatter_origin := Vector3(
+				_player.global_position.x + cos(angle) * radius,
+				scatter_height,
+				_player.global_position.z + sin(angle) * radius
+			)
+			var scatter_basis := Basis.from_euler(Vector3(
+				float(idx) * 1.13,
+				float(idx) * 1.79,
+				float(idx) * 0.87
+			)).orthonormalized()
+			origin_xf = Transform3D(scatter_basis, scatter_origin)
 
 		var mesh := MeshInstance3D.new()
 		mesh.mesh = (fragment.node as MeshInstance3D).mesh
@@ -304,6 +332,9 @@ func _spawn_dust_shards() -> void:
 		var angle := TAU * float(i) / float(DUST_SHARD_COUNT)
 		var radius := 1.55 + float(i % 4) * 0.32
 		var height := _player.global_position.y + 0.30 + float(i % 5) * 0.38
+		if _grounded:
+			radius = 0.52 + float(i % 4) * 0.26
+			height = _ground_y + 0.045 + float(i % 5) * 0.03
 		inst.position = Vector3(_player.global_position.x + cos(angle) * radius, height, _player.global_position.z + sin(angle) * radius)
 		inst.rotation = Vector3(float(i) * 0.6, angle, float(i) * 0.4)
 		add_child(inst)
@@ -319,10 +350,18 @@ func _spawn_dust_shards() -> void:
 func _update_scattered_float(t: float) -> void:
 	for idx in pieces.size():
 		var origin_xf := _origins[idx]
-		var hover := sin(visual_time * 3.8 + float(idx) * 0.7) * 0.05
-		var spin := Basis.from_euler(Vector3(0.0, visual_time * 0.45, 0.0))
-		var basis := (origin_xf.basis * spin).orthonormalized().scaled(_scales[idx])
-		pieces[idx].global_transform = Transform3D(basis, origin_xf.origin + Vector3(0.0, hover, 0.0))
+		if _grounded:
+			# Resting on the floor while the gold seams kindle; no mid-air hovering.
+			var tremble := sin(visual_time * 9.0 + float(idx) * 1.9) * 0.006 * t
+			pieces[idx].global_transform = Transform3D(
+				origin_xf.basis.scaled(_scales[idx]),
+				origin_xf.origin + Vector3(tremble, 0.0, -tremble)
+			)
+		else:
+			var hover := sin(visual_time * 3.8 + float(idx) * 0.7) * 0.05
+			var spin := Basis.from_euler(Vector3(0.0, visual_time * 0.45, 0.0))
+			var basis := (origin_xf.basis * spin).orthonormalized().scaled(_scales[idx])
+			pieces[idx].global_transform = Transform3D(basis, origin_xf.origin + Vector3(0.0, hover, 0.0))
 		_seam_materials[idx].set_shader_parameter("visual_time", visual_time)
 		_seam_materials[idx].set_shader_parameter("restored", lerpf(0.15, 0.42, t))
 	_update_dust(0.0)
@@ -334,7 +373,7 @@ func _update_converge(t: float) -> void:
 		var local_t := clampf((t - start_t) / maxf(1.0 - start_t, 0.001), 0.0, 1.0)
 		var ease_t := smoothstep(0.0, 1.0, local_t)
 		var current := _origins[idx].interpolate_with(_targets[idx], ease_t)
-		var swirl_angle := (1.0 - ease_t) * 0.48
+		var swirl_angle := (1.0 - ease_t) * (0.14 if _grounded else 0.48)
 		var offset := current.origin - _focus
 		offset = offset.rotated(Vector3.UP, swirl_angle)
 		current.origin = _focus + offset
@@ -449,6 +488,18 @@ func _exit_tree() -> void:
 	if phase != Phase.IDLE and phase != Phase.COMPLETE:
 		_restore_player_state()
 	_cleanup_visuals()
+
+
+func _resolve_ground_y() -> float:
+	var space := get_world_3d().direct_space_state if is_inside_tree() and get_world_3d() != null else null
+	if space != null:
+		var origin := _player.global_position + Vector3(0.0, 0.35, 0.0)
+		var query := PhysicsRayQueryParameters3D.create(origin, origin + Vector3(0.0, -1.8, 0.0), CollisionLayers.WORLD)
+		query.exclude = [_player.get_rid()]
+		var hit := space.intersect_ray(query)
+		if not hit.is_empty():
+			return (hit.position as Vector3).y
+	return _player.global_position.y
 
 
 func _clip_camera_ray(origin: Vector3, desired: Vector3) -> Vector3:

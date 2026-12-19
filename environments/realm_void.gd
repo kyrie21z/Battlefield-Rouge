@@ -14,6 +14,9 @@ signal fatal_fall(body: Node3D)
 const FALL_DAMAGE := 30.0
 ## 安全点复检间隔：每 0.15 秒确认一次脚下是否仍然有稳定支撑。
 const SAFE_CHECK_INTERVAL := 0.15
+## 安全点距离任何缺口/边缘的最小余量（米）：避免把平台边沿记成归位点，
+## 否则坠落后被送回边沿，按住前进键会立刻再次掉下去。
+const SAFE_MARGIN := 1.2
 
 ## 相对本节点父级原点的高度线；低于它就算坠落。
 @export var fall_height := -12.0
@@ -22,6 +25,9 @@ const SAFE_CHECK_INTERVAL := 0.15
 @export var bounds_depth := -16.0
 ## 找不到可用安全点时退回的位置（几何空间坐标）。
 @export var spawn_fallback := Vector3(0.0, 0.0, 16.0)
+## 可选落点过滤：返回 false 的地面（如暴怒 Boss 谷地的熔岩槽底）既不记为
+## 安全平台，也不会被选作坠落后的归位点。
+var safe_floor_validator: Callable
 
 var player: Player
 var _safe_position := Vector3.INF
@@ -94,6 +100,14 @@ func _queue_recovery(value: Player) -> void:
 	_recover_player.call_deferred(weakref(value))
 
 
+## 领域内低于主平台的坠落区域（如熔岩槽）可调用它，复用同一套固定坠落代价：
+## 扣 30 点真实生命并送回上次稳定平台；致命时照常触发复活拦截 / 深渊坠落演出。
+func queue_fall_penalty(value: Player) -> void:
+	if not is_instance_valid(value):
+		return
+	_queue_recovery(value)
+
+
 ## Called when a revival guard intercepted this fall's lethal penalty: the
 ## revive cinematic plays the abyss plunge from the falling position and
 ## returns the player to solid ground at the shatter -> reassembly handoff.
@@ -142,16 +156,41 @@ func _recover_player(reference: WeakRef) -> void:
 
 func _resolve_landing() -> Vector3:
 	var landing := _safe_position
-	if landing == Vector3.INF or not _landing_clear(landing):
-		landing = _origin() + spawn_fallback + Vector3.UP * 0.12
+	if landing != Vector3.INF and _landing_clear(landing) and _is_safe_floor(landing) \
+			and _has_firm_floor(landing - Vector3.UP * 0.12, SAFE_MARGIN):
+		return landing
+	var base := _origin() + spawn_fallback + Vector3.UP * 0.12
+	for margin in [SAFE_MARGIN, 0.6, 0.0]:
 		for offset in [Vector3.ZERO, Vector3(-2, 0, 0), Vector3(2, 0, 0), Vector3(0, 0, -2),
 				Vector3(0, 0, 2), Vector3(-2, 0, -2), Vector3(2, 0, -2), Vector3(-2, 0, 2),
 				Vector3(2, 0, 2)]:
-			var candidate: Vector3 = _origin() + spawn_fallback + offset + Vector3.UP * 0.12
-			if _landing_clear(candidate):
-				landing = candidate
-				break
-	return landing
+			var candidate: Vector3 = base + offset
+			if _landing_clear(candidate) and _is_safe_floor(candidate) \
+					and _has_firm_floor(candidate - Vector3.UP * 0.12, margin):
+				return candidate
+	return base
+
+
+func _is_safe_floor(point: Vector3) -> bool:
+	return not safe_floor_validator.is_valid() or bool(safe_floor_validator.call(point))
+
+
+## 以 point（脚底位置）为中心、radius 为半径的九点（中心 + 八方向）是否都有
+## 朝上的 WORLD 支撑，用来确保归位点离平台边缘有余量、不是孤立的小落脚点。
+func _has_firm_floor(point: Vector3, radius: float) -> bool:
+	var offsets: Array[Vector3] = [Vector3.ZERO]
+	if radius > 0.001:
+		for i in 8:
+			var angle := TAU * float(i) / 8.0
+			offsets.append(Vector3(cos(angle) * radius, 0.0, sin(angle) * radius))
+	for offset in offsets:
+		var probe := point + offset + Vector3.UP * 0.12
+		var ray := PhysicsRayQueryParameters3D.create(probe + Vector3.UP * 0.3,
+			probe - Vector3.UP * 0.5, CollisionLayers.WORLD)
+		var hit := get_world_3d().direct_space_state.intersect_ray(ray)
+		if hit.is_empty() or not hit.collider is StaticBody3D or hit.normal.y < 0.8:
+			return false
+	return true
 
 
 ## 落点必须踩得住：脚下有 WORLD 支撑且法线朝上，胶囊体积不与世界或敌人重叠。
@@ -171,19 +210,17 @@ func _landing_clear(point: Vector3) -> bool:
 	return get_world_3d().direct_space_state.intersect_shape(query, 1).is_empty()
 
 
-## 只记录整块稳定地面：中心与四个方向都有支撑，避免把平台边缘当成安全点。
+## 只记录整块稳定地面：中心与八方向 SAFE_MARGIN 范围内都有支撑，
+## 保证归位点不在平台边沿，避免送回后立刻又走出缺口。
 func _remember_safe_floor() -> void:
 	if not is_instance_valid(player) or not player.is_on_floor():
 		return
-	for offset in [Vector3.ZERO, Vector3(0.6, 0, 0), Vector3(-0.6, 0, 0),
-			Vector3(0, 0, 0.6), Vector3(0, 0, -0.6)]:
-		var point: Vector3 = player.global_position + offset
-		var ray := PhysicsRayQueryParameters3D.create(point + Vector3.UP * 0.3,
-			point - Vector3.UP * 0.5, CollisionLayers.WORLD)
-		var hit := get_world_3d().direct_space_state.intersect_ray(ray)
-		if hit.is_empty() or not hit.collider is StaticBody3D or hit.normal.y < 0.8:
-			return
-	_safe_position = player.global_position + Vector3.UP * 0.12
+	var feet := player.global_position
+	if not _is_safe_floor(feet + Vector3.UP * 0.12):
+		return
+	if not _has_firm_floor(feet, SAFE_MARGIN):
+		return
+	_safe_position = feet + Vector3.UP * 0.12
 
 
 func _fatal_fall(body: Node3D) -> void:

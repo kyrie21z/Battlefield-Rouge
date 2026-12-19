@@ -199,13 +199,24 @@ func _has_firm_floor(point: Vector3, radius: float) -> bool:
 			var angle := TAU * float(i) / 8.0
 			offsets.append(Vector3(cos(angle) * radius, 0.0, sin(angle) * radius))
 	for offset in offsets:
-		var probe := point + offset + Vector3.UP * 0.12
-		var ray := PhysicsRayQueryParameters3D.create(probe + Vector3.UP * 0.3,
-			probe - Vector3.UP * 0.5, CollisionLayers.WORLD)
-		var hit := get_world_3d().direct_space_state.intersect_ray(ray)
-		if hit.is_empty() or not hit.collider is StaticBody3D or hit.normal.y < 0.8:
+		if not _floor_ray(point + offset):
 			return false
 	return true
+
+
+## 朝上的实体地面支撑探测。拼缝正上方（例如两块地板接缝）垂直射线可能命中
+## 竖缝侧面，因此失败时围绕该点做 1cm 微偏重试；真实缺口仍会全部失败。
+func _floor_ray(foot: Vector3) -> bool:
+	var space := get_world_3d().direct_space_state
+	for jitter in [Vector3.ZERO, Vector3(0.01, 0, 0), Vector3(-0.01, 0, 0),
+			Vector3(0, 0, 0.01), Vector3(0, 0, -0.01)]:
+		var origin: Vector3 = foot + jitter
+		var ray := PhysicsRayQueryParameters3D.create(origin + Vector3.UP * 0.42,
+			origin - Vector3.UP * 0.38, CollisionLayers.WORLD)
+		var hit := space.intersect_ray(ray)
+		if not hit.is_empty() and hit.collider is StaticBody3D and hit.normal.y >= 0.8:
+			return true
+	return false
 
 
 ## 落点必须踩得住：脚下有 WORLD 支撑且法线朝上，胶囊体积不与世界或敌人重叠。

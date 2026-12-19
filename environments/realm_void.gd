@@ -17,6 +17,11 @@ const SAFE_CHECK_INTERVAL := 0.15
 ## 安全点距离任何缺口/边缘的最小余量（米）：避免把平台边沿记成归位点，
 ## 否则坠落后被送回边沿，按住前进键会立刻再次掉下去。
 const SAFE_MARGIN := 1.2
+## 九点稳固地面校验按大余量优先逐级放宽：窄桥/窄台阶上 1.2m 过不去时
+## 仍可退到 0.6m / 0m 记录落脚点，不会把安全点丢到很早以前的远处。
+const SAFE_MARGINS: Array[float] = [SAFE_MARGIN, 0.6, 0.0]
+## 当前落脚点离上次记录点超过它时，即使新点余量更小（走到窄桥/窄台阶）也立即改记新点。
+const SAFE_RELOCATE_DISTANCE := 1.5
 
 ## 相对本节点父级原点的高度线；低于它就算坠落。
 @export var fall_height := -12.0
@@ -31,6 +36,7 @@ var safe_floor_validator: Callable
 
 var player: Player
 var _safe_position := Vector3.INF
+var _safe_margin := -1.0
 var _safe_check_left := 0.0
 var _recover_pending := false
 var _recover_cooldown := 0.0
@@ -65,6 +71,7 @@ func safe_position() -> Vector3:
 
 func _reset_safe_position() -> void:
 	_safe_position = _origin() + spawn_fallback + Vector3.UP * 0.12
+	_safe_margin = -1.0
 
 
 func _origin() -> Vector3:
@@ -126,7 +133,7 @@ func return_revived_player(value: Player) -> void:
 		return
 	if value.has_meta(&"abyss_fall_velocity"):
 		value.remove_meta(&"abyss_fall_velocity")
-	value.recover_from_fall(_resolve_landing())
+	value.recover_from_fall(_resolve_landing(), true)
 	recovered.emit()
 
 
@@ -149,7 +156,7 @@ func _recover_player(reference: WeakRef) -> void:
 		else:
 			if value.has_meta(&"abyss_fall_velocity"):
 				value.remove_meta(&"abyss_fall_velocity")
-			value.recover_from_fall(_resolve_landing())
+			value.recover_from_fall(_resolve_landing(), true)
 			recovered.emit()
 	_recover_pending = false
 
@@ -157,10 +164,10 @@ func _recover_player(reference: WeakRef) -> void:
 func _resolve_landing() -> Vector3:
 	var landing := _safe_position
 	if landing != Vector3.INF and _landing_clear(landing) and _is_safe_floor(landing) \
-			and _has_firm_floor(landing - Vector3.UP * 0.12, SAFE_MARGIN):
+			and _firm_margin(landing - Vector3.UP * 0.12) >= 0.0:
 		return landing
 	var base := _origin() + spawn_fallback + Vector3.UP * 0.12
-	for margin in [SAFE_MARGIN, 0.6, 0.0]:
+	for margin in SAFE_MARGINS:
 		for offset in [Vector3.ZERO, Vector3(-2, 0, 0), Vector3(2, 0, 0), Vector3(0, 0, -2),
 				Vector3(0, 0, 2), Vector3(-2, 0, -2), Vector3(2, 0, -2), Vector3(-2, 0, 2),
 				Vector3(2, 0, 2)]:
@@ -169,6 +176,14 @@ func _resolve_landing() -> Vector3:
 					and _has_firm_floor(candidate - Vector3.UP * 0.12, margin):
 				return candidate
 	return base
+
+
+## 返回 point 能通过的最大安全余量（SAFE_MARGINS 顺序）；完全不通过返回 -1。
+func _firm_margin(point: Vector3) -> float:
+	for margin in SAFE_MARGINS:
+		if _has_firm_floor(point, margin):
+			return margin
+	return -1.0
 
 
 func _is_safe_floor(point: Vector3) -> bool:
@@ -218,9 +233,17 @@ func _remember_safe_floor() -> void:
 	var feet := player.global_position
 	if not _is_safe_floor(feet + Vector3.UP * 0.12):
 		return
-	if not _has_firm_floor(feet, SAFE_MARGIN):
+	var margin := _firm_margin(feet)
+	if margin < 0.0:
 		return
-	_safe_position = feet + Vector3.UP * 0.12
+	var candidate := feet + Vector3.UP * 0.12
+	# 大平台上优先保住离边缘远的安全点（不会越走越贴边）；走到窄桥/窄台阶时
+	# 距离超过 SAFE_RELOCATE_DISTANCE 就接受较小余量的新落脚点，避免被送回旧平台。
+	if _safe_margin >= 0.0 and margin < _safe_margin \
+			and candidate.distance_to(_safe_position) <= SAFE_RELOCATE_DISTANCE:
+		return
+	_safe_position = candidate
+	_safe_margin = margin
 
 
 func _fatal_fall(body: Node3D) -> void:

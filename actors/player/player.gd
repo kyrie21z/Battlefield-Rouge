@@ -653,14 +653,16 @@ func cancel_forced_movement() -> void:
 	if is_instance_valid(dash):
 		dash.cancel()
 
-func recover_from_fall(point: Vector3) -> void:
+## 被坠落边界送回实地时 settle=true，给 0.9 秒站稳锁定；
+## 剧情/测试里直接调用它做位置复位时不锁定操作。
+func recover_from_fall(point: Vector3, settle := false) -> void:
 	cancel_forced_movement()
 	current_trapped = false
 	_external_impulse = Vector3.ZERO
 	_external_impulse_left = 0.0
 	velocity = Vector3.ZERO
 	global_position = point
-	_fall_recover_lock = FALL_RECOVER_SETTLE
+	_fall_recover_lock = FALL_RECOVER_SETTLE if settle else 0.0
 	reset_physics_interpolation()
 
 

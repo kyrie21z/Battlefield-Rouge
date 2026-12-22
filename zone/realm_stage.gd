@@ -2839,8 +2839,14 @@ func _exit_door_focus_candidates() -> Array[Dictionary]:
 			continue
 		if space != null:
 			var ray := PhysicsRayQueryParameters3D.create(player.eye_position(), node.global_position + Vector3.UP, CollisionLayers.WORLD)
-			if not exclude_rids.is_empty():
-				ray.exclude = exclude_rids
+			var ray_exclude: Array[RID] = exclude_rids.duplicate()
+			var portal := entry.get("portal") as ObsidianAstrolabePortal
+			if is_instance_valid(portal):
+				var portal_rid := portal.collider_rid()
+				if portal_rid.is_valid():
+					ray_exclude.append(portal_rid)
+			if not ray_exclude.is_empty():
+				ray.exclude = ray_exclude
 			if not space.intersect_ray(ray).is_empty():
 				continue
 		out.append(InteractFocus.make_candidate(

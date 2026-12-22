@@ -1468,7 +1468,7 @@ func _step_beam(delta: float) -> void:
 	var tick_interval := maxf(data.beam_tick_interval, 0.02)
 	_beam_fx_left = maxf(_beam_fx_left - delta, 0.0)
 	var fx_tick := _beam_fx_left <= COOLDOWN_EPSILON
-	_update_beam_audio(delta, _beam_hitting and _beam_hit_collider is Hitbox)
+	_update_beam_audio(delta, _beam_hitting and is_instance_valid(_beam_hit_collider) and _beam_hit_collider is Hitbox)
 	if fx_tick:
 		_beam_fx_left = tick_interval
 		Events.gunshot.emit(global_position)
@@ -1487,8 +1487,8 @@ func _step_beam(delta: float) -> void:
 	var effects_parent := _effects_parent()
 	var primary_beam_damage := 0.0
 	if _beam_hitting:
-		var collider: Object = _beam_hit_collider
-		if collider is Hitbox:
+		var collider: Variant = _beam_hit_collider
+		if is_instance_valid(collider) and collider is Hitbox:
 			var hitbox := collider as Hitbox
 			var distance := ray_origin.distance_to(hit.position)
 			var damage := data.beam_dps * delta * ramp_scale * _level_damage_mul() * _stat(Stats.DAMAGE) * _stat(Stats.PRIMARY_DAMAGE) * _effective_fire_rate() * _falloff(distance)
@@ -1547,6 +1547,7 @@ func _step_beam(delta: float) -> void:
 	_update_beam_visual()
 	if _energy_hammers != null and not active_hammers.is_empty():
 		_energy_hammers.on_beam_tick(delta, ray_origin, dir, hit, ramp_scale, primary_beam_damage, fx_tick)
+	var valid_beam_collider: Object = _beam_hit_collider if is_instance_valid(_beam_hit_collider) else null
 	_aspect(&"beam_tick", {
 		"weapon": self,
 		"source": shooter,
@@ -1555,7 +1556,7 @@ func _step_beam(delta: float) -> void:
 		"end": _beam_end,
 		"direction": dir,
 		"hitting": _beam_hitting,
-		"collider": _beam_hit_collider,
+		"collider": valid_beam_collider,
 		"heat": beam_heat,
 		"ramp_scale": ramp_scale,
 		"fx_tick": fx_tick,
@@ -1569,7 +1570,7 @@ func _step_beam(delta: float) -> void:
 			"end": _beam_end,
 			"direction": dir,
 			"hitting": _beam_hitting,
-			"collider": _beam_hit_collider,
+			"collider": valid_beam_collider,
 			"heat": beam_heat,
 			"ramp_scale": ramp_scale,
 		})

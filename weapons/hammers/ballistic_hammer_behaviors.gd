@@ -675,12 +675,14 @@ func _on_hit_before(ctx: Dictionary) -> void:
 
 	# Pistol H3 Rail Hammer: directly shatter elite crystal shields before damage applies.
 	if bool(shot.get("rail_hammer", false)):
-		var health := ctx.get("health") as Health
-		if health != null and health.shield_points > 0.0:
-			health.break_shield()
-			ctx["shield_broken"] = true
-			telemetry["rail_shields_shattered"] = int(telemetry["rail_shields_shattered"]) + 1
-			VFX.spawn_crystal_detonation(weapon._effects_parent(), ctx.get("position", Vector3.ZERO), 1.9, VFX.RAIL_CYAN, false)
+		var raw_health: Variant = ctx.get("health")
+		if is_instance_valid(raw_health) and raw_health is Health:
+			var health := raw_health as Health
+			if health.shield_points > 0.0:
+				health.break_shield()
+				ctx["shield_broken"] = true
+				telemetry["rail_shields_shattered"] = int(telemetry["rail_shields_shattered"]) + 1
+				VFX.spawn_crystal_detonation(weapon._effects_parent(), ctx.get("position", Vector3.ZERO), 1.9, VFX.RAIL_CYAN, false)
 
 	# Rifle H1 3rd resonant burst shot: guaranteed high-multiplier weakpoint pierce.
 	if bool(shot.get("resonant_third", false)):
@@ -715,8 +717,9 @@ func _on_hit_after(ctx: Dictionary) -> void:
 	if proc_depth != 0:
 		return
 
-	var target := ctx.get("target") as Node
-	if target != null and is_instance_valid(target):
+	var raw_target: Variant = ctx.get("target")
+	if is_instance_valid(raw_target) and raw_target is Node:
+		var target := raw_target as Node
 		# Pistol H5 Ricochet Trick: bounce from hit enemy to another enemy within 12m.
 		if has(PISTOL_RICOCHET_TRICK):
 			_trigger_pistol_ricochet(
@@ -1120,13 +1123,17 @@ func _tick_embedded_clusters(delta: float) -> void:
 	var ready_ids: Array = []
 	for tid in _embedded_clusters.keys():
 		var entry: Dictionary = _embedded_clusters[tid]
-		var target := entry["target"] as Node
-		if is_instance_valid(target) and target is Node3D:
-			entry["last_pos"] = (target as Node3D).global_position + Vector3.UP
+		var raw_target: Variant = entry.get("target")
+		if is_instance_valid(raw_target) and raw_target is Node3D:
+			entry["last_pos"] = (raw_target as Node3D).global_position + Vector3.UP
+		elif raw_target != null:
+			entry["target"] = null
 		entry["timer"] = float(entry["timer"]) - delta
 		if float(entry["timer"]) <= 0.0:
 			ready_ids.append(tid)
 	for tid in ready_ids:
+		if not _embedded_clusters.has(tid):
+			continue
 		var entry: Dictionary = _embedded_clusters[tid]
 		_embedded_clusters.erase(tid)
 		_detonate_embedded_cluster(entry)
@@ -1348,10 +1355,10 @@ func _health_of(node: Node) -> Health:
 
 
 func _find_body_hitbox(node: Node) -> Hitbox:
-	if node is Hitbox:
-		return node as Hitbox
 	if not is_instance_valid(node):
 		return null
+	if node is Hitbox:
+		return node as Hitbox
 	var boxes := node.find_children("*", "Hitbox", true, false)
 	for box in boxes:
 		if (box as Hitbox).body_part == Hitbox.BodyPart.BODY:

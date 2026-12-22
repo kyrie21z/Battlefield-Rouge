@@ -302,8 +302,11 @@ func try_vent_blast() -> bool:
 	var targets := _collect_enemy_hitboxes_in_sphere(impact_point, VENT_BLAST_RADIUS)
 	var effects_parent := weapon._effects_parent()
 	for hid in targets:
-		var hitbox := targets[hid] as Hitbox
-		if not is_instance_valid(hitbox) or hitbox.health == null or hitbox.health.is_dead():
+		var raw_hitbox: Variant = targets[hid]
+		if not is_instance_valid(raw_hitbox) or not (raw_hitbox is Hitbox):
+			continue
+		var hitbox := raw_hitbox as Hitbox
+		if hitbox.health == null or hitbox.health.is_dead():
 			continue
 		var target_pos := hitbox.global_position
 		var dist := impact_point.distance_to(target_pos)
@@ -369,8 +372,11 @@ func _fire_critical_melt_cone(shot_context: Dictionary) -> void:
 	var candidates := _collect_enemy_hitboxes_in_sphere(origin + dir * (CRITICAL_MELT_RANGE * 0.5), CRITICAL_MELT_RANGE * 0.65)
 	var effects_parent := weapon._effects_parent()
 	for hid in candidates:
-		var hitbox := candidates[hid] as Hitbox
-		if not is_instance_valid(hitbox) or hitbox.health == null or hitbox.health.is_dead():
+		var raw_hitbox: Variant = candidates[hid]
+		if not is_instance_valid(raw_hitbox) or not (raw_hitbox is Hitbox):
+			continue
+		var hitbox := raw_hitbox as Hitbox
+		if hitbox.health == null or hitbox.health.is_dead():
 			continue
 		var to_target := hitbox.global_position - origin
 		var dist := to_target.length()
@@ -499,9 +505,9 @@ func _spawn_casing_mine() -> void:
 		return
 	_prune_entities()
 	while _active_mines.size() >= CASING_MINE_MAX_ACTIVE:
-		var oldest := _active_mines.pop_front() as CrystalCasingMine
-		if is_instance_valid(oldest):
-			oldest.queue_free()
+		var oldest: Variant = _active_mines.pop_front()
+		if is_instance_valid(oldest) and oldest is Node:
+			(oldest as Node).queue_free()
 
 	var forward := -weapon.camera.global_basis.z
 	var flat_fwd := Vector3(forward.x, 0.0, forward.z)
@@ -738,8 +744,9 @@ func on_beam_tick(delta: float, _ray_origin: Vector3, dir: Vector3, hit: Diction
 	if weapon == null or weapon.data == null:
 		return
 	var hitting := not hit.is_empty()
-	var primary_collider: Object = hit.collider if hitting else null
-	var primary_hitbox := primary_collider as Hitbox if primary_collider is Hitbox else null
+	var primary_collider: Variant = hit.get("collider") if hitting else null
+	var primary_hitbox: Hitbox = primary_collider as Hitbox \
+		if is_instance_valid(primary_collider) and primary_collider is Hitbox else null
 	var implode_target_health: Health = null
 	var implode_point := Vector3.ZERO
 
@@ -784,8 +791,11 @@ func _step_tri_prism_chain(primary_pos: Vector3, primary_health: Health, primary
 	for hid in candidates:
 		if hid == primary_id:
 			continue
-		var hitbox := candidates[hid] as Hitbox
-		if not is_instance_valid(hitbox) or hitbox.health == null or hitbox.health.is_dead():
+		var raw_hitbox: Variant = candidates[hid]
+		if not is_instance_valid(raw_hitbox) or not (raw_hitbox is Hitbox):
+			continue
+		var hitbox := raw_hitbox as Hitbox
+		if hitbox.health == null or hitbox.health.is_dead():
 			continue
 		var dist := primary_pos.distance_to(hitbox.global_position)
 		if dist > TRI_PRISM_RANGE + 0.05:
@@ -806,7 +816,14 @@ func _step_tri_prism_chain(primary_pos: Vector3, primary_health: Health, primary
 		if i >= chain_count:
 			seg.visible = false
 			continue
-		var hitbox := scored[i].hitbox as Hitbox
+		var raw_hitbox: Variant = scored[i].get("hitbox")
+		if not is_instance_valid(raw_hitbox) or not (raw_hitbox is Hitbox):
+			seg.visible = false
+			continue
+		var hitbox := raw_hitbox as Hitbox
+		if hitbox.health == null or hitbox.health.is_dead():
+			seg.visible = false
+			continue
 		var target_pos := hitbox.global_position
 		var chain_dir := (target_pos - primary_pos).normalized()
 		var chain_dmg := primary_damage * TRI_PRISM_DAMAGE_RATIO
@@ -905,9 +922,9 @@ func _maybe_spawn_scorch_trail(surface_pos: Vector3, surface_normal: Vector3, ba
 			existing.refresh(scorch_dps, SCORCH_LIFETIME)
 			return
 	while _active_scorch_trails.size() >= SCORCH_MAX_ACTIVE:
-		var oldest := _active_scorch_trails.pop_front() as PrismScorchTrail
-		if is_instance_valid(oldest):
-			oldest.queue_free()
+		var oldest: Variant = _active_scorch_trails.pop_front()
+		if is_instance_valid(oldest) and oldest is Node:
+			(oldest as Node).queue_free()
 	var trail := PrismScorchTrail.new()
 	parent_node.add_child(trail)
 	trail.setup(surface_pos, surface_normal, weapon.shooter, scorch_dps, SCORCH_LIFETIME, weapon.boon_hook, self)
@@ -933,8 +950,11 @@ func _trigger_critical_implosion(center: Vector3) -> void:
 	_implode_count += 1
 	var targets := _collect_enemy_hitboxes_in_sphere(center, IMPLODE_RADIUS)
 	for hid in targets:
-		var hitbox := targets[hid] as Hitbox
-		if not is_instance_valid(hitbox) or hitbox.health == null or hitbox.health.is_dead():
+		var raw_hitbox: Variant = targets[hid]
+		if not is_instance_valid(raw_hitbox) or not (raw_hitbox is Hitbox):
+			continue
+		var hitbox := raw_hitbox as Hitbox
+		if hitbox.health == null or hitbox.health.is_dead():
 			continue
 		var dir := (hitbox.global_position - center)
 		dir = dir.normalized() if dir.length_squared() > 0.0001 else Vector3.UP

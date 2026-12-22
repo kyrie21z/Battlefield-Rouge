@@ -226,8 +226,11 @@ func detonate() -> int:
 	var hit_count := 0
 	var targets := _collect_enemy_hitboxes(BLAST_RADIUS)
 	for hid in targets:
-		var hitbox := targets[hid] as Hitbox
-		if not is_instance_valid(hitbox) or hitbox.health == null or hitbox.health.is_dead():
+		var raw_hitbox: Variant = targets[hid]
+		if not is_instance_valid(raw_hitbox) or not (raw_hitbox is Hitbox):
+			continue
+		var hitbox := raw_hitbox as Hitbox
+		if hitbox.health == null or hitbox.health.is_dead():
 			continue
 		var target_node := hitbox.health.get_parent()
 		var hit_pos := hitbox.global_position

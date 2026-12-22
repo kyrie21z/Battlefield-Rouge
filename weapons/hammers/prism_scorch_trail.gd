@@ -225,8 +225,11 @@ func _query_targets() -> Dictionary:
 func _sync_slows(inside: Dictionary) -> void:
 	var active_ids: Dictionary = {}
 	for hid in inside:
-		var hitbox := inside[hid] as Hitbox
-		if not is_instance_valid(hitbox) or hitbox.health == null:
+		var raw_hitbox: Variant = inside[hid]
+		if not is_instance_valid(raw_hitbox) or not (raw_hitbox is Hitbox):
+			continue
+		var hitbox := raw_hitbox as Hitbox
+		if hitbox.health == null:
 			continue
 		var actor := hitbox.health.get_parent()
 		if actor != null and actor.has_method("set_external_slow"):
@@ -275,8 +278,11 @@ func _apply_tick_damage(inside: Dictionary, dt: float) -> void:
 		if _dedup_owner != null and _dedup_owner.has_method("claim_scorch_damage_tick"):
 			if not bool(_dedup_owner.call("claim_scorch_damage_tick", self, hid)):
 				continue
-		var hitbox := inside[hid] as Hitbox
-		if not is_instance_valid(hitbox) or hitbox.health == null or hitbox.health.is_dead():
+		var raw_hitbox: Variant = inside[hid]
+		if not is_instance_valid(raw_hitbox) or not (raw_hitbox is Hitbox):
+			continue
+		var hitbox := raw_hitbox as Hitbox
+		if hitbox.health == null or hitbox.health.is_dead():
 			continue
 		var target_node := hitbox.health.get_parent()
 		var hit_pos := hitbox.global_position

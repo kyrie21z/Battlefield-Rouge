@@ -101,9 +101,10 @@ func _test_sealed_portal_blocks_walk_and_dash() -> void:
 	var door_pos := sealed.global_position
 	var bodies := sealed.find_children("*", "StaticBody3D", true, false)
 	var first_body: StaticBody3D = bodies[0] as StaticBody3D if not bodies.is_empty() else null
-	_check("Sealed combat portal creates StaticBody3D collider on WORLD layer aligned to portal",
+	_check("Sealed combat portal creates StaticBody3D collider on BOUNDARY layer aligned to portal",
 		first_body != null
-		and (first_body.collision_layer & CollisionLayers.WORLD) != 0
+		and (first_body.collision_layer & CollisionLayers.BOUNDARY) != 0
+		and (first_body.collision_layer & CollisionLayers.WORLD) == 0
 		and first_body.global_position.distance_to(door_pos) < 0.05,
 		"bodies=%d" % bodies.size())
 

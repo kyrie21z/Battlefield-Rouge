@@ -341,7 +341,7 @@ func _build_collider(cfg: Dictionary) -> void:
 	var body := StaticBody3D.new()
 	body.name = "PortalCollider"
 	body.position = Vector3.ZERO
-	body.collision_layer = CollisionLayers.WORLD if active else CollisionLayers.NONE
+	body.collision_layer = CollisionLayers.BOUNDARY if active else CollisionLayers.NONE
 	body.collision_mask = CollisionLayers.NONE
 
 	var shape := CollisionShape3D.new()
@@ -363,7 +363,7 @@ func _sync_collider_state() -> void:
 		return
 	var active := _should_block_collision()
 	_collider_shape.disabled = not active
-	_collider.collision_layer = CollisionLayers.WORLD if active else CollisionLayers.NONE
+	_collider.collision_layer = CollisionLayers.BOUNDARY if active else CollisionLayers.NONE
 
 
 func _add_mi(node_name: String, mesh: Mesh, mat: Material) -> MeshInstance3D:

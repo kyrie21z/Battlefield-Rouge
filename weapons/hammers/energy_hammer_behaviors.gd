@@ -756,12 +756,14 @@ func on_beam_tick(delta: float, _ray_origin: Vector3, dir: Vector3, hit: Diction
 	else:
 		_hide_tri_prism_beams()
 
+	var hit_world := hitting and is_instance_valid(primary_collider) and primary_hitbox == null
+
 	# H4 Scorch Trail on world floor/wall surfaces.
-	if _has(LASER_SCORCH_TRAIL) and hitting and primary_hitbox == null:
+	if _has(LASER_SCORCH_TRAIL) and hit_world:
 		_maybe_spawn_scorch_trail(hit.position, hit.normal, weapon.data.beam_dps)
 
 	# H5 Mirror Bounce off solid walls/pillars (strictly 1 bounce, +45% damage).
-	if _has(LASER_MIRROR_BOUNCE) and hitting and primary_hitbox == null:
+	if _has(LASER_MIRROR_BOUNCE) and hit_world:
 		var bounce_hit := _step_mirror_bounce(delta, hit.position, hit.normal, dir, ramp_scale, fx_tick)
 		if bounce_hit.hitbox != null and bounce_hit.hitbox.health != null:
 			implode_target_health = bounce_hit.hitbox.health
@@ -835,15 +837,19 @@ func _step_tri_prism_chain(primary_pos: Vector3, primary_health: Health, primary
 		weapon._apply_fallback_crit(ctx)
 		var hp_before := hitbox.health.health
 		var dealt := 0.0 if ctx.cancelled else hitbox.apply_hit_at(maxf(ctx.damage, 0.0), weapon.shooter, target_pos, chain_dir, false, ctx)
+		var health_valid := is_instance_valid(hitbox) and is_instance_valid(hitbox.health)
 		ctx.dealt = minf(dealt, hp_before)
-		ctx.killed = hitbox.health != null and hitbox.health.is_dead()
+		ctx.killed = (not health_valid and hp_before > 0.0 and dealt > 0.0) or (health_valid and hitbox.health.is_dead())
 		weapon._boon(&"hit_after", ctx)
 		if not ctx.cancelled and fx_tick and dealt > 0.0:
 			CRYSTAL_IMPACT.spawn(effects_parent, target_pos, -chain_dir, false)
 		if dealt > 0.0 and (fx_tick or ctx.killed):
 			weapon.hit_landed.emit(false, ctx.killed)
 		seg.update_segment(primary_pos, target_pos, weapon.beam_heat, &"tri_prism", delta)
-		_tri_prism_last_targets.append(hitbox.health.get_parent())
+		if is_instance_valid(hitbox) and is_instance_valid(hitbox.health):
+			var target_parent: Variant = hitbox.health.get_parent()
+			if is_instance_valid(target_parent) and target_parent is Node:
+				_tri_prism_last_targets.append(target_parent as Node)
 		_tri_prism_last_hop_count = TRI_PRISM_MAX_HOPS
 
 

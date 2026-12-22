@@ -1494,7 +1494,8 @@ func _step_beam(delta: float) -> void:
 			var damage := data.beam_dps * delta * ramp_scale * _level_damage_mul() * _stat(Stats.DAMAGE) * _stat(Stats.PRIMARY_DAMAGE) * _effective_fire_rate() * _falloff(distance)
 			primary_beam_damage = damage
 			if damage > 0.0:
-				if can_ads() and aiming and hitbox.body_part == Hitbox.BodyPart.HEAD:
+				var body_part := hitbox.body_part
+				if can_ads() and aiming and body_part == Hitbox.BodyPart.HEAD:
 					damage *= _level_special_mul("ads_crit_mul")
 				var ctx := {
 					"kind": &"gun",
@@ -1509,7 +1510,7 @@ func _step_beam(delta: float) -> void:
 					"damage": damage,
 					"base_damage": damage,
 					"weakpoint_multiplier": data.weakpoint_multiplier,
-					"body_part": hitbox.body_part,
+					"body_part": body_part,
 					"critical": false,
 					"critical_multiplier": 1.0,
 					"cancelled": false,
@@ -1521,23 +1522,26 @@ func _step_beam(delta: float) -> void:
 				var hp_before := hitbox.health.health if hitbox.health != null else 0.0
 				var shield_before := hitbox.health.shield_points if hitbox.health != null else 0.0
 				var dealt := 0.0 if ctx.cancelled else hitbox.apply_hit_at(maxf(ctx.damage, 0.0), shooter, hit.position, dir, false, ctx)
-				var shield_after := hitbox.health.shield_points if hitbox.health != null else 0.0
+				var hitbox_valid := is_instance_valid(hitbox)
+				var health_valid := hitbox_valid and is_instance_valid(hitbox.health)
+				var shield_after := hitbox.health.shield_points if health_valid else 0.0
 				ctx.dealt = minf(dealt, hp_before)
-				ctx.killed = hitbox.health != null and hitbox.health.is_dead()
+				ctx.killed = (not health_valid and hp_before > 0.0 and dealt > 0.0) or (health_valid and hitbox.health.is_dead())
 				_boon(&"hit_after", ctx)
+				hitbox_valid = is_instance_valid(hitbox)
 				if not ctx.cancelled and fx_tick:
-					if hitbox.surface_blocked:
+					if hitbox_valid and hitbox.surface_blocked:
 						CRYSTAL_IMPACT.spawn_deflect(effects_parent, hit.position, hit.normal)
 						hit_blocked.emit(hit.position, hit.normal)
-					elif hitbox.surface_evaded:
+					elif hitbox_valid and hitbox.surface_evaded:
 						hit_evaded.emit(hit.position)
 					else:
 						CRYSTAL_IMPACT.spawn(effects_parent, hit.position, hit.normal,
-							hitbox.body_part == Hitbox.BodyPart.HEAD)
+							body_part == Hitbox.BodyPart.HEAD)
 				if shield_before > 0.0 and shield_after < shield_before and (fx_tick or shield_after <= 0.0):
 					shield_hit.emit(shield_after <= 0.0)
 				if dealt > 0.0 and (fx_tick or ctx.killed):
-					hit_landed.emit(hitbox.body_part == Hitbox.BodyPart.HEAD, ctx.killed)
+					hit_landed.emit(body_part == Hitbox.BodyPart.HEAD, ctx.killed)
 		elif fx_tick:
 			if is_instance_valid(collider) and (collider as Object).has_meta(&"prism_refractor_tower"):
 				CRYSTAL_IMPACT.spawn_deflect(effects_parent, hit.position, hit.normal)

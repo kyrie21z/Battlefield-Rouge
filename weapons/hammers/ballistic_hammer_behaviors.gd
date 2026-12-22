@@ -1189,6 +1189,8 @@ func _apply_aoe_crystal_blast(
 	var hit_count := 0
 	var seen_healths: Dictionary = {}
 	for enemy in _collect_enemies_in_radius(center, radius + 1.5):
+		if not is_instance_valid(enemy):
+			continue
 		var health := _health_of(enemy)
 		if health == null or health.is_dead() or seen_healths.has(health.get_instance_id()):
 			continue
@@ -1228,9 +1230,10 @@ func _apply_aoe_crystal_blast(
 			else:
 				dealt = health.apply_damage(maxf(bctx.damage, 0.0), bctx.body_part, weapon.shooter, bctx)
 		bctx.dealt = minf(dealt, hp_before)
-		bctx.killed = health.is_dead()
+		bctx.killed = not is_instance_valid(health) or health.is_dead()
 		weapon._boon(&"hit_after", bctx)
-		if impact_stagger > 0.0 and enemy.has_method("apply_impact") and not health.is_dead():
+		if impact_stagger > 0.0 and is_instance_valid(enemy) and is_instance_valid(health) \
+				and enemy.has_method("apply_impact") and not health.is_dead():
 			enemy.apply_impact(push, impact_force, impact_stagger)
 		hit_count += 1
 	return hit_count
@@ -1335,7 +1338,10 @@ func _shooter_team() -> int:
 	return 0
 
 
-func _node_team(node: Node) -> int:
+func _node_team(raw_node: Variant) -> int:
+	if not is_instance_valid(raw_node) or not (raw_node is Node):
+		return 0
+	var node := raw_node as Node
 	var h := _health_of(node)
 	if h != null:
 		return h.team
@@ -1344,9 +1350,10 @@ func _node_team(node: Node) -> int:
 	return 0
 
 
-func _health_of(node: Node) -> Health:
-	if not is_instance_valid(node):
+func _health_of(raw_node: Variant) -> Health:
+	if not is_instance_valid(raw_node) or not (raw_node is Node):
 		return null
+	var node := raw_node as Node
 	if node is Health:
 		return node as Health
 	if node is Hitbox:
@@ -1354,9 +1361,10 @@ func _health_of(node: Node) -> Health:
 	return node.get_node_or_null("Health") as Health
 
 
-func _find_body_hitbox(node: Node) -> Hitbox:
-	if not is_instance_valid(node):
+func _find_body_hitbox(raw_node: Variant) -> Hitbox:
+	if not is_instance_valid(raw_node) or not (raw_node is Node):
 		return null
+	var node := raw_node as Node
 	if node is Hitbox:
 		return node as Hitbox
 	var boxes := node.find_children("*", "Hitbox", true, false)
@@ -1366,10 +1374,11 @@ func _find_body_hitbox(node: Node) -> Hitbox:
 	return boxes[0] as Hitbox if not boxes.is_empty() else null
 
 
-func _collect_body_rids(node: Node) -> Array[RID]:
+func _collect_body_rids(raw_node: Variant) -> Array[RID]:
 	var rids: Array[RID] = []
-	if not is_instance_valid(node):
+	if not is_instance_valid(raw_node) or not (raw_node is Node):
 		return rids
+	var node := raw_node as Node
 	if node is CollisionObject3D:
 		rids.append((node as CollisionObject3D).get_rid())
 	for child in node.find_children("*", "CollisionObject3D", true, false):

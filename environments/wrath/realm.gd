@@ -164,7 +164,7 @@ func _install_kiln_lighting(preset: Dictionary) -> void:
 	add_child(lava_bounce)
 	MonumentOptics.add_volumetric_shaft(
 		self, Vector3(-8.0, 15.0, -14.0), Vector3(1.0, 0.0, 2.0),
-		Color("ffc280"), 14.0, 4.0, 48.0, 36.0, true
+		Color("ffc280"), 14.0, 4.0, 48.0, 36.0, false
 	)
 	MonumentOptics.add_reflection_probe(self)
 

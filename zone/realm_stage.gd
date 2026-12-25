@@ -3529,7 +3529,7 @@ func _build_world() -> void:
 		var offset_light := geometry is SlothRealm and not (geometry as SlothRealm).boss_arena
 		MonumentOptics.add_volumetric_shaft(
 			self, Vector3(-16, 19, -9) if offset_light else Vector3(-4, 18, -18), Vector3(0.5, 0, 3),
-			Color("ffd59c"), 12.5, 2.1 if offset_light else 4.5, 52.0, 30.0, true
+			Color("ffd59c"), 12.5, 2.1 if offset_light else 4.5, 52.0, 30.0, false
 		)
 		var cool_rim := DirectionalLight3D.new()
 		cool_rim.name = "SkyBounceRim"

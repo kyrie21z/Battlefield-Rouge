@@ -39,7 +39,7 @@ func _verify_stage(scene_path: String, tag: String) -> void:
 		_check(tag + " uses Sky IBL", env.ambient_light_source == Environment.AMBIENT_SOURCE_SKY and env.sky != null)
 		_check(tag + " enables fog and volumetric fog", env.fog_enabled and env.volumetric_fog_enabled)
 		if tag == "sorrow":
-			_check("sorrow keeps SSR with 128 steps", env.ssr_enabled and env.ssr_max_steps == 128)
+			_check("sorrow keeps SSR with configured step budget", env.ssr_enabled and env.ssr_max_steps == MonumentOptics.SORROW_SSR_MAX_STEPS)
 	if tag == "wrath":
 		_check("wrath keeps exactly 1 WorldEnvironment", envs.size() == 1)
 

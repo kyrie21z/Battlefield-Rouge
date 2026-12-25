@@ -35,7 +35,7 @@ static func prepare_templates() -> void:
 		return
 	SlothShatter.prepare_templates()
 	for entry in SlothShatter._templates:
-		_collision_shapes.append((entry.mesh as Mesh).create_convex_shape(true, true))
+		_collision_shapes.append((entry.mesh as Mesh).create_convex_shape(false, false))
 
 func prepare(_source: ShaderMaterial) -> void:
 	if not pieces.is_empty(): return

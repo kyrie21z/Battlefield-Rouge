@@ -111,12 +111,12 @@ func _build_environment() -> void:
 		nave_light.light_energy = 4.2
 		nave_light.omni_range = 24.0
 		nave_light.omni_attenuation = 1.3
-		nave_light.shadow_enabled = (z_pos == -2.0)
+		nave_light.shadow_enabled = false
 		add_child(nave_light)
 	for side: float in [-1.0, 1.0]:
 		MonumentOptics.add_volumetric_shaft(
 			self, Vector3(side * 12.8, 7.6, 3.5), Vector3(-side * 1.5, 0.0, 1.0),
-			Color("c2abff"), 11.5, 3.6, 30.0, 44.0, true
+			Color("c2abff"), 11.5, 3.6, 30.0, 44.0, false
 		)
 	var bounds := Vector3(74,26,110) if broken_crossing else Vector3(44,26,62)
 	MonumentOptics.add_reflection_probe(self, bounds, Vector3(0.0, 7.0, -2.0), 1.0)

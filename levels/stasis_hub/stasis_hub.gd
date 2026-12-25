@@ -232,7 +232,7 @@ func _build_architecture() -> void:
 	add_child(sun)
 	MonumentOptics.add_volumetric_shaft(
 		_architecture, Vector3(-5.0, 12.0, -14.0), Vector3(0.0, 0.5, 1.0),
-		Color("ffe2b5"), 9.5, 3.2, 36.0, 34.0, true
+		Color("ffe2b5"), 9.5, 3.2, 36.0, 34.0, false
 	)
 	MonumentOptics.add_reflection_probe(_architecture, Vector3(26.0, 16.0, 30.0), Vector3(0.0, 4.5, -2.0), 1.0)
 

@@ -50,12 +50,12 @@ func _verify_scene(scene_path: String, style_id: String, is_boss: bool) -> void:
 	var realm := stage.geometry as SorrowRealm
 	var tag := "%s[%s]" % [scene_path.get_file().get_basename(), style_id]
 	_check(tag + " has SorrowRealm geometry", realm != null)
-	_check(tag + " uses AgX + Sky IBL + SSR 128",
+	_check(tag + " uses AgX + Sky IBL + SSR",
 		realm.mirror_environment.tonemap_mode == Environment.TONE_MAPPER_AGX
 		and realm.mirror_environment.ambient_light_source == Environment.AMBIENT_SOURCE_SKY
 		and realm.mirror_environment.sky != null
 		and realm.mirror_environment.ssr_enabled
-		and realm.mirror_environment.ssr_max_steps == 128)
+		and realm.mirror_environment.ssr_max_steps == MonumentOptics.SORROW_SSR_MAX_STEPS)
 
 	var probes := realm.find_children("*", "ReflectionProbe", true, false)
 	_check(tag + " installs ReflectionProbe", probes.size() >= 1)

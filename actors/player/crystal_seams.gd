@@ -19,50 +19,87 @@ static func with_seam_attributes(source: ArrayMesh) -> ArrayMesh:
 		var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 		var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
 		if indices.is_empty():
+			indices = PackedInt32Array()
+			indices.resize(vertices.size())
 			for i in vertices.size():
-				indices.append(i)
+				indices[i] = i
+		var vert_count := vertices.size()
+		var qverts: Array[Vector3i] = []
+		qverts.resize(vert_count)
+		for i in vert_count:
+			var v := vertices[i]
+			qverts[i] = Vector3i(roundi(v.x * 100000.0), roundi(v.y * 100000.0), roundi(v.z * 100000.0))
+		var idx_count := indices.size()
+		var tri_count := idx_count / 3
 		var edges: Dictionary = {}
-		var normals: Array[Vector3] = []
-		for triangle in range(0, indices.size(), 3):
-			var a := vertices[indices[triangle]]
-			var b := vertices[indices[triangle + 1]]
-			var c := vertices[indices[triangle + 2]]
+		var normals: PackedVector3Array = PackedVector3Array()
+		normals.resize(tri_count)
+		for t in tri_count:
+			var base := t * 3
+			var i0 := indices[base]
+			var i1 := indices[base + 1]
+			var i2 := indices[base + 2]
+			var a := vertices[i0]
+			var b := vertices[i1]
+			var c := vertices[i2]
 			var normal := (b - a).cross(c - a).normalized()
-			normals.append(normal)
-			for edge in [[a, b], [b, c], [c, a]]:
-				var edge_key := _edge_key(edge[0], edge[1])
-				if not edges.has(edge_key):
-					edges[edge_key] = []
-				(edges[edge_key] as Array).append(normal)
+			normals[t] = normal
+			var qa := qverts[i0]
+			var qb := qverts[i1]
+			var qc := qverts[i2]
+			_record_edge(edges, qa, qb, normal)
+			_record_edge(edges, qb, qc, normal)
+			_record_edge(edges, qc, qa, normal)
 		var custom := PackedFloat32Array()
+		custom.resize(idx_count * 4)
 		var active_edges := 0
 		var hidden_edges := 0
-		for triangle in range(0, indices.size(), 3):
-			var p := [vertices[indices[triangle]], vertices[indices[triangle + 1]], vertices[indices[triangle + 2]]]
-			var twice_area: float = (p[1] - p[0]).cross(p[2] - p[0]).length()
+		for t in tri_count:
+			var base := t * 3
+			var i0 := indices[base]
+			var i1 := indices[base + 1]
+			var i2 := indices[base + 2]
+			var p0 := vertices[i0]
+			var p1 := vertices[i1]
+			var p2 := vertices[i2]
+			var q0 := qverts[i0]
+			var q1 := qverts[i1]
+			var q2 := qverts[i2]
+			var twice_area: float = (p1 - p0).cross(p2 - p0).length()
+			var tri_normal := normals[t]
 			var mask := 0
-			var heights := Vector3.ZERO
-			for edge in 3:
-				var a: Vector3 = p[(edge + 1) % 3]
-				var b: Vector3 = p[(edge + 2) % 3]
-				heights[edge] = twice_area / maxf(a.distance_to(b), 0.000001)
-				var adjacent: Array = edges[_edge_key(a, b)]
-				var seam := adjacent.size() == 1
-				for normal: Vector3 in adjacent:
-					# Coplanar diagonals and shallow (<10 degree) tessellation
-					# edges are not emphasized as structural crystal joints.
-					if normal.dot(normals[int(float(triangle) / 3.0)]) < 0.985:
-						seam = true
-				if seam:
-					mask |= 1 << edge
-					active_edges += 1
-				else:
-					hidden_edges += 1
-			for corner in 3:
-				custom.append(heights.x if corner == 0 else 0.0)
-				custom.append(heights.y if corner == 1 else 0.0)
-				custom.append(heights.z if corner == 2 else 0.0)
-				custom.append(float(mask))
+			var h0 := twice_area / maxf(p1.distance_to(p2), 0.000001)
+			var h1 := twice_area / maxf(p2.distance_to(p0), 0.000001)
+			var h2 := twice_area / maxf(p0.distance_to(p1), 0.000001)
+			if _is_seam_edge(edges, q1, q2, tri_normal):
+				mask |= 1
+				active_edges += 1
+			else:
+				hidden_edges += 1
+			if _is_seam_edge(edges, q2, q0, tri_normal):
+				mask |= 2
+				active_edges += 1
+			else:
+				hidden_edges += 1
+			if _is_seam_edge(edges, q0, q1, tri_normal):
+				mask |= 4
+				active_edges += 1
+			else:
+				hidden_edges += 1
+			var fmask := float(mask)
+			var out_base := base * 4
+			custom[out_base] = h0
+			custom[out_base + 1] = 0.0
+			custom[out_base + 2] = 0.0
+			custom[out_base + 3] = fmask
+			custom[out_base + 4] = 0.0
+			custom[out_base + 5] = h1
+			custom[out_base + 6] = 0.0
+			custom[out_base + 7] = fmask
+			custom[out_base + 8] = 0.0
+			custom[out_base + 9] = 0.0
+			custom[out_base + 10] = h2
+			custom[out_base + 11] = fmask
 		var result := arrays.duplicate()
 		var eight_weights := (source.surface_get_format(surface) & Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS) != 0
 		for attribute in [Mesh.ARRAY_VERTEX, Mesh.ARRAY_NORMAL, Mesh.ARRAY_TANGENT,
@@ -89,18 +126,62 @@ static func with_seam_attributes(source: ArrayMesh) -> ArrayMesh:
 	return derived
 
 
+static func _record_edge(edges: Dictionary, a: Vector3i, b: Vector3i, normal: Vector3) -> void:
+	var first := a
+	var second := b
+	if _vec3i_less(b, a):
+		first = b
+		second = a
+	var bucket: Dictionary
+	if edges.has(first):
+		bucket = edges[first]
+	else:
+		bucket = {}
+		edges[first] = bucket
+	if bucket.has(second):
+		(bucket[second] as Array).append(normal)
+	else:
+		bucket[second] = [normal]
+
+
+static func _is_seam_edge(edges: Dictionary, a: Vector3i, b: Vector3i, tri_normal: Vector3) -> bool:
+	var first := a
+	var second := b
+	if _vec3i_less(b, a):
+		first = b
+		second = a
+	var adjacent: Array = (edges[first] as Dictionary)[second]
+	if adjacent.size() == 1:
+		return true
+	for normal: Vector3 in adjacent:
+		# Coplanar diagonals and shallow (<10 degree) tessellation
+		# edges are not emphasized as structural crystal joints.
+		if normal.dot(tri_normal) < 0.985:
+			return true
+	return false
+
+
+static func _vec3i_less(a: Vector3i, b: Vector3i) -> bool:
+	if a.x != b.x:
+		return a.x < b.x
+	if a.y != b.y:
+		return a.y < b.y
+	return a.z < b.z
+
+
 static func _expand_attribute(original: Variant, indices: PackedInt32Array, stride: int) -> Variant:
 	if original == null or original.is_empty():
 		return original
 	var expanded = original.duplicate()
-	expanded.clear()
-	for index in indices:
-		for component in stride:
-			expanded.append(original[index * stride + component])
+	var count := indices.size()
+	expanded.resize(count * stride)
+	if stride == 1:
+		for i in count:
+			expanded[i] = original[indices[i]]
+	else:
+		for i in count:
+			var src := indices[i] * stride
+			var dst := i * stride
+			for component in stride:
+				expanded[dst + component] = original[src + component]
 	return expanded
-
-
-static func _edge_key(a: Vector3, b: Vector3) -> String:
-	var first := "%d,%d,%d" % [roundi(a.x * 100000), roundi(a.y * 100000), roundi(a.z * 100000)]
-	var second := "%d,%d,%d" % [roundi(b.x * 100000), roundi(b.y * 100000), roundi(b.z * 100000)]
-	return first + ":" + second if first < second else second + ":" + first

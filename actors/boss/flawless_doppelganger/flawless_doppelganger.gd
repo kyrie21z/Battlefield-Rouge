@@ -81,10 +81,10 @@ const MINION_SPAWN_MIN_PLAYER_DISTANCE := 4.2
 const MINION_SPAWN_DISTANCE_STEPS: Array[float] = [7.6, 6.2, 9.0]
 const MINION_REALM_KEYS: Array[StringName] = [&"sloth", &"fear", &"wrath", &"sorrow"]
 const MINION_REALM_SCENES := {
-	0: "res://actors/enemy/sloth/sloth_realm_enemy.tscn",
-	1: "res://actors/enemy/fear/fear_realm_enemy.tscn",
-	2: "res://actors/enemy/wrath/wrath_realm_enemy.tscn",
-	3: "res://actors/enemy/sorrow/sorrow_realm_enemy.tscn",
+	0: preload("res://actors/enemy/sloth/sloth_realm_enemy.tscn"),
+	1: preload("res://actors/enemy/fear/fear_realm_enemy.tscn"),
+	2: preload("res://actors/enemy/wrath/wrath_realm_enemy.tscn"),
+	3: preload("res://actors/enemy/sorrow/sorrow_realm_enemy.tscn"),
 }
 ## 每个领域只选不依赖领域地形机关、能在终局回廊独立作战的变体。
 const MINION_REALM_VARIANTS := {
@@ -916,7 +916,7 @@ func summon_realm_minion(sin: int) -> Enemy:
 	var parent_node := get_parent()
 	if parent_node == null or not parent_node.is_inside_tree():
 		return null
-	var scene := load(str(MINION_REALM_SCENES[sin])) as PackedScene
+	var scene := MINION_REALM_SCENES[sin] as PackedScene
 	if scene == null:
 		return null
 	_ensure_minion_nav_region(parent_node)

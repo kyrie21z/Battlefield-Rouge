@@ -18,7 +18,7 @@ static func prepare_shapes() -> void:
 		return
 	for i in SlothShatter._templates.size():
 		if not _hulls.has(i):
-			_hulls[i] = (SlothShatter._templates[i].mesh as Mesh).create_convex_shape()
+			_hulls[i] = (SlothShatter._templates[i].mesh as Mesh).create_convex_shape(false, false)
 
 static func prepare_for(visual: Node3D, source: ShaderMaterial) -> SorrowShatter:
 	var existing := visual.get_meta(SORROW_RESERVE_KEY) as SorrowShatter if visual.has_meta(SORROW_RESERVE_KEY) else null

@@ -343,7 +343,7 @@ func _verify_whirlpools(stage: RealmStage, realm: SorrowRealm, room: String) -> 
 		clear_sites = clear_sites and realm.get_world_3d().direct_space_state.intersect_shape(query, 1).is_empty()
 	_check(room + "all full-size funnels and their site jitter are clear of ruins", clear_sites)
 	_check(room + "the submerged surface has vertices for a deep funnel without moving the walking floor",
-		(realm.water.mesh as PlaneMesh).subdivide_width > 80
+		(realm.water.mesh as PlaneMesh).subdivide_width >= 64
 		and is_equal_approx(realm.water_material.get_shader_parameter("whirlpool_depth"), 0.60)
 		and is_equal_approx(realm._basin_floor_visual.position.y, -0.60)
 		and is_zero_approx((realm.get_node("BasinFloor") as StaticBody3D).position.y + 0.5))

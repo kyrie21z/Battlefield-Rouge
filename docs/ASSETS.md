@@ -721,3 +721,12 @@ Boss复用已登记原始24骨晶体人形、手枪/短刃与56预切碎片，�
 | --- | --- | :---: | --- |
 | `assets/audio/crown/dynamic/defeated_sloth.wav` | Sloth（怠惰） | 5.580s | `f05d736ea097a8a41e6e6b141f469aa990b0ff1d8c625290c51ba4a965f0ef9e` |
 | `assets/audio/crown/dynamic/defeated_wrath.wav` | Wrath（暴怒） | 5.420s | `6a128f448aaeede4239d35abd374bff7fe6ea83e89c0d65b3a8ba58aaae3bc3a` |
+
+## 2026-12-24 游戏主图标（戴皇冠无面晶体人头 `B_bust_clean`）
+
+游戏应用图标（`icon.png`）与 Windows 原生多尺寸图标（`icon.ico`）由 Google AI Studio **`gemini-nano-banana-3`** 生成（`1:1`、`2K` 原图经 Lanczos 无损重采样导出）。造型基于团队原创方案 B 徽章（戴哑光暖金 3 尖皇冠的无面冷银冰晶人头胸像）与本项目主角晶体色阶参考制作，完全原创、无任何第三方 IP 侵权素材；沿用项目许可，不标为 CC0。根目录旧 `icon.svg` / `icon.svg.import` 暂保留以兼容 `prototypes/sloth_enemy_reserve/overlay/project.godot`。
+
+| 文件 | 规格 | SHA-256 |
+| --- | --- | --- |
+| `icon.png` | `1024×1024` RGBA PNG（`config/icon`） | `99003be400233aa505015050469fe81a322b82f86bac8a0abea13cd73c09e27a` |
+| `icon.ico` | 6 档 32-bit BMP ICO：`16 / 32 / 48 / 64 / 128 / 256 px`（`config/windows_native_icon`） | `5e78a265608af165c6095c90153275ae83fe3f01a6d9307acc3fbe32835d1bce` |

@@ -1,8 +1,9 @@
 # Offline Mandarin voice assets
 
-The 24 WAV files are synthesized offline from this project's original dialogue:
-- **18 Crown (Pride) clips** (`opening/{wake,care,obstacle,better,invitation}`, `dynamic/*` including per-boss settlement clips `defeated_sloth`/`defeated_wrath`, `climax/crown_breakdown`): synthesized with unmodified `openbmb/VoxCPM2` (Apache-2.0) using an original Voice Design anchor (`quiet_01`, seed `107`, not a clone of any named person) and stage-specific style instructions, resampled to 24 kHz mono PCM16 WAV (peak `0.92`, `120/180 ms` clean ends).
-- **6 non-Crown clips** (`opening/interview` and the 5 player inner-voice climax lines): retained from the unmodified official `hexgrad/Kokoro-82M-v1.1-zh` model (`zm_010`, Apache-2.0).
+The active runtime voice set consists of **19 WAV files** synthesized offline from this project's original dialogue with unmodified `openbmb/VoxCPM2` (Apache-2.0), resampled to 24 kHz mono PCM16 WAV (peak `0.92`, `120/180 ms` clean ends):
+- **18 Crown (Pride) clips** (`opening/{wake,care,obstacle,better,invitation}`, `dynamic/*` including per-boss settlement clips `defeated_sloth`/`defeated_wrath`, `climax/crown_breakdown`): cloned from original Voice Design anchor `quiet_01` (seed `107`, not a clone of any named person) with stage-specific style instructions.
+- **1 opening interviewer clip** (`opening/interview.wav`): synthesized from original Voice Design `interviewer_01` (seed `3103`, calm detached senior interviewer, not a clone of any named person; replaces the previous Kokoro `zm_010` placeholder).
+- **Retired protagonist climax voice clips** (5 `issue: 149` lines): protagonist inner monologue in `BodyReassembly` is now presented as silent typewriter subtitles (`visible_characters` reveal + natural reading hold) so the player's own voice is not over-defined; `assets/audio/climax/{slumber,fear,spite,sorrow,acceptance}.wav` are no longer loaded at runtime or verified in `voice_assets_manifest.json`.
 
 ## Sources and rights
 

@@ -25,6 +25,11 @@ func _run() -> void:
 			return
 		selected_issue = int(value)
 	var clips: Array = manifest.clips.filter(func(entry:Dictionary):return selected_issue == 0 or int(entry.issue) == selected_issue)
+	if selected_issue == 149 and clips.is_empty():
+		print("VOICE SCOPE: issue 149, 0 clips (protagonist climax lines are silent typewriter subtitles)")
+		print("VOICE ASSETS: 0 checks, 0 failed")
+		quit(0)
+		return
 	if clips.is_empty():
 		push_error("No voice clips match the requested issue")
 		quit(2)

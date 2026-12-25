@@ -53,22 +53,25 @@ func _ready() -> void:
 	check("100ms active vacuum releases before one stereo shatter", not sound.vacuum.active and not AudioServer.is_bus_mute(0) and sound.cue_counts.get(&"shatter",0) == 1 and sound.impact.stream.stereo)
 	sequence.set_process(false)
 	sequence._process(1.1)
-	check("first real line is left and keeps original Chinese WAV", sound.played_lines == [0] and is_equal_approx(sound.panner.pan, ClimaxAudio.PANS[0]) and sound.voice.stream == load("res://assets/audio/climax/slumber.wav"))
-	for i in range(1,5):
-		sequence._process(20.0)
-		check("line %d has authored pan and exact duration" % i, sound.played_lines.back() == i and is_equal_approx(sound.panner.pan, ClimaxAudio.PANS[i]) and is_equal_approx(sequence._line_left, sound.line_duration(i)))
-	var position_before := sound.voice.get_playback_position()
+	check("first silent protagonist line starts typewriter reveal without playing voice audio", sequence.spoken == [0] and sequence._subtitle.text == BodyReassembly.LINES[0] and sequence._subtitle.visible_characters == 0 and AudioServer.bus_count == baseline_buses)
+	sequence._process(0.6)
+	var mid_chars := sequence._subtitle.visible_characters
+	check("typewriter advances smoothly over line elapsed time", mid_chars > 0 and mid_chars < BodyReassembly.LINES[0].length())
+	var elapsed_before_pause := sequence._line_elapsed
 	get_tree().paused = true
-	await get_tree().create_timer(0.09,true).timeout
-	check("pause also freezes cry playback", absf(sound.voice.get_playback_position()-position_before)<0.04)
+	await get_tree().create_timer(0.09, true).timeout
+	check("pause freezes silent subtitle reveal progress", is_equal_approx(sequence._line_elapsed, elapsed_before_pause) and sequence._subtitle.visible_characters == mid_chars)
 	get_tree().paused = false
+	for i in range(1, 5):
+		sequence._process(20.0)
+		check("line %d advances silently with natural reading duration" % i, sequence.spoken.back() == i and sequence._subtitle.text == BodyReassembly.LINES[i] and is_equal_approx(sequence._line_left, BodyReassembly.line_duration(i)))
 	sequence._process(20.0)
-	check("real REBUILD starts golden liquid resonance", sequence.phase == BodyReassembly.Phase.REBUILD and sound.flow.playing and not sound.voice.playing)
+	check("real REBUILD starts golden liquid resonance and clears cry subtitle", sequence.phase == BodyReassembly.Phase.REBUILD and sound.flow.playing and sequence._subtitle.text.is_empty())
 	for i in 4: sound._process(0.8)
 	check("reassembly plays four original warm piano single notes", sound.cue_counts.get(&"piano",0) == 4 and sound.piano.all(func(v): return v.stream is AudioStreamWAV))
 	sequence._process(3.2)
 	sequence._process(1.6)
-	check("full sequence completes with ordered five voices", sequence.phase == BodyReassembly.Phase.COMPLETE and sound.played_lines == [0,1,2,3,4])
+	check("full sequence completes with ordered five silent lines", sequence.phase == BodyReassembly.Phase.COMPLETE and sequence.spoken == [0,1,2,3,4])
 	corridor.free()
 	await frames(2)
 	check("scene exit removes all owned audio buses", AudioServer.bus_count == baseline_buses)

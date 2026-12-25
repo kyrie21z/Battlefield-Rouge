@@ -35,9 +35,21 @@ func _ready()->void:
 	check("pause also freezes shard shader time",is_equal_approx(shard_time,sequence.seam_materials[0].get_shader_parameter("visual_time")))
 	get_tree().paused=false
 	var timeout:=0
+	var saw_typing_progress:=false
+	var saw_full_reveal:=false
+	var prev_chars:=-1
 	while sequence.phase!=BodyReassembly.Phase.COMPLETE and timeout<2700:
 		await frames(1)
 		timeout+=1
+		if sequence.phase==BodyReassembly.Phase.CRIES and sequence._line_index==0:
+			var vc:=sequence._subtitle.visible_characters
+			if vc>0 and vc<BodyReassembly.LINES[0].length():
+				if prev_chars>=0 and vc>prev_chars:saw_typing_progress=true
+				prev_chars=vc
+			elif vc==BodyReassembly.LINES[0].length():
+				saw_full_reveal=true
+	check("silent protagonist subtitles reveal character-by-character and reach full text",saw_typing_progress and saw_full_reveal)
+	check("all five silent subtitle durations fall in natural reading window",range(BodyReassembly.LINES.size()).all(func(i):var d:=BodyReassembly.line_duration(i);return d>=3.2 and d<=4.8))
 	check("four cries and self acceptance play in order",sequence.spoken==[0,1,2,3,4])
 	check("sequence completes and returns player movement",sequence.phase==BodyReassembly.Phase.COMPLETE and player.process_mode!=Node.PROCESS_MODE_DISABLED)
 	check("reassembled body is real original skinned geometry",player.get_node("ShadowBody").visible and player.get_meta("kintsugi_complete",false))

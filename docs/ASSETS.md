@@ -741,3 +741,12 @@ Boss复用已登记原始24骨晶体人形、手枪/短刃与56预切碎片，�
 | --- | --- | --- |
 | `icon.png` | `1024×1024` RGBA PNG（`config/icon`） | `99003be400233aa505015050469fe81a322b82f86bac8a0abea13cd73c09e27a` |
 | `icon.ico` | 6 档 32-bit BMP ICO：`16 / 32 / 48 / 64 / 128 / 256 px`（`config/windows_native_icon`） | `5e78a265608af165c6095c90153275ae83fe3f01a6d9307acc3fbe32835d1bce` |
+
+## 2026-12-25 终局主角心声改纯无声逐字字幕与开场面试官 VoxCPM2 替换
+
+1. **终局 5 句主角心声改纯无声逐字字幕**：`BodyReassembly` 不再播放原 Kokoro `zm_010` 男声（`assets/audio/climax/{slumber,fear,spite,sorrow,acceptance}.wav` 已从运行时加载与 `voice_assets_manifest.json` 校验项移除），改为逐字浮现（`visible_characters` 按自然停顿推进）+ 合理阅读停留时长，与皇冠 `crown_breakdown.wav`（4.140s）形成“皇冠有声 vs 主角无声”的心理反差。
+2. **开场面试官替换**：`assets/audio/crown/opening/interview.wav` 由开源模型 **`openbmb/VoxCPM2`**（Apache-2.0 许可）离线纯文本 Voice Design 原创合成（候选 `interviewer_01`，seed `3103`，沉稳疏离资深面试官，非任何真人或商业角色克隆；48 kHz 源母带 SHA-256：`e495cd1c85db2cae608947101b6309c571b76e0996ec7ab669bdb74aad28b0e3`），无损降采导出 `24 kHz / 单声道 / PCM16 WAV`（峰值归一化 `0.92`、0 削波、首尾 `120/180 ms` 静音留白），同步登记于 [`tools/cinematic/voice_assets_manifest.json`](../tools/cinematic/voice_assets_manifest.json)。仅分发生成 WAV，不分发模型权重，不标为 CC0。备选 `interviewer_02`（seed `3202`，时长 `5.420s`，SHA-256：`32bdce95df6ae10d1808782966e3d10715d8d290f07b9a3fbdea3366f2ea92e0`）记录于清单供后续按需替换。
+
+| 文件 | 来源 / 候选 | 时长 | SHA-256 |
+| --- | --- | :---: | --- |
+| `assets/audio/crown/opening/interview.wav` | `openbmb/VoxCPM2` · `interviewer_01` (`seed=3103`) | 6.540s | `6e7949535c18d73a70862dd917f846c771dffa5e28ae8a745b867b972bf1458c` |

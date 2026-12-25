@@ -146,7 +146,11 @@ func _ready() -> void:
 		"phase=%d pose=%s w=%s m=%s frac=%d shards=%d" % [seq.phase, str(body_pose.active), str(player.weapon.visible), str(player.melee.visible), frac.fracture_level, vis_shards]
 	)
 
-	# 4. Post-kintsugi revival in final Boss stage must restore Kintsugi instead of fracture level 3.
+	# 4. Post-kintsugi revival in final Boss stage must restore Kintsugi instead of fracture level 3,
+	# and keep the detached Pride crown + glare layer hidden through SOLIDIFY and completion.
+	var crown := player.get_node("CrownVoiceSystem") as CrownVoiceSystem
+	crown.set_fracture_level(4)
+	crown.set_cinematic_hidden(true)
 	corridor._start_revive_cinematic(&"combat")
 	await _frames(2)
 	var revive: PlayerReviveSequence = corridor.revive_sequence
@@ -156,9 +160,11 @@ func _ready() -> void:
 		revive.shatter._physics_process(1.2)
 		revive.shatter._physics_process(0.6)
 		await _frames(2)
+	var crown_hidden_in_solidify := false
 	if is_instance_valid(revive) and is_instance_valid(revive.reassembly):
 		revive.reassembly._physics_process(0.4)
 		revive.reassembly._physics_process(1.3)
+		crown_hidden_in_solidify = not crown.visible and not crown.layer.visible
 		revive.reassembly._physics_process(0.5)
 		revive.reassembly._physics_process(0.8)
 		await _frames(2)
@@ -167,15 +173,22 @@ func _ready() -> void:
 		if (f.node as MeshInstance3D).visible:
 			post_revive_shards += 1
 	_check(
-		"post-kintsugi revival restores canonical Kintsugi protagonist instead of fracture level 3",
+		"post-kintsugi revival restores canonical Kintsugi protagonist and keeps detached crown hidden",
 		not is_instance_valid(corridor.revive_sequence)
 			and frac.fracture_level == 0
 			and post_revive_shards == 0
 			and body.get_node_or_null("KintsugiFlow") is KintsugiFlow
 			and _all_parts_kintsugi(frac)
 			and player.melee.visible
-			and head_mesh.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY,
-		"frac=%d shards=%d flow=%s melee=%s head=%d" % [frac.fracture_level, post_revive_shards, str(body.get_node_or_null("KintsugiFlow")), str(player.melee.visible), head_mesh.cast_shadow]
+			and head_mesh.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+			and crown_hidden_in_solidify
+			and not crown.visible
+			and not crown.layer.visible,
+		"frac=%d shards=%d flow=%s melee=%s head=%d crown_solidify=%s crown_vis=%s glare=%s" % [
+			frac.fracture_level, post_revive_shards, str(body.get_node_or_null("KintsugiFlow")),
+			str(player.melee.visible), head_mesh.cast_shadow, str(crown_hidden_in_solidify),
+			str(crown.visible), str(crown.layer.visible),
+		]
 	)
 
 	# 5. Premature _exit_tree mid-cutscene restores player controls, BodyPose, and visibility.

@@ -314,7 +314,8 @@ func _spawn_scattered_shards(fracture: BodyFracture) -> void:
 		mesh.mesh = (fragment.node as MeshInstance3D).mesh
 		for shape_idx in mesh.get_blend_shape_count():
 			mesh.set_blend_shape_value(shape_idx, (fragment.node as MeshInstance3D).get_blend_shape_value(shape_idx))
-		var mat := KintsugiFlow.make_material(REASSEMBLY_ACCENTS[idx % REASSEMBLY_ACCENTS.size()], 0.15, 0.0022)
+		var seam_w := KintsugiFlow.FOREARM_SEAM_WIDTH if String(fragment.part).begins_with("forearm_") else 0.0022
+		var mat := KintsugiFlow.make_material(REASSEMBLY_ACCENTS[idx % REASSEMBLY_ACCENTS.size()], 0.15, seam_w)
 		mesh.material_override = mat
 		mesh.transform = Transform3D(origin_xf.basis.scaled(shard_scale), origin_xf.origin)
 		add_child(mesh)
@@ -526,9 +527,10 @@ func _enter_solidify() -> void:
 	if is_instance_valid(_body):
 		_body.set_third_person_visible(true)
 		_body.show()
+	var keep_crown_hidden := is_instance_valid(_player) and bool(_player.get_meta("kintsugi_complete", false))
 	var crown := _player.get_node_or_null("CrownVoiceSystem")
 	if is_instance_valid(crown) and crown.has_method("set_cinematic_hidden"):
-		crown.call("set_cinematic_hidden", false)
+		crown.call("set_cinematic_hidden", keep_crown_hidden)
 	for piece in pieces:
 		if is_instance_valid(piece):
 			piece.hide()
@@ -561,9 +563,10 @@ func _restore_player_state() -> void:
 		_body.set_third_person_visible(false)
 		_body.show()
 	if is_instance_valid(_player):
+		var keep_crown_hidden := bool(_player.get_meta("kintsugi_complete", false))
 		var crown := _player.get_node_or_null("CrownVoiceSystem")
 		if is_instance_valid(crown) and crown.has_method("set_cinematic_hidden"):
-			crown.call("set_cinematic_hidden", false)
+			crown.call("set_cinematic_hidden", keep_crown_hidden)
 		if is_instance_valid(_player.view_camera):
 			_player.view_camera.fov = _player.base_fov
 			_player.view_camera.transform = Transform3D.IDENTITY

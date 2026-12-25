@@ -91,6 +91,7 @@ func begin()->bool:
 		_body_pose_active=_body_pose.active
 		_body_pose.active=false
 	body.settle_to_idle()
+	fracture.set_blade_grip(0.0,fracture._hand_pose)
 	if body._tree!=null:
 		body._tree.set("parameters/upper/blend_amount",0.0)
 		body._tree.advance(0.0)

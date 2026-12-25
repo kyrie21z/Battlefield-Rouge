@@ -73,7 +73,7 @@ func _ready()->void:
 	soundscape.setup(self,player)
 	add_child(soundscape)
 	var layer:=CanvasLayer.new()
-	layer.layer=40
+	layer.layer=25
 	add_child(layer)
 	_blackout=ColorRect.new()
 	_blackout.color=Color(BLACKOUT_COLOR.r,BLACKOUT_COLOR.g,BLACKOUT_COLOR.b,0.0)

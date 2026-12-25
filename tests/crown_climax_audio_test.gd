@@ -53,7 +53,7 @@ func _ready() -> void:
 	check("100ms active vacuum releases before one stereo shatter", not sound.vacuum.active and not AudioServer.is_bus_mute(0) and sound.cue_counts.get(&"shatter",0) == 1 and sound.impact.stream.stereo)
 	sequence.set_process(false)
 	sequence._process(1.1)
-	check("first silent protagonist line starts typewriter reveal without playing voice audio", sequence.spoken == [0] and sequence._subtitle.text == BodyReassembly.LINES[0] and sequence._subtitle.visible_characters == 0 and AudioServer.bus_count == baseline_buses)
+	check("first silent protagonist line starts typewriter reveal on full blackout without playing voice audio", sequence.spoken == [0] and is_equal_approx(sequence.blackout_alpha(), 1.0) and sequence._subtitle.text == BodyReassembly.LINES[0] and sequence._subtitle.visible_characters == 0 and AudioServer.bus_count == baseline_buses and not sound.flow.playing)
 	sequence._process(0.6)
 	var mid_chars := sequence._subtitle.visible_characters
 	check("typewriter advances smoothly over line elapsed time", mid_chars > 0 and mid_chars < BodyReassembly.LINES[0].length())
@@ -64,9 +64,11 @@ func _ready() -> void:
 	get_tree().paused = false
 	for i in range(1, 5):
 		sequence._process(20.0)
-		check("line %d advances silently with natural reading duration" % i, sequence.spoken.back() == i and sequence._subtitle.text == BodyReassembly.LINES[i] and is_equal_approx(sequence._line_left, BodyReassembly.line_duration(i)))
+		check("line %d advances silently on blackout with natural reading duration" % i, sequence.spoken.back() == i and is_equal_approx(sequence.blackout_alpha(), 1.0) and sequence._subtitle.text == BodyReassembly.LINES[i] and is_equal_approx(sequence._line_left, BodyReassembly.line_duration(i)) and not sound.flow.playing)
 	sequence._process(20.0)
-	check("real REBUILD starts golden liquid resonance and clears cry subtitle", sequence.phase == BodyReassembly.Phase.REBUILD and sound.flow.playing and sequence._subtitle.text.is_empty())
+	check("acceptance end starts blackout fade-out before gold_flow or REBUILD triggers", sequence.phase == BodyReassembly.Phase.CRIES and sequence._fading_out_blackout and sequence._subtitle.text.is_empty() and not sound.flow.playing)
+	sequence._process(BodyReassembly.BLACKOUT_FADE_OUT + 0.05)
+	check("blackout completion enters REBUILD and starts golden liquid resonance", sequence.phase == BodyReassembly.Phase.REBUILD and is_zero_approx(sequence.blackout_alpha()) and sound.flow.playing and sequence._subtitle.text.is_empty())
 	for i in 4: sound._process(0.8)
 	check("reassembly plays four original warm piano single notes", sound.cue_counts.get(&"piano",0) == 4 and sound.piano.all(func(v): return v.stream is AudioStreamWAV))
 	sequence._process(3.2)

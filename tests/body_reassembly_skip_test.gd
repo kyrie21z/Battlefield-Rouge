@@ -30,9 +30,15 @@ func _ready()->void:
 	while not (sequence.phase==BodyReassembly.Phase.CRIES and sequence._line_index>=0) and timeout<400:
 		await frames(1)
 		timeout+=1
-	check("first silent cry subtitle is typing before the skip",sequence.phase==BodyReassembly.Phase.CRIES and sequence.spoken==[0] and sequence._subtitle.text==BodyReassembly.LINES[0] and sequence._subtitle.visible_characters>=0 and sequence._subtitle.visible_characters<BodyReassembly.LINES[0].length() and sequence.skip_button.visible)
+	check("first silent cry subtitle is typing on full blackout before the skip",sequence.phase==BodyReassembly.Phase.CRIES and sequence.spoken==[0] and is_equal_approx(sequence.blackout_alpha(),1.0) and sequence._subtitle.text==BodyReassembly.LINES[0] and sequence._subtitle.visible_characters>=0 and sequence._subtitle.visible_characters<BodyReassembly.LINES[0].length() and sequence.skip_button.visible)
+	var blackout_layer:=(sequence._blackout.get_parent() as CanvasLayer).layer
+	var pause_layer:=(corridor.pause_menu.get_parent() as CanvasLayer).layer
+	check("blackout canvas layer stays below corridor PauseMenu so ESC pause is never occluded",blackout_layer<pause_layer,"blackout=%d pause=%d"%[blackout_layer,pause_layer])
+	check("opening corridor PauseMenu during black-screen monologue pauses cleanly and closes back",corridor.pause_menu.try_open() and get_tree().paused and corridor.pause_menu.visible)
+	corridor.pause_menu.close()
+	check("closing corridor PauseMenu resumes black-screen monologue",not get_tree().paused and not corridor.pause_menu.visible)
 	sequence.skip_button.pressed.emit()
-	check("pressing skip ends remaining dialogue and starts rebuilding at once",sequence.phase==BodyReassembly.Phase.REBUILD and sequence.spoken==[0] and sequence.pieces.size()==56 and not sequence.skip_button.visible and sequence._subtitle.text.is_empty() and sequence._subtitle.visible_characters==-1 and sequence.soundscape.flow.playing)
+	check("pressing skip clears blackout, ends remaining dialogue and starts rebuilding at once",sequence.phase==BodyReassembly.Phase.REBUILD and is_zero_approx(sequence.blackout_alpha()) and sequence.spoken==[0] and sequence.pieces.size()==56 and not sequence.skip_button.visible and sequence._subtitle.text.is_empty() and sequence._subtitle.visible_characters==-1 and sequence.soundscape.flow.playing)
 	check("skipping again during rebuild is rejected",not sequence.skip_dialogue())
 	check("rebuild still keeps frozen shards and four colored lights",sequence.pieces.all(func(piece):return piece.freeze and piece.collision_mask==0) and sequence._lights.size()==4)
 	timeout=0
@@ -47,6 +53,22 @@ func _ready()->void:
 	sequence._process(3.0)
 	check("acceptance subtitle clears after skipping",sequence._subtitle.text.is_empty())
 	corridor.free()
+	await frames(3)
+	var fade_corridor:=preload("res://levels/climax/threshold_corridor.tscn").instantiate()
+	add_child(fade_corridor)
+	var fp:Player=fade_corridor.player
+	fp.fragments.restore([0,1,2,3])
+	fp.fragments.configure_deprivation([0,1,2,3])
+	fp.get_node("ShadowBody").set_fracture_level(4)
+	await frames(2)
+	var fade_seq:BodyReassembly=fade_corridor.reassembly
+	fade_seq.begin()
+	fade_seq.set_process(false)
+	fade_seq._process(1.1)
+	for _k in 5:fade_seq._process(20.0)
+	fade_seq._process(0.25)
+	check("skipping during blackout fade-out clears blackout and enters REBUILD at once",fade_seq._fading_out_blackout and fade_seq.skip_dialogue() and fade_seq.phase==BodyReassembly.Phase.REBUILD and is_zero_approx(fade_seq.blackout_alpha()) and not fade_seq._fading_out_blackout)
+	fade_corridor.free()
 	await frames(3)
 	PauseMenu.allow_headless = false
 	GameSettings.settings_path = GameSettings.DEFAULT_PATH

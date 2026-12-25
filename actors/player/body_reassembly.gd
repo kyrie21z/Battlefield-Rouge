@@ -1,6 +1,7 @@
 class_name BodyReassembly
 extends Node3D
-## Physically releases the same authored 56 shards, then reunites their poses.
+## Physically releases the same authored 56 shards, presents the silent black-screen
+## monologue, then fades back to the white corridor before reuniting the shards.
 signal phase_changed(value: int)
 signal line_started(index: int, text: String)
 signal completed
@@ -15,8 +16,16 @@ const LINES := [
 	"算了……不用再向谁证明了。就这样也没关系。",
 ]
 const CLIPS := ["slumber","fear","spite","sorrow","acceptance"]
-const LINE_HOLDS := [1.55, 1.45, 1.35, 1.55, 1.75]
-const CHAR_LEAD_IN := 0.12
+const SHATTER_FADE_START := 0.55
+const SHATTER_DURATION := 1.10
+const BLACKOUT_FADE_OUT := 0.75
+const BLACKOUT_FADE_OUT_REDUCED := 0.15
+const BLACKOUT_COLOR := Color(0.02, 0.02, 0.028, 1.0)
+const MONOLOGUE_TEXT_COLOR := Color(0.95, 0.96, 0.98, 1.0)
+const LINE_HOLDS := [1.40, 1.35, 1.25, 1.45, 2.10]
+const LINE_FADES := [0.42, 0.42, 0.42, 0.42, 0.55]
+const LINE_GAPS := [0.30, 0.30, 0.30, 0.30, 0.35]
+const CHAR_LEAD_IN := 0.14
 const CHAR_STEP_BASE := 0.085
 const CHAR_STEP_COMMA := 0.18
 const CHAR_STEP_ELLIPSIS := 0.16
@@ -33,7 +42,7 @@ var rebuild_origins: Array[Transform3D] = []
 var spoken: Array[int] = []
 var seam_materials: Array[ShaderMaterial] = []
 var soundscape: ClimaxAudio
-var _subtitle_panel: PanelContainer
+var _blackout: ColorRect
 var _subtitle: Label
 var _camera_start: Transform3D
 var _camera_low: Transform3D
@@ -42,8 +51,10 @@ var _line_index := -1
 var _line_left := 0.0
 var _line_elapsed := 0.0
 var _line_reveal_times := PackedFloat32Array()
+var _fading_out_blackout := false
+var _blackout_fade_elapsed := 0.0
 var _lights: Array[OmniLight3D] = []
-## 「跳过对话」按钮：独白播放期间可点，点了立刻进入 56 片躯体重组。
+## 「跳过对话」按钮：碎裂与黑屏独白期间可点，点了立刻退出黑幕进入 56 片躯体重组。
 var skip_button: Button
 var _mouse_released := false
 var _body_pose: SkeletonModifier3D
@@ -62,42 +73,28 @@ func _ready()->void:
 	soundscape.setup(self,player)
 	add_child(soundscape)
 	var layer:=CanvasLayer.new()
-	layer.layer=40
+	layer.layer=25
 	add_child(layer)
-	var subtitle_host:=CenterContainer.new()
-	subtitle_host.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-	subtitle_host.offset_left=72
-	subtitle_host.offset_right=-72
-	subtitle_host.offset_top=-152
-	subtitle_host.offset_bottom=-48
-	subtitle_host.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	layer.add_child(subtitle_host)
-	_subtitle_panel=PanelContainer.new()
-	_subtitle_panel.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	var panel_style:=StyleBoxFlat.new()
-	panel_style.bg_color=Color(0.05,0.05,0.07,0.76)
-	panel_style.border_color=Color(0.84,0.72,0.48,0.34)
-	panel_style.set_border_width_all(1)
-	panel_style.set_corner_radius_all(4)
-	panel_style.content_margin_left=32
-	panel_style.content_margin_right=32
-	panel_style.content_margin_top=14
-	panel_style.content_margin_bottom=14
-	_subtitle_panel.add_theme_stylebox_override("panel",panel_style)
-	_subtitle_panel.hide()
-	subtitle_host.add_child(_subtitle_panel)
+	_blackout=ColorRect.new()
+	_blackout.color=Color(BLACKOUT_COLOR.r,BLACKOUT_COLOR.g,BLACKOUT_COLOR.b,0.0)
+	_blackout.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_blackout.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	_blackout.hide()
+	layer.add_child(_blackout)
 	_subtitle=Label.new()
 	_subtitle.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	_subtitle.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+	_subtitle.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	_subtitle.visible_characters_behavior=TextServer.VC_CHARS_AFTER_SHAPING
-	_subtitle.add_theme_font_size_override("font_size",28)
-	_subtitle.add_theme_color_override("font_color",Color(0.97,0.95,0.91))
-	_subtitle.add_theme_color_override("font_outline_color",Color(0.03,0.03,0.04))
-	_subtitle.add_theme_constant_override("outline_size",3)
-	var font:=SystemFont.new()
-	font.font_names=PackedStringArray(["Microsoft YaHei","Noto Sans CJK SC"])
-	_subtitle.add_theme_font_override("font",font)
-	_subtitle_panel.add_child(_subtitle)
+	_subtitle.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	var sys_font:=SystemFont.new()
+	sys_font.font_names=PackedStringArray(["Microsoft YaHei","Noto Sans CJK SC"])
+	var spaced_font:=FontVariation.new()
+	spaced_font.base_font=sys_font
+	spaced_font.spacing_glyph=3
+	_subtitle.add_theme_font_override("font",spaced_font)
+	_apply_monologue_subtitle_layout()
+	layer.add_child(_subtitle)
 	skip_button=Button.new()
 	skip_button.text="跳过对话  ·  SKIP"
 	skip_button.custom_minimum_size=Vector2(200,44)
@@ -108,11 +105,51 @@ func _ready()->void:
 	skip_button.hide()
 	layer.add_child(skip_button)
 
+func _apply_monologue_subtitle_layout()->void:
+	if not is_instance_valid(_subtitle):return
+	_subtitle.anchor_left=0.0
+	_subtitle.anchor_right=1.0
+	_subtitle.anchor_top=0.35
+	_subtitle.anchor_bottom=0.57
+	_subtitle.offset_left=110.0
+	_subtitle.offset_right=-110.0
+	_subtitle.offset_top=0.0
+	_subtitle.offset_bottom=0.0
+	_subtitle.add_theme_font_size_override("font_size",34)
+	_subtitle.add_theme_color_override("font_color",MONOLOGUE_TEXT_COLOR)
+	_subtitle.add_theme_constant_override("outline_size",0)
+
+func _apply_complete_subtitle_layout()->void:
+	if not is_instance_valid(_subtitle):return
+	_subtitle.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	_subtitle.offset_left=96.0
+	_subtitle.offset_right=-96.0
+	_subtitle.offset_top=-145.0
+	_subtitle.offset_bottom=-55.0
+	_subtitle.add_theme_font_size_override("font_size",30)
+	_subtitle.add_theme_color_override("font_color",Color(0.97,0.95,0.92))
+	_subtitle.add_theme_color_override("font_outline_color",Color(0.05,0.04,0.03))
+	_subtitle.add_theme_constant_override("outline_size",6)
+
+func _set_blackout_alpha(alpha:float)->void:
+	if not is_instance_valid(_blackout):return
+	var clamped:=clampf(alpha,0.0,1.0)
+	_blackout.color=Color(BLACKOUT_COLOR.r,BLACKOUT_COLOR.g,BLACKOUT_COLOR.b,clamped)
+	_blackout.visible=clamped>0.001
+
+func blackout_alpha()->float:
+	if not is_instance_valid(_blackout) or not _blackout.visible:return 0.0
+	return _blackout.color.a
+
 func begin()->bool:
 	if phase!=Phase.IDLE or not is_instance_valid(player) or player.health.is_dead():return false
 	_old_mode=player.process_mode
 	_controls_locked=true
 	_head_restored=false
+	_fading_out_blackout=false
+	_blackout_fade_elapsed=0.0
+	_set_blackout_alpha(0.0)
+	_apply_monologue_subtitle_layout()
 	player.cancel_forced_movement()
 	player.process_mode=Node.PROCESS_MODE_DISABLED
 	if is_instance_valid(player.weapon):player.weapon.hide()
@@ -183,15 +220,18 @@ func begin()->bool:
 	_set_phase(Phase.SHATTER)
 	return true
 
-## 点「跳过对话」：停掉当前这句独白，丢弃剩余台词，直接进入重组动画。
+## 点「跳过对话」：清空独白、立刻退出黑屏并取消真空静音，直接进入重组动画。
 func skip_dialogue()->bool:
 	if phase!=Phase.SHATTER and phase!=Phase.CRIES:return false
 	_line_left=0.0
 	_line_elapsed=0.0
 	_line_reveal_times=PackedFloat32Array()
+	_fading_out_blackout=false
+	_blackout_fade_elapsed=0.0
+	_set_blackout_alpha(0.0)
 	_subtitle.visible_characters=-1
+	_subtitle.modulate.a=1.0
 	_subtitle.text=""
-	if is_instance_valid(_subtitle_panel):_subtitle_panel.hide()
 	if is_instance_valid(soundscape):soundscape.cancel_cry()
 	_begin_rebuild()
 	return true
@@ -200,7 +240,7 @@ func _set_phase(value:Phase)->void:
 	phase=value
 	elapsed=0.0
 	if is_instance_valid(skip_button):
-		skip_button.visible=value==Phase.SHATTER or value==Phase.CRIES
+		skip_button.visible=(value==Phase.SHATTER or (value==Phase.CRIES and not _fading_out_blackout))
 	phase_changed.emit(phase)
 
 func _process(delta:float)->void:
@@ -217,22 +257,35 @@ func _process(delta:float)->void:
 	if phase==Phase.COMPLETE:
 		var alpha:=1.0-smoothstep(0.0,2.5,elapsed)
 		_subtitle.modulate.a=alpha
-		if is_instance_valid(_subtitle_panel):
-			_subtitle_panel.modulate.a=alpha
-			if elapsed>=2.5:_subtitle_panel.hide()
 		if elapsed>=2.5:_subtitle.text=""
 		return
 	match phase:
 		Phase.SHATTER:
 			player.view_camera.global_transform=_camera_start.interpolate_with(_camera_low,smoothstep(0.0,0.85,elapsed))
-			if elapsed>=1.1:
+			if _is_reduced_motion():
+				_set_blackout_alpha(1.0 if elapsed>=0.85 else 0.0)
+			else:
+				_set_blackout_alpha(smoothstep(SHATTER_FADE_START,SHATTER_DURATION,elapsed))
+			if elapsed>=SHATTER_DURATION:
+				_set_blackout_alpha(1.0)
 				_set_phase(Phase.CRIES)
 				_next_line()
 		Phase.CRIES:
-			_line_elapsed+=delta
-			_line_left-=delta
-			_update_subtitle_reveal()
-			if _line_left<=0.0:_next_line()
+			if _fading_out_blackout:
+				_blackout_fade_elapsed+=delta
+				var fade_dur:=BLACKOUT_FADE_OUT_REDUCED if _is_reduced_motion() else BLACKOUT_FADE_OUT
+				var remain:=1.0-smoothstep(0.0,fade_dur,_blackout_fade_elapsed)
+				_set_blackout_alpha(remain)
+				if _blackout_fade_elapsed>=fade_dur:
+					_fading_out_blackout=false
+					_set_blackout_alpha(0.0)
+					_begin_rebuild()
+			else:
+				_set_blackout_alpha(1.0)
+				_line_elapsed+=delta
+				_line_left-=delta
+				_update_subtitle_reveal()
+				if _line_left<=0.0:_next_line()
 		Phase.REBUILD:
 			var progress:=smoothstep(0.0,3.2,elapsed)
 			for index in pieces.size():
@@ -274,12 +327,11 @@ func _finish()->void:
 	for light in _lights:
 		if is_instance_valid(light):light.queue_free()
 	_lights.clear()
+	_set_blackout_alpha(0.0)
+	_apply_complete_subtitle_layout()
 	_subtitle.visible_characters=-1
 	_subtitle.modulate.a=1.0
 	_subtitle.text="不再完美，但终于完整。"
-	if is_instance_valid(_subtitle_panel):
-		_subtitle_panel.modulate.a=1.0
-		_subtitle_panel.show()
 	_restore_player_presentation()
 	player.set_meta("kintsugi_complete",true)
 	if _mouse_released:
@@ -309,6 +361,7 @@ func _restore_player_presentation()->void:
 	player.process_mode=_old_mode
 
 func _begin_rebuild()->void:
+	_set_blackout_alpha(0.0)
 	if is_instance_valid(player) and is_instance_valid(player.view_camera):
 		player.view_camera.global_transform=_camera_low
 	for piece in pieces:
@@ -330,20 +383,20 @@ func _next_line()->void:
 		_line_elapsed=0.0
 		_line_reveal_times=PackedFloat32Array()
 		_subtitle.visible_characters=-1
+		_subtitle.modulate.a=1.0
 		_subtitle.text=""
-		if is_instance_valid(_subtitle_panel):_subtitle_panel.hide()
-		_begin_rebuild()
+		_fading_out_blackout=true
+		_blackout_fade_elapsed=0.0
+		if is_instance_valid(skip_button):skip_button.hide()
 		return
 	var text:String=LINES[_line_index]
 	_line_reveal_times=build_reveal_times(text)
 	_line_elapsed=0.0
 	_line_left=line_duration(_line_index)
+	_apply_monologue_subtitle_layout()
 	_subtitle.modulate.a=1.0
 	_subtitle.text=text
 	_subtitle.visible_characters=-1 if _is_reduced_motion() else 0
-	if is_instance_valid(_subtitle_panel):
-		_subtitle_panel.modulate.a=1.0
-		_subtitle_panel.show()
 	spoken.append(_line_index)
 	line_started.emit(_line_index,text)
 
@@ -353,9 +406,12 @@ func _is_reduced_motion()->bool:
 	return is_instance_valid(crown) and crown.reduced_motion
 
 func _update_subtitle_reveal()->void:
-	if not is_instance_valid(_subtitle):return
+	if not is_instance_valid(_subtitle) or _line_index<0 or _line_index>=LINES.size():return
+	var hold_end:=line_hold_end(_line_index)
+	var fade_end:=line_fade_end(_line_index)
 	if _is_reduced_motion():
 		_subtitle.visible_characters=-1
+		_subtitle.modulate.a=1.0 if _line_elapsed<hold_end else 0.0
 		return
 	var shown:=0
 	for threshold in _line_reveal_times:
@@ -364,6 +420,12 @@ func _update_subtitle_reveal()->void:
 		else:
 			break
 	_subtitle.visible_characters=shown
+	if _line_elapsed<=hold_end:
+		_subtitle.modulate.a=1.0
+	elif _line_elapsed<fade_end:
+		_subtitle.modulate.a=1.0-smoothstep(hold_end,fade_end,_line_elapsed)
+	else:
+		_subtitle.modulate.a=0.0
 
 static func char_step_seconds(ch:String)->float:
 	match ch:
@@ -382,11 +444,22 @@ static func build_reveal_times(text:String)->PackedFloat32Array:
 		times[i]=acc
 	return times
 
-static func line_duration(index:int)->float:
+static func line_reveal_end(index:int)->float:
 	if index<0 or index>=LINES.size():return 0.0
 	var times:=build_reveal_times(LINES[index])
-	var reveal:=times[times.size()-1] if not times.is_empty() else 0.0
-	return reveal+LINE_HOLDS[index]
+	return times[times.size()-1] if not times.is_empty() else 0.0
+
+static func line_hold_end(index:int)->float:
+	if index<0 or index>=LINES.size():return 0.0
+	return line_reveal_end(index)+LINE_HOLDS[index]
+
+static func line_fade_end(index:int)->float:
+	if index<0 or index>=LINES.size():return 0.0
+	return line_hold_end(index)+LINE_FADES[index]
+
+static func line_duration(index:int)->float:
+	if index<0 or index>=LINES.size():return 0.0
+	return line_fade_end(index)+LINE_GAPS[index]
 
 func _exit_tree()->void:
 	_restore_player_presentation()

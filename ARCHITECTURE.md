@@ -198,4 +198,4 @@ Epic 3 的领域临时约束通过玩家持有的 `RealmPlayerEffects` 注入；
 
 `CrownVoiceDSP` 只接受真实 AudioStreamPlayer/3D 引用与发光值，为每个来源复制效果并创建独立总线。当前仅在开场 `OpeningSequence`（`ENCOUNTER` 阶段，刚进入精神世界意识模糊）安装滤镜；局内随行 `CrownVoiceSystem` 与终局 `DoppelgangerSpawn` 直接播放纯干声，并在玩家死亡时停止语音。退出恢复原发送总线并移除自有总线。
 
-`BodyReassembly` 保持原阶段/台词事件及节奏，五句主角心声改以无声逐字浮现字幕（`visible_characters` 按标点呼吸推进 + 阅读停留，`reduced_motion` 直接显示全文）呈现，不再播放主角人声；`ClimaxAudio` 订阅阶段信号，预热原创 PCM 后执行 100ms `AudioVacuum`、爆碎、重组熔金共鸣和四枚钢琴单音。AudioVacuum 的静音租约支持重叠、暂停、死亡与提前退出，原 Master 静音状态可恢复且不写 Master 音量。组件不推进剧情。最终Boss组合根通过 `setup_combat(player)` 安装通用技能音频，只有有效Stage才连接领域事件和设置；音频不读取战役单例。
+`BodyReassembly` 在 56 片晶体炸裂后先平滑淡入全屏纯黑遮罩（`#050507`，左上角保留跳过按钮），在黑幕正中偏微上以无框冰白字逐字浮现五句主角心声（逐字展开 → 阅读停留 → 柔和淡出 → 短暂静默，末句释怀延长停留，`reduced_motion` 直接显示全文），五句结束并平滑淡出黑幕回到白色回廊后，才进入 `Phase.REBUILD` 触发碎片拼合与金缮微泛金；`ClimaxAudio` 订阅阶段信号，预热原创 PCM 后执行 100ms `AudioVacuum`、爆碎，并在黑幕退去进入 `REBUILD` 时同步触发重组熔金共鸣与四枚钢琴单音。AudioVacuum 的静音租约支持重叠、暂停、死亡与提前退出，原 Master 静音状态可恢复且不写 Master 音量。组件不推进剧情。最终Boss组合根通过 `setup_combat(player)` 安装通用技能音频，只有有效Stage才连接领域事件和设置；音频不读取战役单例。

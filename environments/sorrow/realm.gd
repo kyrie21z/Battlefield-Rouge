@@ -44,7 +44,9 @@ var clock := 0.0
 var _foot_left := 0.0
 var _last_step := Vector3.INF
 const RIPPLE_CAPACITY := 32
+const RIPPLE_LIFETIME := 2.4
 var _ripples := PackedVector4Array()
+var _active_ripple_count := 0
 var _rain_motion: ShaderMaterial
 var _walkers: Dictionary = {}
 var _tears: Dictionary = {}
@@ -126,12 +128,16 @@ func _ready() -> void:
 		_basin_floor_visual.position.y = -WHIRLPOOL_DEPTH
 	water = MeshInstance3D.new()
 	water.name = "MirrorWater"
+	water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var plane := PlaneMesh.new()
 	plane.size = WHALE_BASIN.RADII*2.0 if boss_arena else size - Vector2(0.4,0.4)
 	if is_instance_valid(_court) or boss_arena:
-		plane.subdivide_width = 171 if ordinary_layout == 2 else 95
-		plane.subdivide_depth = 259 if ordinary_layout == 2 else 115
+		plane.subdivide_width = 64
+		plane.subdivide_depth = 80
 		water.extra_cull_margin = WHIRLPOOL_DEPTH
+	else:
+		plane.subdivide_width = 1
+		plane.subdivide_depth = 1
 	water.mesh = plane
 	water_material = ShaderMaterial.new()
 	water_material.shader = preload("res://environments/sorrow/water_mirror.gdshader")
@@ -145,6 +151,7 @@ func _ready() -> void:
 	for i in RIPPLE_CAPACITY:
 		_ripples.append(Vector4(0,0,-100,0))
 	water_material.set_shader_parameter("ripples",_ripples)
+	water_material.set_shader_parameter("active_ripple_count",0)
 	var preset := MonumentOptics.sorrow_style_preset("", boss_arena)
 	if _court is PROCESSION_COURT:
 		# A luminous overcast sky fills the shadowed faces, leaving the
@@ -213,7 +220,7 @@ func _ready() -> void:
 		# Sculpted cathedral apse light pouring through the drowned lancet onto the throne steps & pool axis
 		MonumentOptics.add_volumetric_shaft(
 			self, Vector3(0.0, 15.8, -44.8), Vector3(0.0, 1.2, -23.0),
-			apse_col, apse_e * 1.55, shaft_fog * 1.15, 62.0, 38.0, true
+			apse_col, apse_e * 1.55, shaft_fog * 1.15, 62.0, 38.0, false
 		)
 		MonumentOptics.add_volumetric_shaft(
 			self, Vector3(-16.5, 22.0, -14.0), Vector3(4.0, 0.0, -28.0),
@@ -231,7 +238,7 @@ func _ready() -> void:
 	else:
 		MonumentOptics.add_volumetric_shaft(
 			self, Vector3(-15.5, 19.5, -14.0), Vector3(4.0, 0.0, -2.0),
-			shaft_col, shaft_e, shaft_fog, 54.0, 36.0, true
+			shaft_col, shaft_e, shaft_fog, 54.0, 36.0, false
 		)
 		MonumentOptics.add_volumetric_shaft(
 			self, Vector3(0.0, 14.5, -28.5), Vector3(0.0, 1.2, -21.5),
@@ -641,7 +648,9 @@ func set_deprivation(active: bool) -> void:
 	if water_material != null:
 		for i in RIPPLE_CAPACITY:
 			_ripples[i] = Vector4(0,0,-100,0)
+		_active_ripple_count = 0
 		water_material.set_shader_parameter("ripples",_ripples)
+		water_material.set_shader_parameter("active_ripple_count",0)
 		water_material.set_shader_parameter("rain_enabled",not active and not boss_arena)
 	if not active:
 		_scan_existing(get_parent())
@@ -669,9 +678,40 @@ func add_ripple(point: Vector3, strength := 1.0) -> void:
 	if deprived or not is_inside_tree() or get_tree().paused or not is_over_water(point,0.42):
 		return
 	var local := to_local(point)
-	_ripples[ripple_count % RIPPLE_CAPACITY] = Vector4(local.x,local.z,clock,clampf(strength,0.1,2.0))
+	var packet := Vector4(local.x,local.z,clock,clampf(strength,0.1,2.0))
+	if _active_ripple_count < RIPPLE_CAPACITY:
+		_ripples[_active_ripple_count] = packet
+		_active_ripple_count += 1
+	else:
+		var oldest := 0
+		var oldest_born := _ripples[0].z
+		for i in range(1, RIPPLE_CAPACITY):
+			if _ripples[i].z < oldest_born:
+				oldest = i
+				oldest_born = _ripples[i].z
+		_ripples[oldest] = packet
 	ripple_count += 1
 	water_material.set_shader_parameter("ripples",_ripples)
+	water_material.set_shader_parameter("active_ripple_count",_active_ripple_count)
+
+
+func _prune_ripples() -> void:
+	if _active_ripple_count <= 0:
+		return
+	var write := 0
+	for i in _active_ripple_count:
+		var r := _ripples[i]
+		if clock - r.z < RIPPLE_LIFETIME and r.w > 0.0:
+			if write != i:
+				_ripples[write] = r
+			write += 1
+	if write == _active_ripple_count:
+		return
+	for i in range(write, _active_ripple_count):
+		_ripples[i] = Vector4(0,0,-100,0)
+	_active_ripple_count = write
+	water_material.set_shader_parameter("ripples",_ripples)
+	water_material.set_shader_parameter("active_ripple_count",_active_ripple_count)
 
 func is_over_water(point: Vector3, allowance := 0.04) -> bool:
 	var local := to_local(point)
@@ -776,6 +816,7 @@ func _physics_process(delta: float) -> void:
 	if deprived:
 		return
 	clock += delta
+	_prune_ripples()
 	_tick_whirlpools()
 	_prune_whirlpools()
 	_tick_whirlpool_hazard(delta)

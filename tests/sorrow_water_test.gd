@@ -34,7 +34,7 @@ func _run() -> void:
 	var env: Environment
 	for child in realm.get_children():
 		if child is WorldEnvironment: env = child.environment
-	check("production realm enables SSR with 128 steps",env.ssr_enabled and env.ssr_max_steps == 128 and player.view_camera.environment == env)
+	check("production realm enables SSR with configured steps",env.ssr_enabled and env.ssr_max_steps == MonumentOptics.SORROW_SSR_MAX_STEPS and player.view_camera.environment == env)
 	var collision_count := realm.find_children("*","CollisionShape3D",true,false).size()
 	var nav := stage._region.navigation_mesh.get_vertices()
 	var idle := realm.ripple_count

@@ -56,19 +56,43 @@ func setup(model: Node3D, skeleton: Skeleton3D) -> void:
 		if not PART_BONE.has(part):
 			continue
 		var material := _make_material(part)
-		var seam_mesh := SEAMS.with_seam_attributes(mesh.mesh)
 		source_meshes[part] = {"node": mesh, "material": material,
 			"bone": skeleton.find_bone(PART_BONE[part]), "visible": mesh.visible,
-			"original_mesh": mesh.mesh, "seam_mesh": seam_mesh,
-			"seam_cache": {mesh.mesh: seam_mesh},
+			"original_mesh": mesh.mesh, "seam_mesh": null,
+			"seam_cache": {},
 			"original_material": mesh.material_override, "original_overlay": mesh.material_overlay}
 	_build_fragments()
 	_skeleton.skeleton_updated.connect(_update_pose)
 	set_fracture_level(fracture_level)
 
 
+func _ensure_body_seam(entry: Dictionary) -> ArrayMesh:
+	if entry.seam_mesh != null:
+		return entry.seam_mesh as ArrayMesh
+	var original := entry.original_mesh as ArrayMesh
+	var cache: Dictionary = entry.seam_cache
+	if not cache.has(original):
+		cache[original] = SEAMS.with_seam_attributes(original)
+	entry.seam_mesh = cache[original]
+	return entry.seam_mesh as ArrayMesh
+
+
+func _ensure_fragment_seam(fragment: Dictionary) -> void:
+	var piece := fragment.node as MeshInstance3D
+	if fragment.is_hand:
+		var variant: Dictionary = fragment.armed_variant if armed else fragment.relaxed_variant
+		if variant.seam_mesh == null:
+			variant.seam_mesh = SEAMS.with_seam_attributes(variant.mesh)
+		piece.mesh = variant.seam_mesh
+		return
+	if fragment.seam_mesh == null:
+		fragment.seam_mesh = SEAMS.with_seam_attributes(fragment.original_mesh)
+	piece.mesh = fragment.seam_mesh
+
+
 func set_fracture_level(level: int) -> void:
 	fracture_level = clampi(level, 0, 4)
+	set_process(fracture_level >= 3)
 	for material in fracture_materials:
 		material.set_shader_parameter("fracture_level", fracture_level)
 	for part: String in source_meshes:
@@ -77,9 +101,23 @@ func set_fracture_level(level: int) -> void:
 		if not is_instance_valid(mesh) or not mesh.is_inside_tree():
 			continue
 		mesh.visible = entry.visible and not _uses_fragments(part)
-		mesh.mesh = entry.original_mesh if fracture_level == 0 else entry.seam_mesh
-		mesh.material_override = entry.original_material if fracture_level == 0 else entry.material
-		mesh.material_overlay = entry.original_overlay if fracture_level == 0 else null
+		if fracture_level == 0:
+			mesh.mesh = entry.original_mesh
+			mesh.material_override = entry.original_material
+			mesh.material_overlay = entry.original_overlay
+		else:
+			mesh.mesh = _ensure_body_seam(entry)
+			mesh.material_override = entry.material
+			mesh.material_overlay = null
+	if fracture_level < 3:
+		for fragment in fragments:
+			var piece := fragment.node as MeshInstance3D
+			if is_instance_valid(piece):
+				piece.visible = false
+	else:
+		for fragment in fragments:
+			if _uses_fragments(fragment.part):
+				_ensure_fragment_seam(fragment)
 	_apply_grip()
 	_update_pose()
 
@@ -96,20 +134,20 @@ func set_armed(enabled: bool) -> void:
 		var entry: Dictionary = source_meshes[part]
 		var mesh := entry.node as MeshInstance3D
 		if mesh.mesh != entry.original_mesh and mesh.mesh != entry.seam_mesh:
-			var cache: Dictionary = entry.seam_cache
-			if not cache.has(mesh.mesh):
-				cache[mesh.mesh] = SEAMS.with_seam_attributes(mesh.mesh)
 			entry.original_mesh = mesh.mesh
-			entry.seam_mesh = cache[mesh.mesh]
+			entry.seam_mesh = null
+			if fracture_level > 0:
+				_ensure_body_seam(entry)
 	for fragment in fragments:
 		if not fragment.is_hand:
 			continue
 		var variant: Dictionary = fragment.armed_variant if armed else fragment.relaxed_variant
-		if variant.seam_mesh == null:
-			variant.seam_mesh = SEAMS.with_seam_attributes(variant.mesh)
 		fragment.rest = variant.rest
 		fragment.original_mesh = variant.mesh
-		(fragment.node as MeshInstance3D).mesh = variant.seam_mesh
+		if _uses_fragments(fragment.part):
+			_ensure_fragment_seam(fragment)
+		else:
+			(fragment.node as MeshInstance3D).mesh = variant.mesh
 	if not armed:
 		_blade_weight = 0.0
 		_hand_pose = &""
@@ -150,8 +188,10 @@ func _unhandled_key_input(event: InputEvent) -> void:
 
 
 func _process(delta: float) -> void:
+	if fracture_level < 3:
+		return
 	_age += delta
-	_update_pose()
+	_update_fragments_pose()
 
 
 func _uses_fragments(part: String) -> bool:
@@ -168,18 +208,36 @@ func _update_pose() -> void:
 		return
 	if not is_instance_valid(_model) or not _model.is_inside_tree():
 		return
-	var skeleton_from_world := _skeleton.global_transform.affine_inverse()
+	var skeleton_from_world := Transform3D.IDENTITY
+	var have_inv := false
 	for part: String in source_meshes:
 		var entry: Dictionary = source_meshes[part]
-		if not is_instance_valid(entry.node) or not entry.node.is_inside_tree():
+		var mesh_node := entry.node as MeshInstance3D
+		if not is_instance_valid(mesh_node) or not mesh_node.is_inside_tree():
 			continue
+		var active_mat := mesh_node.material_override as ShaderMaterial
+		var custom_shader: bool = active_mat != null and active_mat != entry.material and active_mat != entry.original_material
+		if fracture_level == 0 and not custom_shader:
+			continue
+		if not have_inv:
+			skeleton_from_world = _skeleton.global_transform.affine_inverse()
+			have_inv = true
 		var rest := _skeleton.get_bone_global_rest(entry.bone)
 		var pose := _skeleton.get_bone_global_pose(entry.bone)
 		var rest_from_world := rest * pose.affine_inverse() * skeleton_from_world
-		(entry.material as ShaderMaterial).set_shader_parameter("rest_from_world", rest_from_world)
-		var active_mat := (entry.node as MeshInstance3D).material_override as ShaderMaterial
-		if active_mat != null and active_mat != entry.material:
+		if fracture_level > 0:
+			(entry.material as ShaderMaterial).set_shader_parameter("rest_from_world", rest_from_world)
+		if custom_shader:
 			active_mat.set_shader_parameter("rest_from_world", rest_from_world)
+	if fracture_level >= 3:
+		_update_fragments_pose()
+
+
+func _update_fragments_pose() -> void:
+	if not is_inside_tree() or not is_instance_valid(_skeleton) or not _skeleton.is_inside_tree():
+		return
+	if not is_instance_valid(_model) or not _model.is_inside_tree():
+		return
 	for fragment in fragments:
 		var piece := fragment.node as MeshInstance3D
 		if not is_instance_valid(piece) or not piece.is_inside_tree():
@@ -254,12 +312,9 @@ func _build_fragments() -> void:
 				var active := armed_variant if armed else relaxed_variant
 				rest = active.rest
 				mesh = active.mesh
-		var seam := SEAMS.with_seam_attributes(mesh)
-		if is_hand:
-			(armed_variant if armed else relaxed_variant).seam_mesh = seam
-		piece.mesh = seam
+		piece.mesh = mesh
 		fragments.append({"node": piece, "part": part, "rest": rest,
-			"original_mesh": mesh, "is_hand": is_hand,
+			"original_mesh": mesh, "seam_mesh": null, "is_hand": is_hand,
 			"armed_variant": armed_variant, "relaxed_variant": relaxed_variant,
 			"bone": bone,
 			"index": int(key.get_slice("_", key.get_slice_count("_") - 1))})

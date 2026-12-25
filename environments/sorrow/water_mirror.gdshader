@@ -14,6 +14,7 @@ uniform float hall_width = 0.;
 uniform float hall_end = 0.;
 uniform float clock = 0.0;
 uniform vec4 ripples[32]; // x/z position, birth time, strength
+uniform int active_ripple_count = 0;
 uniform bool rain_enabled = true;
 uniform float rain_strength : hint_range(0.0, 1.0) = 0.26;
 // x/z center, radius (zero for an empty slot), and birth time.
@@ -81,7 +82,8 @@ void vertex() {
 
 void fragment() {
 	vec3 waves = vec3(0.0);
-	for (int i = 0; i < 32; i++) {
+	int rcount = clamp(active_ripple_count, 0, 32);
+	for (int i = 0; i < rcount; i++) {
 		waves += ring(water_pos.xz - ripples[i].xy, clock - ripples[i].z, ripples[i].w, 2.1, 2.4);
 	}
 	if (rain_enabled) {

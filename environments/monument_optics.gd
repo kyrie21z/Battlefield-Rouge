@@ -17,6 +17,8 @@ const SORROW_LANCET_SHADER := preload("res://assets/shaders/sorrow_lancet_glass.
 
 ## Active default Sorrow architectural preset ("S1", "S2", or "S3").
 const SORROW_DEFAULT_STYLE := "S3"
+const SORROW_SSR_MAX_STEPS := 24
+const _SHARED_TEX_META_KEY := &"monument_optics_shared_textures"
 
 const PRESERVE_SHADERS := [
 	"castle_glass.gdshader",
@@ -51,6 +53,15 @@ static func _shared_textures() -> Dictionary:
 			stub = ImageTexture.create_from_image(Image.create(2, 2, false, Image.FORMAT_RGBA8))
 			_normal_ref = weakref(stub)
 		return {"normal": stub, "height": stub, "vein": stub}
+
+	var main_loop := Engine.get_main_loop()
+	var cache_host: Node = null
+	if main_loop is SceneTree and (main_loop as SceneTree).root != null:
+		cache_host = (main_loop as SceneTree).root
+		if cache_host.has_meta(_SHARED_TEX_META_KEY):
+			var cached: Variant = cache_host.get_meta(_SHARED_TEX_META_KEY)
+			if cached is Dictionary and cached.has("normal") and cached.has("height") and cached.has("vein"):
+				return cached as Dictionary
 
 	var tex_normal: NoiseTexture2D = _normal_ref.get_ref() if _normal_ref != null else null
 	if tex_normal == null:
@@ -113,7 +124,10 @@ static func _shared_textures() -> Dictionary:
 		tex_vein.noise = n_vein
 		_vein_ref = weakref(tex_vein)
 
-	return {"normal": tex_normal, "height": tex_height, "vein": tex_vein}
+	var result := {"normal": tex_normal, "height": tex_height, "vein": tex_vein}
+	if cache_host != null:
+		cache_host.set_meta(_SHARED_TEX_META_KEY, result)
+	return result
 
 static func make_stone_material(cfg: Dictionary, is_floor := false) -> ShaderMaterial:
 	var tex := _shared_textures()
@@ -262,8 +276,8 @@ static func configure_environment(env: Environment, cfg: Dictionary) -> void:
 	env.ssil_enabled = true
 	env.ssil_radius = 4.6
 	env.ssil_intensity = 0.90
-	env.ssr_enabled = cfg.get("ssr_enabled", true)
-	env.ssr_max_steps = cfg.get("ssr_max_steps", 48)
+	env.ssr_enabled = cfg.get("ssr_enabled", false)
+	env.ssr_max_steps = cfg.get("ssr_max_steps", SORROW_SSR_MAX_STEPS)
 	env.ssr_fade_in = cfg.get("ssr_fade_in", 0.15)
 	env.ssr_fade_out = cfg.get("ssr_fade_out", 2.0)
 	env.ssr_depth_tolerance = 0.25
@@ -300,16 +314,16 @@ static func apply_glow_optics(env: Environment, cfg: Dictionary = {}) -> void:
 	for i in mini(levels.size(), 7):
 		env.set_glow_level(i, float(levels[i]))
 
-static func configure_sun(sun: DirectionalLight3D, rot_deg: Vector3, color: Color, energy: float, max_dist := 120.0) -> void:
+static func configure_sun(sun: DirectionalLight3D, rot_deg: Vector3, color: Color, energy: float, max_dist := 75.0) -> void:
 	sun.rotation_degrees = rot_deg
 	sun.light_color = color
 	sun.light_energy = energy
 	sun.shadow_enabled = true
-	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
-	sun.directional_shadow_max_distance = max_dist
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	sun.directional_shadow_max_distance = minf(max_dist, 75.0)
 	sun.shadow_bias = 0.055
 	sun.shadow_normal_bias = 0.58
-	sun.light_angular_distance = 1.4
+	sun.light_angular_distance = 0.0
 
 static func add_reflection_probe(parent: Node3D, probe_size := Vector3(54.0, 26.0, 64.0), pos := Vector3(0.0, 7.5, 0.0), intensity := 1.0) -> ReflectionProbe:
 	var probe := ReflectionProbe.new()
@@ -323,7 +337,7 @@ static func add_reflection_probe(parent: Node3D, probe_size := Vector3(54.0, 26.
 	parent.add_child(probe)
 	return probe
 
-static func add_volumetric_shaft(parent: Node3D, from_pos: Vector3, target: Vector3, color: Color, energy: float, fog_energy: float, spot_range := 52.0, angle := 32.0, shadows := true) -> SpotLight3D:
+static func add_volumetric_shaft(parent: Node3D, from_pos: Vector3, target: Vector3, color: Color, energy: float, fog_energy: float, spot_range := 52.0, angle := 32.0, shadows := false) -> SpotLight3D:
 	var shaft := SpotLight3D.new()
 	shaft.name = "VolumetricShaft"
 	shaft.light_color = color
@@ -602,7 +616,7 @@ static func sorrow_style_preset(style_id: String = "", boss_arena: bool = false)
 					"ambient_light_energy": 0.92 if boss_arena else 0.88,
 					"tonemap_exposure": 1.05 if boss_arena else 1.00,
 					"glow_intensity": 0.46, "glow_bloom": 0.09, "glow_hdr_threshold": 1.08,
-					"ssr_enabled": true, "ssr_max_steps": 128, "ssr_fade_in": 0.1, "ssr_fade_out": 4.2,
+					"ssr_enabled": true, "ssr_max_steps": SORROW_SSR_MAX_STEPS, "ssr_fade_in": 0.1, "ssr_fade_out": 4.2,
 					"fog_light_color": Color("38547d"), "fog_density": 0.0046 if boss_arena else 0.0050,
 					"fog_aerial_perspective": 0.42, "fog_sky_affect": 0.22,
 					"fog_height": -2.5, "fog_height_density": 0.05,
@@ -685,7 +699,7 @@ static func sorrow_style_preset(style_id: String = "", boss_arena: bool = false)
 					"ambient_light_energy": 0.88 if boss_arena else 0.84,
 					"tonemap_exposure": 1.05 if boss_arena else 1.00,
 					"glow_intensity": 0.46, "glow_bloom": 0.09, "glow_hdr_threshold": 1.08,
-					"ssr_enabled": true, "ssr_max_steps": 128, "ssr_fade_in": 0.1, "ssr_fade_out": 4.2,
+					"ssr_enabled": true, "ssr_max_steps": SORROW_SSR_MAX_STEPS, "ssr_fade_in": 0.1, "ssr_fade_out": 4.2,
 					"fog_light_color": Color("3f5261"), "fog_density": 0.0046 if boss_arena else 0.0050,
 					"fog_aerial_perspective": 0.44, "fog_sky_affect": 0.20,
 					"fog_height": -2.5, "fog_height_density": 0.05,
@@ -768,7 +782,7 @@ static func sorrow_style_preset(style_id: String = "", boss_arena: bool = false)
 					"ambient_light_energy": 0.92 if boss_arena else 0.88,
 					"tonemap_exposure": 1.05 if boss_arena else 1.00,
 					"glow_intensity": 0.46, "glow_bloom": 0.09, "glow_hdr_threshold": 1.08,
-					"ssr_enabled": true, "ssr_max_steps": 128, "ssr_fade_in": 0.1, "ssr_fade_out": 4.2,
+					"ssr_enabled": true, "ssr_max_steps": SORROW_SSR_MAX_STEPS, "ssr_fade_in": 0.1, "ssr_fade_out": 4.2,
 					"fog_light_color": Color("4a6678"), "fog_density": 0.0046 if boss_arena else 0.0050,
 					"fog_aerial_perspective": 0.44, "fog_sky_affect": 0.22,
 					"fog_height": -2.5, "fog_height_density": 0.05,

@@ -316,7 +316,7 @@ var _lifetime := LIFETIME
 static func spawn(parent: Node, point: Vector3, normal: Vector3, headshot := false) -> Node3D:
 	if parent == null or alive >= MAX_ALIVE:
 		return null
-	var burst := load("res://weapons/effects/crystal_impact.gd").new() as CrystalImpact
+	var burst := CrystalImpact.new()
 	parent.add_child(burst)
 	burst.global_position = point + normal * 0.025
 	burst.is_headshot = headshot
@@ -334,7 +334,7 @@ static func spawn(parent: Node, point: Vector3, normal: Vector3, headshot := fal
 static func spawn_deflect(parent: Node, point: Vector3, normal: Vector3) -> Node3D:
 	if parent == null or deflect_alive >= MAX_ALIVE:
 		return null
-	var burst := load("res://weapons/effects/crystal_impact.gd").new() as CrystalImpact
+	var burst := CrystalImpact.new()
 	parent.add_child(burst)
 	burst.global_position = point + normal * 0.025
 	burst.is_deflect = true

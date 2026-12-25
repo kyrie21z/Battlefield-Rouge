@@ -30,9 +30,9 @@ func _ready()->void:
 	while not (sequence.phase==BodyReassembly.Phase.CRIES and sequence._line_index>=0) and timeout<400:
 		await frames(1)
 		timeout+=1
-	check("first silent cry subtitle is typing before the skip",sequence.phase==BodyReassembly.Phase.CRIES and sequence.spoken==[0] and sequence._subtitle.text==BodyReassembly.LINES[0] and sequence._subtitle.visible_characters>=0 and sequence._subtitle.visible_characters<BodyReassembly.LINES[0].length() and sequence.skip_button.visible)
+	check("first silent cry subtitle is typing on full blackout before the skip",sequence.phase==BodyReassembly.Phase.CRIES and sequence.spoken==[0] and is_equal_approx(sequence.blackout_alpha(),1.0) and sequence._subtitle.text==BodyReassembly.LINES[0] and sequence._subtitle.visible_characters>=0 and sequence._subtitle.visible_characters<BodyReassembly.LINES[0].length() and sequence.skip_button.visible)
 	sequence.skip_button.pressed.emit()
-	check("pressing skip ends remaining dialogue and starts rebuilding at once",sequence.phase==BodyReassembly.Phase.REBUILD and sequence.spoken==[0] and sequence.pieces.size()==56 and not sequence.skip_button.visible and sequence._subtitle.text.is_empty() and sequence._subtitle.visible_characters==-1 and sequence.soundscape.flow.playing)
+	check("pressing skip clears blackout, ends remaining dialogue and starts rebuilding at once",sequence.phase==BodyReassembly.Phase.REBUILD and is_zero_approx(sequence.blackout_alpha()) and sequence.spoken==[0] and sequence.pieces.size()==56 and not sequence.skip_button.visible and sequence._subtitle.text.is_empty() and sequence._subtitle.visible_characters==-1 and sequence.soundscape.flow.playing)
 	check("skipping again during rebuild is rejected",not sequence.skip_dialogue())
 	check("rebuild still keeps frozen shards and four colored lights",sequence.pieces.all(func(piece):return piece.freeze and piece.collision_mask==0) and sequence._lights.size()==4)
 	timeout=0

@@ -14,7 +14,8 @@ config/name="Mind Freak - Sloth Integration Draft"
 config/description="Playable Sloth integration draft: layered courtyards, crystal enemies and capture loop. Godot 4.7.2."
 run/main_scene="res://ui/game_start.tscn"
 config/features=PackedStringArray("4.7", "Forward Plus")
-config/icon="res://icon.svg"
+config/icon="res://icon.png"
+config/windows_native_icon="res://icon.ico"
 
 [autoload]
 

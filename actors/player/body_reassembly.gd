@@ -89,6 +89,7 @@ func _ready()->void:
 	_subtitle=Label.new()
 	_subtitle.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	_subtitle.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+	_subtitle.visible_characters_behavior=TextServer.VC_CHARS_AFTER_SHAPING
 	_subtitle.add_theme_font_size_override("font_size",28)
 	_subtitle.add_theme_color_override("font_color",Color(0.97,0.95,0.91))
 	_subtitle.add_theme_color_override("font_outline_color",Color(0.03,0.03,0.04))

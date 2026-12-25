@@ -50,9 +50,10 @@ phonemes, durations, peak/RMS, clipped samples and SHA-256 are in the manifest.
 
 ## Godot verification by issue
 
-Import the current checkout first. The default verifies all 24 clips after the
-complete Epic 4 stack is assembled. Individual issue prefixes can load only the
-clips belonging to that issue, so future PR assets need not exist yet:
+Import the current checkout first. The default verifies all 19 active runtime
+clips (`issue=149` protagonist climax lines are silent typewriter subtitles).
+Individual issue prefixes can load only the clips belonging to that issue, so
+future PR assets need not exist yet:
 
 ```sh
 godot --headless --path <repo> --editor --import --quit
@@ -64,16 +65,15 @@ godot --headless --path <repo> --script res://tools/cinematic/verify_voice_asset
 godot --headless --path <repo> --script res://tools/cinematic/verify_voice_assets.gd
 ```
 
-The manifest's `issue` field selects 6 / 12 / 5 / 1 clips respectively. Every
+The manifest's `issue` field selects 6 / 12 / 0 / 1 clips respectively (`--issue=149`
+reports 0 clips for the silent protagonist climax subtitles and exits 0). Every
 selected clip must import, match its declared format and duration, advance, and
 emit `finished`; missing selected files fail verification. Unknown or repeated
-selectors exit with status 2. Omitting the selector retains the full 24-clip check.
+selectors exit with status 2. Omitting the selector runs the full 19-clip check.
 
 ## Verification boundary
 
-The evidence covers nonempty finite waveform output, complete phonemized
-source lines, zero clipped samples, exact hashes, Godot resource import and
-runtime playback completion. The agent has no audio listening input in this
-session. There is no claim of human listening approval, pronunciation review,
-or professional emotional acting. Punctuation and speech speed provide
-reproducible delivery differences; listening remains an artistic review item.
+The automated checks cover nonempty finite waveform output, zero clipped samples,
+exact hashes, Godot resource import, and runtime playback completion. All 19 active
+runtime VoxCPM2 clips (18 Crown + 1 opening `interviewer_01`) have also completed
+human listening approval prior to export.

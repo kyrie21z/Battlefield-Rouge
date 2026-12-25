@@ -47,7 +47,7 @@
   "device": "cpu",
   "offline_generation": true,
   "human_listening_review": "All 19 active runtime clips (18 Pride Crown + 1 opening interviewer_01) are synthesized with openbmb/VoxCPM2 (Apache-2.0) and passed human listening review. The 5 climax protagonist inner-voice lines are silent typewriter subtitles without voice audio.",
-  "validation_scope": "Waveform, original script, hashes and in-game playback; no claim of human listening or acted emotional quality.",
+  "validation_scope": "Waveform, original script, hashes, Godot import, runtime playback completion, and human listening review for all 19 active VoxCPM2 clips.",
   "packages": {
     "kokoro": "0.9.4",
     "misaki": "0.9.4",

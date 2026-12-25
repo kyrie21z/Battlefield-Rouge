@@ -46,8 +46,8 @@
   },
   "device": "cpu",
   "offline_generation": true,
-  "human_listening_review": false,
-  "validation_scope": "Waveform, original script, hashes and in-game playback; no claim of human listening or acted emotional quality.",
+  "human_listening_review": "All 19 active runtime clips (18 Pride Crown + 1 opening interviewer_01) are synthesized with openbmb/VoxCPM2 (Apache-2.0) and passed human listening review. The 5 climax protagonist inner-voice lines are silent typewriter subtitles without voice audio.",
+  "validation_scope": "Waveform, original script, hashes, Godot import, runtime playback completion, and human listening review for all 19 active VoxCPM2 clips.",
   "packages": {
     "kokoro": "0.9.4",
     "misaki": "0.9.4",
@@ -64,24 +64,29 @@
       "issue": 147,
       "path": "assets/audio/crown/opening/interview.wav",
       "text": "请用一分钟解释，为什么我们应该选你？你的方案有什么不可替代的价值？",
-      "voice": "zm_010",
-      "speed": 0.92,
-      "seed": 14700,
+      "voice": "voxcpm2:interviewer_01",
+      "seed": 3103,
+      "control_instruction": "35岁左右的职场男性资深面试官，中低音区沉稳清晰，咬字干脆利落、嗓音克制冷静，语速平稳不疾不徐，带着礼貌而略带疏离的审视感与专业压迫感，尾音平直收束不带情绪波动",
+      "cfg_value": 2.0,
+      "source_48k_sha256": "e495cd1c85db2cae608947101b6309c571b76e0996ec7ab669bdb74aad28b0e3",
       "sample_rate": 24000,
       "channels": 1,
       "sample_width_bits": 16,
-      "frames": 182400,
-      "duration_seconds": 7.6,
-      "bytes": 364844,
-      "peak": 0.920013427734375,
-      "rms": 0.09674867242574692,
-      "nonzero_samples": 161494,
+      "frames": 156960,
+      "duration_seconds": 6.54,
+      "bytes": 313964,
+      "peak": 0.91998291015625,
+      "rms": 0.08482024818658829,
+      "nonzero_samples": 138160,
       "clipped_samples": 0,
-      "normalization_gain": 2.2882292463427896,
-      "sha256": "37b0bf581011072289b12ad35869bbd1d8561f21149a76b8582e134284ea4f9a",
-      "phonemes": [
-        "ㄑ应3/用4/ㄧ4ㄈㄣ1ㄓ中1/ㄐㄝ3ㄕ十4, 为4ㄕㄣ2ㄇㄜ5/我3ㄇㄣ5/应1ㄍㄞ1/ㄒ元2ㄋㄧ3? ㄋㄧ3/ㄉㄜ5/ㄈㄤ1ㄢ4/又3/ㄕㄣ2ㄇㄜ5/ㄅㄨ4ㄎㄜ3/ㄊㄧ4ㄉㄞ4/ㄉㄜ5/ㄐ压4ㄓ十2?"
-      ]
+      "normalization_gain": 1.0249487042184087,
+      "sha256": "6e7949535c18d73a70862dd917f846c771dffa5e28ae8a745b867b972bf1458c",
+      "alternate_candidate": {
+        "id": "interviewer_02",
+        "seed": 3202,
+        "duration_seconds": 5.42,
+        "sha256": "32bdce95df6ae10d1808782966e3d10715d8d290f07b9a3fbdea3366f2ea92e0"
+      }
     },
     {
       "issue": 147,
@@ -492,121 +497,6 @@
       "sha256": "6ba0d5e73a1761cba2bb272cc5a48b4f9aec2272ec90b4c923b598f25c047b5c"
     },
     {
-      "issue": 149,
-      "path": "assets/audio/climax/slumber.wav",
-      "text": "我想睡觉……我已经很累了。",
-      "voice": "zm_010",
-      "speed": 0.92,
-      "seed": 14717,
-      "sample_rate": 24000,
-      "channels": 1,
-      "sample_width_bits": 16,
-      "frames": 94200,
-      "duration_seconds": 3.925,
-      "bytes": 188444,
-      "peak": 0.920013427734375,
-      "rms": 0.11327815800905228,
-      "nonzero_samples": 77490,
-      "clipped_samples": 0,
-      "normalization_gain": 2.550715267682312,
-      "sha256": "b9a21c2ceccd7e0f8e4b5fe4465e9a7642e28b1a026e45195ca17e07e17e3ef6",
-      "phonemes": [
-        "我2ㄒ阳3/ㄕ为4ㄐ要4……我2ㄧ3ㄐ应1/ㄏㄣ3/ㄌㄟ4/ㄌㄜ5."
-      ]
-    },
-    {
-      "issue": 149,
-      "path": "assets/audio/climax/fear.wav",
-      "text": "我好害怕……我也需要被保护。",
-      "voice": "zm_010",
-      "speed": 0.92,
-      "seed": 14718,
-      "sample_rate": 24000,
-      "channels": 1,
-      "sample_width_bits": 16,
-      "frames": 103200,
-      "duration_seconds": 4.3,
-      "bytes": 206444,
-      "peak": 0.920013427734375,
-      "rms": 0.10278000682592392,
-      "nonzero_samples": 85632,
-      "clipped_samples": 0,
-      "normalization_gain": 2.403289254715947,
-      "sha256": "0c29e5a2a67241401922a83417e98af77d4da2fb9b1224eb6318cc3b89cd42fd",
-      "phonemes": [
-        "我2ㄏㄠ3/ㄏㄞ4ㄆㄚ4……我2ㄝ3/ㄒㄩ1要4/ㄅㄟ4/ㄅㄠ3ㄏㄨ4."
-      ]
-    },
-    {
-      "issue": 149,
-      "path": "assets/audio/climax/spite.wav",
-      "text": "我好生气！我不想再被推着走！",
-      "voice": "zm_010",
-      "speed": 1.04,
-      "seed": 14719,
-      "sample_rate": 24000,
-      "channels": 1,
-      "sample_width_bits": 16,
-      "frames": 94200,
-      "duration_seconds": 3.925,
-      "bytes": 188444,
-      "peak": 0.920013427734375,
-      "rms": 0.09659585356712341,
-      "nonzero_samples": 77530,
-      "clipped_samples": 0,
-      "normalization_gain": 2.2394409348028343,
-      "sha256": "a8df488d0d9dc479a7ad532e8f43753a878edc1fa81cedc1478366ab05b0d3c2",
-      "phonemes": [
-        "我2ㄏㄠ3/ㄕㄥ1ㄑㄧ4! 我3/ㄅㄨ4ㄒ阳3/ㄗㄞ4/ㄅㄟ4/ㄊ为1ㄓㄜ5/ㄗㄡ3!"
-      ]
-    },
-    {
-      "issue": 149,
-      "path": "assets/audio/climax/sorrow.wav",
-      "text": "我好难过……让我哭一次吧。",
-      "voice": "zm_010",
-      "speed": 0.92,
-      "seed": 14720,
-      "sample_rate": 24000,
-      "channels": 1,
-      "sample_width_bits": 16,
-      "frames": 93000,
-      "duration_seconds": 3.875,
-      "bytes": 186044,
-      "peak": 0.920013427734375,
-      "rms": 0.11148572713136673,
-      "nonzero_samples": 76197,
-      "clipped_samples": 0,
-      "normalization_gain": 2.568728282151669,
-      "sha256": "8b9ba389106621f512d9f3c53f988a69ffb0a06fd5a5002ffeab091bf509f3df",
-      "phonemes": [
-        "我2ㄏㄠ3/ㄋㄢ2ㄍ我4……ㄖㄤ4/我3/ㄎㄨ1/ㄧ2ㄘㄭ4/ㄅㄚ5."
-      ]
-    },
-    {
-      "issue": 149,
-      "path": "assets/audio/climax/acceptance.wav",
-      "text": "我不想再变得完美了。我只想做我自己！",
-      "voice": "zm_010",
-      "speed": 1.04,
-      "seed": 14721,
-      "sample_rate": 24000,
-      "channels": 1,
-      "sample_width_bits": 16,
-      "frames": 114000,
-      "duration_seconds": 4.75,
-      "bytes": 228044,
-      "peak": 0.91998291015625,
-      "rms": 0.11481048911809921,
-      "nonzero_samples": 96539,
-      "clipped_samples": 0,
-      "normalization_gain": 2.8436784449806716,
-      "sha256": "1eae27b6d41e20875e97c7127ee49e19e87611ac616873b5d2540321ed5e1487",
-      "phonemes": [
-        "我3/ㄅㄨ4ㄒ阳3/ㄗㄞ4/ㄅ言4ㄉㄜ5/万2ㄇㄟ3/ㄌㄜ5. 我3ㄓ十2ㄒ阳3/ㄗ我4/我3/ㄗㄭ4ㄐㄧ3!"
-      ]
-    },
-    {
       "issue": 150,
       "path": "assets/audio/climax/crown_breakdown.wav",
       "text": "你简直无药可救了！！",
@@ -641,5 +531,47 @@
     "anchor_seed": 107,
     "anchor_sha256": "25e3b63eeb9bc918e1bd7bc0c28032019171b5e5284266f60777cad02e363a77",
     "human_listening_review": true
-  }
+  },
+  "interviewer_voice_engine": {
+    "engine": "openbmb/VoxCPM2",
+    "license": "Apache-2.0",
+    "candidate": "interviewer_01",
+    "seed": 3103,
+    "source_48k_sha256": "e495cd1c85db2cae608947101b6309c571b76e0996ec7ab669bdb74aad28b0e3",
+    "export_24k_sha256": "6e7949535c18d73a70862dd917f846c771dffa5e28ae8a745b867b972bf1458c",
+    "duration_seconds": 6.54,
+    "note": "Original text-only Voice Design (not cloned from any named person); replaces Kokoro zm_010."
+  },
+  "retired_protagonist_climax_clips": [
+    {
+      "path": "assets/audio/climax/slumber.wav",
+      "reason": "Retired in favor of silent typewriter subtitles in BodyReassembly; no longer loaded at runtime.",
+      "previous_voice": "zm_010",
+      "previous_sha256": "b9a21c2ceccd7e0f8e4b5fe4465e9a7642e28b1a026e45195ca17e07e17e3ef6"
+    },
+    {
+      "path": "assets/audio/climax/fear.wav",
+      "reason": "Retired in favor of silent typewriter subtitles in BodyReassembly; no longer loaded at runtime.",
+      "previous_voice": "zm_010",
+      "previous_sha256": "0c29e5a2a67241401922a83417e98af77d4da2fb9b1224eb6318cc3b89cd42fd"
+    },
+    {
+      "path": "assets/audio/climax/spite.wav",
+      "reason": "Retired in favor of silent typewriter subtitles in BodyReassembly; no longer loaded at runtime.",
+      "previous_voice": "zm_010",
+      "previous_sha256": "a8df488d0d9dc479a7ad532e8f43753a878edc1fa81cedc1478366ab05b0d3c2"
+    },
+    {
+      "path": "assets/audio/climax/sorrow.wav",
+      "reason": "Retired in favor of silent typewriter subtitles in BodyReassembly; no longer loaded at runtime.",
+      "previous_voice": "zm_010",
+      "previous_sha256": "8b9ba389106621f512d9f3c53f988a69ffb0a06fd5a5002ffeab091bf509f3df"
+    },
+    {
+      "path": "assets/audio/climax/acceptance.wav",
+      "reason": "Retired in favor of silent typewriter subtitles in BodyReassembly; no longer loaded at runtime.",
+      "previous_voice": "zm_010",
+      "previous_sha256": "1eae27b6d41e20875e97c7127ee49e19e87611ac616873b5d2540321ed5e1487"
+    }
+  ]
 }

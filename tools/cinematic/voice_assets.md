@@ -1,8 +1,9 @@
 # Offline Mandarin voice assets
 
-The 24 WAV files are synthesized offline from this project's original dialogue:
-- **18 Crown (Pride) clips** (`opening/{wake,care,obstacle,better,invitation}`, `dynamic/*` including per-boss settlement clips `defeated_sloth`/`defeated_wrath`, `climax/crown_breakdown`): synthesized with unmodified `openbmb/VoxCPM2` (Apache-2.0) using an original Voice Design anchor (`quiet_01`, seed `107`, not a clone of any named person) and stage-specific style instructions, resampled to 24 kHz mono PCM16 WAV (peak `0.92`, `120/180 ms` clean ends).
-- **6 non-Crown clips** (`opening/interview` and the 5 player inner-voice climax lines): retained from the unmodified official `hexgrad/Kokoro-82M-v1.1-zh` model (`zm_010`, Apache-2.0).
+The active runtime voice set consists of **19 WAV files** synthesized offline from this project's original dialogue with unmodified `openbmb/VoxCPM2` (Apache-2.0), resampled to 24 kHz mono PCM16 WAV (peak `0.92`, `120/180 ms` clean ends):
+- **18 Crown (Pride) clips** (`opening/{wake,care,obstacle,better,invitation}`, `dynamic/*` including per-boss settlement clips `defeated_sloth`/`defeated_wrath`, `climax/crown_breakdown`): cloned from original Voice Design anchor `quiet_01` (seed `107`, not a clone of any named person) with stage-specific style instructions.
+- **1 opening interviewer clip** (`opening/interview.wav`): synthesized from original Voice Design `interviewer_01` (seed `3103`, calm detached senior interviewer, not a clone of any named person; replaces the previous Kokoro `zm_010` placeholder).
+- **Retired protagonist climax voice clips** (5 `issue: 149` lines): protagonist inner monologue in `BodyReassembly` is now presented as silent typewriter subtitles (`visible_characters` reveal + natural reading hold) so the player's own voice is not over-defined; `assets/audio/climax/{slumber,fear,spite,sorrow,acceptance}.wav` are no longer loaded at runtime or verified in `voice_assets_manifest.json`.
 
 ## Sources and rights
 
@@ -49,9 +50,10 @@ phonemes, durations, peak/RMS, clipped samples and SHA-256 are in the manifest.
 
 ## Godot verification by issue
 
-Import the current checkout first. The default verifies all 24 clips after the
-complete Epic 4 stack is assembled. Individual issue prefixes can load only the
-clips belonging to that issue, so future PR assets need not exist yet:
+Import the current checkout first. The default verifies all 19 active runtime
+clips (`issue=149` protagonist climax lines are silent typewriter subtitles).
+Individual issue prefixes can load only the clips belonging to that issue, so
+future PR assets need not exist yet:
 
 ```sh
 godot --headless --path <repo> --editor --import --quit
@@ -63,16 +65,15 @@ godot --headless --path <repo> --script res://tools/cinematic/verify_voice_asset
 godot --headless --path <repo> --script res://tools/cinematic/verify_voice_assets.gd
 ```
 
-The manifest's `issue` field selects 6 / 12 / 5 / 1 clips respectively. Every
+The manifest's `issue` field selects 6 / 12 / 0 / 1 clips respectively (`--issue=149`
+reports 0 clips for the silent protagonist climax subtitles and exits 0). Every
 selected clip must import, match its declared format and duration, advance, and
 emit `finished`; missing selected files fail verification. Unknown or repeated
-selectors exit with status 2. Omitting the selector retains the full 24-clip check.
+selectors exit with status 2. Omitting the selector runs the full 19-clip check.
 
 ## Verification boundary
 
-The evidence covers nonempty finite waveform output, complete phonemized
-source lines, zero clipped samples, exact hashes, Godot resource import and
-runtime playback completion. The agent has no audio listening input in this
-session. There is no claim of human listening approval, pronunciation review,
-or professional emotional acting. Punctuation and speech speed provide
-reproducible delivery differences; listening remains an artistic review item.
+The automated checks cover nonempty finite waveform output, zero clipped samples,
+exact hashes, Godot resource import, and runtime playback completion. All 19 active
+runtime VoxCPM2 clips (18 Crown + 1 opening `interviewer_01`) have also completed
+human listening approval prior to export.

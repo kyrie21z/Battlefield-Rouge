@@ -70,6 +70,11 @@ func walk_to_gate(stage: RealmStage) -> void:
 	var route: Array[Vector2] = []
 	var realm := stage.geometry as FearRealm
 	if realm != null:
+		if realm.broken_crossing and player.position.z > -10.2:
+			route.append_array([
+				Vector2(0, 10.25), Vector2(FearRealm.EAST_BRIDGE_X, 10.25),
+				Vector2(FearRealm.EAST_BRIDGE_X, -10.2), Vector2(0, -10.2), Vector2(0, -14.5),
+			])
 		var shift := FearRealm.REAR_EXTENSION if realm.broken_crossing else 0.0
 		route.append(Vector2(0.0, FearRealm.STAIR_END - shift - 0.6))
 	route.append(Vector2(stage.gate.position.x, stage.gate.position.z + 1.4))

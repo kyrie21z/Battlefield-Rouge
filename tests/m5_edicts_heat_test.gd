@@ -359,7 +359,7 @@ func _test_r1_p1_regressions() -> void:
 	var wrath := WRATH_1.instantiate() as RealmStage
 	wrath.campaign = true
 	wrath.depth = 0
-	wrath.room_index = 0
+	wrath.room_index = RunDirector.ROOM_BRANCH
 	wrath.skip_entry_reward = true
 	wrath.edict_snapshot = snap_h3
 	wrath.floor_timer_remaining = 0.05

@@ -354,6 +354,7 @@ func verify_escape() -> void:
 
 func verify_other_rooms() -> void:
 	room = SECOND_ROOM.instantiate() as RealmStage
+	room.room_index = RunDirector.ROOM_COMBAT_4
 	room.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(room)
 	player = room.player

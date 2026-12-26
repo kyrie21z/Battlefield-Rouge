@@ -78,7 +78,7 @@ func _room(name: String) -> void:
 	await capture(name)
 	if realm.broken_crossing:
 		check("direct crossing entry starts the bell wave", stage.current_wave() == 1
-			and stage.total_waves() == 3 and stage.enemies.size() == 5 and stage.enemies[4] is FearReaper)
+			and stage.total_waves() == 2 and stage.enemies.size() == 4 and stage.enemies[3] is FearReaper)
 		player.recover_from_fall(Vector3(-8.35, 1.66, 30.5))
 		player.aim_at(Vector3(5, 5.6, 19))
 		await capture("fear_2_loft")

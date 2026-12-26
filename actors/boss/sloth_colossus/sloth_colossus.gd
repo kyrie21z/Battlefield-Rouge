@@ -40,6 +40,7 @@ var last_attack_kind := -1
 var recovery_left := 0.0
 var defeated_once := false
 var boss_phase := 1
+var phase_shield_ratio := PHASE_SHIELD_RATIO
 var extreme_measures_rank := 0
 var extreme_measures_active := false
 var extreme_combos_triggered := 0
@@ -295,7 +296,7 @@ func _enter_phase_two() -> void:
 		return
 	boss_phase = 2
 	boss_phase_tempo_scale = EXTREME_PHASE2_TEMPO if extreme_measures_active else 1.20
-	health.max_shield = roundf(health.max_health*PHASE_SHIELD_RATIO)
+	health.max_shield = roundf(health.max_health * phase_shield_ratio)
 	health.shield_points = health.max_shield
 	health.shield_regeneration_rate = 0.0
 	health.shield_changed.emit(health.shield_points)
@@ -323,7 +324,10 @@ func _before_damage(context: Dictionary) -> void:
 		break_shell()
 
 func hibernation_shield_cap() -> float:
-	return roundf(health.max_health*PHASE_SHIELD_RATIO)
+	return roundf(health.max_health * phase_shield_ratio)
+
+func effective_hibernation_shield_rate() -> float:
+	return HIBERNATION_SHIELD_RATE * (phase_shield_ratio / PHASE_SHIELD_RATIO)
 
 func begin_hibernation() -> void:
 	hibernating = true
@@ -341,7 +345,7 @@ func regen_hibernation_shield(delta: float) -> void:
 	if health.shield_points >= cap:
 		return
 	health.max_shield = maxf(health.max_shield,cap)
-	health.regenerate_shield(minf(HIBERNATION_SHIELD_RATE*delta,cap-health.shield_points))
+	health.regenerate_shield(minf(effective_hibernation_shield_rate()*delta,cap-health.shield_points))
 
 ## A cracked shell leaves the titan slumped open, with no attack of its own.
 func break_shell() -> void:

@@ -143,7 +143,7 @@ func _verify(stage: RealmStage, realm: SorrowRealm, index: int) -> void:
 	var room := "Sorrow %d: " % (index + 1)
 	var court := realm.get_node_or_null("FloodedCourt") as Node3D
 	_check(room + "formal basin has position waves",
-		is_instance_valid(court) and stage.total_waves() == index + 2)
+		is_instance_valid(court) and stage.total_waves() == index + 1)
 	if court == null:
 		return
 	var masonry := court.find_children("*", "StaticBody3D", false, false)

@@ -9,6 +9,7 @@ enum Move { VORTEX, FISSURE, SHRAPNEL, VOLLEY, ERUPTION, RAGE_BURST }
 
 const PIERCER_SCENE := preload("res://actors/enemy/wrath/wrath_realm_enemy.tscn")
 const BASE_HEALTH := 6000.0
+const PHASE_SHIELD_RATIO := 0.15
 const BASE_RUN_SPEED := 5.6
 const PHASE2_RUN_SPEED := 7.0
 const EXTREME_PHASE2_RATIO := 0.75
@@ -76,6 +77,7 @@ var _dash_wake: MeshInstance3D
 var _dash_trail_left := 0.0
 var _rage_primed := false
 var boss_phase := 1
+var phase_shield_ratio := PHASE_SHIELD_RATIO
 var extreme_measures_rank := 0
 var extreme_measures_active := false
 var extreme_combos_triggered := 0
@@ -278,7 +280,7 @@ func _enter_phase_two() -> void:
 		return
 	boss_phase = 2
 	boss_phase_tempo_scale = EXTREME_PHASE2_TEMPO if extreme_measures_active else 1.20
-	health.max_shield = roundf(health.max_health * 0.15)
+	health.max_shield = roundf(health.max_health * phase_shield_ratio)
 	health.shield_points = health.max_shield
 	health.shield_regeneration_rate = 0.0
 	health.shield_changed.emit(health.shield_points)

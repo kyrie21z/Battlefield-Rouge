@@ -394,10 +394,8 @@ func _build_interface() -> void:
 	ui.add_child(hub_build_rail)
 	hub_build_rail.bind_hub()
 
-	hub_controls_checklist = ControlsChecklistHUD.new()
-	ui.add_child(hub_controls_checklist)
-	hub_controls_checklist.setup(player)
-	hub_controls_checklist.set_context_active(has_picked_weapon())
+	# Tutorial controls live in the dedicated 3D TutorialArena (`levels/tutorial/`).
+	hub_controls_checklist = null
 
 	var pause_menu := PauseMenu.new()
 	pause_menu.name = "PauseMenu"

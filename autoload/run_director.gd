@@ -14,6 +14,7 @@ var randomize_realm_order := true
 const THRESHOLD := "res://levels/climax/threshold_corridor.tscn"
 const KEEPSAKE_CABINET_UI := preload("res://ui/keepsakes/keepsake_cabinet_ui.tscn")
 const STASIS_HUB := "res://levels/stasis_hub/stasis_hub.tscn"
+const TUTORIAL_ARENA := "res://levels/tutorial/tutorial_arena.tscn"
 const TITLE_ENTRY := "res://ui/game_start.tscn"
 var active := false
 var completed := false
@@ -2631,8 +2632,49 @@ func enter_hub(reason := "") -> void:
 	_rewarded_boss_dust.clear()
 	_install_noncombat_scene(hub)
 
+func enter_tutorial_arena(weapon_id := "") -> void:
+	if _transitioning:
+		return
+	OnboardingSession.consume_tutorial_arena_pending()
+	var packed := load(TUTORIAL_ARENA) as PackedScene
+	if packed == null:
+		push_error("Cannot load tutorial arena: " + TUTORIAL_ARENA)
+		return
+	var arena := packed.instantiate()
+	arena.set("equipped_weapon_id", weapon_id if not weapon_id.is_empty() else MetaProgression.equipped_weapon)
+	if arena.has_signal("exit_requested"):
+		arena.connect("exit_requested", _finish_tutorial_arena.bind(arena), CONNECT_DEFERRED)
+	if arena.has_signal("title_requested"):
+		arena.connect("title_requested", return_to_title, CONNECT_DEFERRED)
+	_install_noncombat_scene(arena)
+
+
+func _finish_tutorial_arena(skipped: bool, arena: Node) -> void:
+	if not is_instance_valid(arena) or arena != get_tree().current_scene:
+		return
+	if skipped:
+		OnboardingSession.skip_tutorial_arena()
+	else:
+		OnboardingSession.complete_tutorial_arena()
+	if not begin_run():
+		if arena.has_method("allow_exit_retry"):
+			arena.call("allow_exit_retry")
+		return
+	prepare_departure()
+	_transitioning = true
+	_load_current(_epoch, true)
+
+
 func _depart_from_hub(hub: StasisHub) -> void:
 	if hub != get_tree().current_scene:
+		return
+	if RunState.fixture == null and OnboardingSession.should_enter_tutorial_arena():
+		var weapon_id := ""
+		if is_instance_valid(hub.player):
+			weapon_id = hub.player.equipped_weapon_id
+		if weapon_id.is_empty():
+			weapon_id = MetaProgression.equipped_weapon
+		enter_tutorial_arena(weapon_id)
 		return
 	if not begin_run():
 		hub.allow_departure_retry()

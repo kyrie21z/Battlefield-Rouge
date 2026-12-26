@@ -87,7 +87,7 @@ func _ready() -> void:
 	header.add_child(title)
 
 	var subtitle := CrystalStyle.make_etched_label(
-		"新手教程采用不暂停、不弹窗的轻引导，随时可按 Tab 速查或按 H 隐藏清单。",
+		"新手教程已独立为 5 步专属 3D 演练场：在静滞大厅拿起武器穿门即练，正篇战斗全程无干扰字幕。",
 		14, CrystalStyle.TEXT_SECONDARY, 500, false, 1
 	)
 	subtitle.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -102,9 +102,9 @@ func _ready() -> void:
 	tutorial_button = _build_option_card(
 		cards,
 		"TutorialOption",
-		"RECOMMENDED · 首次试玩",
+		"RECOMMENDED · 专属 3D 演练场",
 		"参加新手教程",
-		"开启右上角「打勾即消」操作微清单（含 Shift 无敌闪避、V 挥刀、C 心智脉冲）、皇冠首次轻提示与门前白话副标。",
+		"开场后先到静滞大厅拿起武器，穿门进入 5 步专属演练场（单怪射击 / Shift 无敌闪避 / 挥刀与技能 / 四大核心演示），不死保护且随时可按 F8 跳过。",
 		CrystalStyle.MUTED_BRONZE,
 		true
 	)
@@ -113,9 +113,9 @@ func _ready() -> void:
 	direct_button = _build_option_card(
 		cards,
 		"DirectOption",
-		"DIRECT ENTRY · 无打扰开局",
+		"DIRECT ENTRY · 纯粹战斗开局",
 		"直接开始游戏",
-		"跳过操作微清单与皇冠教学轻提示，直接投入战斗；门前简洁副标与 Tab 构筑按键速查仍随时可用。",
+		"跳过教学演练场，直接投入正篇纯粹战斗；门前/球前简洁大白话副标与 Tab 构筑按键速查仍随时可用。",
 		CrystalStyle.COLD_SLATE_RIM,
 		false
 	)

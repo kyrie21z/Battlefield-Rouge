@@ -6,6 +6,7 @@ signal phase_changed(new_phase: int)
 enum Move { RAIN, TIDE, SLAP, CRY, VORTEX, TSUNAMI_WALL }
 
 const BASE_HEALTH := 6000.0
+const PHASE_SHIELD_RATIO := 0.15
 ## The flood reads the fight: a 0.14m film at full health, a 0.3m shelf under
 ## water at half health, the 0.6m shelf before the end, and 1.15m as the
 ## ceiling the basin geometry can show.
@@ -75,6 +76,7 @@ var tsunami_walls_released := 0
 var minions_summoned := 0
 var tell: MeshInstance3D
 var boss_phase := 1
+var phase_shield_ratio := PHASE_SHIELD_RATIO
 var submerged := false
 var submerge_left := 0.0
 var _breach_point := Vector3.INF
@@ -161,7 +163,7 @@ func _enter_phase_two() -> void:
 	boss_phase = 2
 	boss_phase_tempo_scale = EXTREME_PHASE2_TEMPO if extreme_measures_active else 1.20
 	_vortex_cooldown = minf(_vortex_cooldown, 1.4 if extreme_measures_active else 2.0)
-	health.max_shield = roundf(health.max_health * 0.15)
+	health.max_shield = roundf(health.max_health * phase_shield_ratio)
 	health.shield_points = health.max_shield
 	health.shield_regeneration_rate = 0.0
 	health.shield_changed.emit(health.shield_points)

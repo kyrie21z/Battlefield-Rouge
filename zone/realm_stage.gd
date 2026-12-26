@@ -634,30 +634,29 @@ func _spawn_encounter() -> void:
 	if boss_room:
 		_spawn_boss()
 		return
-	var encounter_room := room_index % 2
+	var encounter_slot := clampi(room_index, 0, 3)
 	if is_miniboss:
-		_encounter = RealmEncounter.new(depth, encounter_room, StringName(REALMS[realm]), true, _edict_elite_quota_multiplier())
+		_encounter = RealmEncounter.new(depth, encounter_slot, StringName(REALMS[realm]), true, _edict_elite_quota_multiplier())
 		_spawn_wave(0)
 		return
 	var crossing := geometry as FearRealm
 	if crossing != null and crossing.broken_crossing:
 		_crossing_route = crossing
-		_encounter = RealmEncounter.new(depth, 1, &"fear", false, _edict_elite_quota_multiplier())
+		_encounter = RealmEncounter.new(depth, encounter_slot, &"fear", false, _edict_elite_quota_multiplier())
 		_spawn_wave(0)
 		set_physics_process(true)
 		return
 	var kiln := geometry as WrathRealm
 	if kiln != null and (kiln.divided_kiln or kiln.furnace_terraces):
 		_kiln_route = kiln
-		var kiln_room := 1 if kiln.furnace_terraces else 0
-		_encounter = RealmEncounter.new(depth, kiln_room, &"wrath", false, _edict_elite_quota_multiplier())
+		_encounter = RealmEncounter.new(depth, encounter_slot, &"wrath", false, _edict_elite_quota_multiplier())
 		_spawn_wave(0)
 		set_physics_process(true)
 		return
 	var court := geometry as SorrowRealm
 	if court != null and court.ordinary_layout > 0:
 		_court_route = court
-		_encounter = RealmEncounter.new(depth, court.ordinary_layout - 1, &"sorrow", false, _edict_elite_quota_multiplier())
+		_encounter = RealmEncounter.new(depth, encounter_slot, &"sorrow", false, _edict_elite_quota_multiplier())
 		_spawn_wave(0)
 		set_physics_process(true)
 		return
@@ -665,7 +664,7 @@ func _spawn_encounter() -> void:
 		if _has_counterweight_yard():
 			_yard_route = geometry as SlothRealm
 			set_physics_process(true)
-		_encounter = RealmEncounter.new(depth, encounter_room, StringName(REALMS[realm]), false, _edict_elite_quota_multiplier())
+		_encounter = RealmEncounter.new(depth, encounter_slot, StringName(REALMS[realm]), false, _edict_elite_quota_multiplier())
 		_spawn_wave(0)
 		return
 	var path := "res://actors/enemy/%s/%s_realm_enemy.tscn" % [REALMS[realm],REALMS[realm]]
@@ -952,6 +951,8 @@ func _spawn_boss() -> void:
 	boss.position = Vector3(0,0,-8)
 	if "arena" in boss:
 		boss.set("arena",geometry)
+	if campaign and not (boss is FlawlessDoppelganger) and "phase_shield_ratio" in boss:
+		boss.set("phase_shield_ratio", RunDirector.boss_phase_shield_ratio(depth))
 	add_child(boss)
 	_register_actor(boss)
 	if campaign and boss.has_signal("phase_changed"):
@@ -1061,35 +1062,53 @@ func living_enemies() -> int:
 			count += 1
 	return count
 
+func _route_threshold_count() -> int:
+	if is_instance_valid(_crossing_route):
+		return FearRealm.CHOIR_LINES.size()
+	if is_instance_valid(_court_route):
+		return 1 if _court_route.ordinary_layout == 1 else 2
+	if is_instance_valid(_kiln_route):
+		return WrathRealm.TERRACE_THRESHOLDS.size() if _kiln_route.furnace_terraces else 1
+	if is_instance_valid(_yard_route):
+		return SlothRealm.YARD_LINES.size()
+	return 0
+
+
+func _wave_awaits_threshold() -> bool:
+	return has_pending_waves() and _waves_spawned <= _route_threshold_count()
+
+
 func awaiting_deep_kiln() -> bool:
 	return _kiln_wave_pending() \
 		and (not _kiln_route.furnace_terraces or living_enemies() == 0)
 
 
 func _kiln_wave_pending() -> bool:
-	return is_instance_valid(_kiln_route) and has_pending_waves()
+	return is_instance_valid(_kiln_route) and _wave_awaits_threshold()
 
 
 func awaiting_yard_advance() -> bool:
-	return is_instance_valid(_yard_route) and has_pending_waves() and living_enemies() == 0
+	return is_instance_valid(_yard_route) and _wave_awaits_threshold() and living_enemies() == 0
 
 
 func awaiting_court_advance() -> bool:
-	return is_instance_valid(_court_route) and has_pending_waves() and living_enemies() == 0
+	return is_instance_valid(_court_route) and _wave_awaits_threshold() and living_enemies() == 0
 
 
 func awaiting_crossing_advance() -> bool:
-	return is_instance_valid(_crossing_route) and has_pending_waves() and living_enemies() == 0
+	return is_instance_valid(_crossing_route) and _wave_awaits_threshold() and living_enemies() == 0
 
 
 func _crossed_wave_threshold() -> bool:
-	if is_instance_valid(_crossing_route) and has_pending_waves():
+	if not _wave_awaits_threshold():
+		return false
+	if is_instance_valid(_crossing_route):
 		return _crossing_route.to_local(player.global_position).z < FearRealm.CHOIR_LINES[_waves_spawned - 1]
-	if is_instance_valid(_court_route) and has_pending_waves():
+	if is_instance_valid(_court_route):
 		return _court_route.to_local(player.global_position).z < _court_route.court_wave_threshold(_waves_spawned)
-	if _kiln_wave_pending():
+	if is_instance_valid(_kiln_route):
 		return _kiln_route.to_local(player.global_position).z < _kiln_route.kiln_wave_threshold(_waves_spawned)
-	if is_instance_valid(_yard_route) and has_pending_waves():
+	if is_instance_valid(_yard_route):
 		return _yard_route.to_local(player.global_position).z < SlothRealm.YARD_LINES[_waves_spawned - 1]
 	return false
 
@@ -1182,8 +1201,7 @@ func _check_clear() -> void:
 			_finish_boss_defeat()
 		return
 	if has_pending_waves():
-		if not is_instance_valid(_kiln_route) and not is_instance_valid(_yard_route) and not is_instance_valid(_court_route) \
-				and not is_instance_valid(_crossing_route) and living_enemies() <= 2:
+		if not _wave_awaits_threshold() and living_enemies() <= 2:
 			_spawn_wave(_waves_spawned)
 		return
 	if living_enemies() > 0:

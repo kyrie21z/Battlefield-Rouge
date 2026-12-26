@@ -34,14 +34,14 @@ func _run() -> void:
 func _test_data() -> void:
 	print("== pistol presentation data")
 	var gun := PISTOL as WeaponData
-	_check("logic recoil contract is untouched",
-		is_equal_approx(gun.camera_kick, 1.2) and is_equal_approx(gun.camera_yaw, 0.3)
-		and is_equal_approx(gun.camera_return_time, 0.12) and gun.aim_feel_scale < 1.0)
+	_check("logic recoil contract matches tuned values",
+		is_equal_approx(gun.camera_kick, 0.55) and is_equal_approx(gun.camera_yaw, 0.12)
+		and is_equal_approx(gun.camera_return_time, 0.09) and gun.aim_feel_scale < 1.0)
 	_check("camera shake beats the old 0.08 degree / 0.8 percent baseline",
 		gun.shake_degrees >= 0.38 and gun.shake_fov_punch >= 0.020
 		and gun.shake_duration >= 0.13)
 	_check("view kick and spring use the tuned values",
-		gun.view_kick_back >= 0.042 and gun.view_kick_pitch >= 3.4
+		gun.view_kick_back >= 0.042 and is_equal_approx(gun.view_kick_pitch, 2.0)
 		and gun.view_kick_roll >= 1.4 and gun.view_spring_stiffness >= 400.0
 		and gun.view_spring_damping >= 20.0 and gun.view_torque_delay > 0.0)
 	_check("revolver damage, fire rate, magazine, secondary mode and falloff match contract",

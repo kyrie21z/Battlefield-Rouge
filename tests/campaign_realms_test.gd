@@ -212,29 +212,19 @@ func _unique(values:Array[String])->int:
 	return result.size()
 
 func _wave_total_expectation(stage:RealmStage)->Array:
-	var depth := stage.depth
-	var enc_room := stage.room_index % 2
-	if stage.is_miniboss:
-		var enc := RealmEncounter.new(depth, enc_room, StringName(RealmStage.REALMS[RunDirector.current_realm()]), true)
-		var out: Array = []
-		for i in enc.wave_count():
-			out.append(enc.wave_size(i))
-		return out
-	if stage.geometry is WrathRealm:
-		var kiln := stage.geometry as WrathRealm
-		return RealmEncounter.WRATH_SECOND_WAVES[depth] if kiln.furnace_terraces else RealmEncounter.WRATH_FIRST_WAVES[depth]
-	if stage.geometry is SorrowRealm:
-		return RealmEncounter.SORROW_WAVES[depth][(stage.geometry as SorrowRealm).ordinary_layout - 1]
-	var table:Array=RealmEncounter.SLOTH_WAVES if RunDirector.current_realm()==0 else RealmEncounter.WAVES
-	return table[depth][enc_room]
+	var enc := RealmEncounter.new(stage.depth, stage.room_index,
+		StringName(RealmStage.REALMS[RunDirector.current_realm()]), stage.is_miniboss)
+	var out: Array = []
+	for i in enc.wave_count():
+		out.append(enc.wave_size(i))
+	return out
 
 func _elite_expectation(stage:RealmStage)->int:
-	if stage.is_miniboss:
-		return 1
-	var enc_room := 1 if stage.geometry is WrathRealm else stage.room_index % 2
-	var total:=0
-	var quotas: Array = RealmEncounter.ELITES[stage.depth][enc_room]
-	for wave in mini(stage.total_waves(), quotas.size()):total+=quotas[wave]
+	var enc := RealmEncounter.new(stage.depth, stage.room_index,
+		StringName(RealmStage.REALMS[RunDirector.current_realm()]), stage.is_miniboss)
+	var total := 0
+	for wave in enc.wave_count():
+		total += enc.elite_count(wave)
 	return total
 
 func _clear_all_waves(stage:RealmStage)->void:

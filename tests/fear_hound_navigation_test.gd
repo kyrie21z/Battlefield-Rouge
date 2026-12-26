@@ -32,8 +32,10 @@ func _ready() -> void:
 	get_tree().quit(1 if failures else 0)
 
 
-func _load_stage(scene_path: String) -> RealmStage:
+func _load_stage(scene_path: String, slot: int = -1) -> RealmStage:
 	var stage := load(scene_path).instantiate() as RealmStage
+	if slot >= 0:
+		stage.room_index = slot
 	add_child(stage)
 	await _frames(4)
 	stage.wave_spawned.connect(func(s: RealmStage, _w: int, _t: int) -> void:
@@ -239,7 +241,7 @@ func _run_fear_1() -> void:
 
 
 func _run_fear_2() -> void:
-	var stage := await _load_stage("res://maps/realms/fear_2.tscn")
+	var stage := await _load_stage("res://maps/realms/fear_2.tscn", RunDirector.ROOM_COMBAT_4)
 	var realm := stage.geometry as FearRealm
 	for wave in 3:
 		_audit_spawn_points(stage, "fear_2 wave %d" % wave, realm.crossing_points(wave))

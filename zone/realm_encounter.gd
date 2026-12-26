@@ -2,34 +2,38 @@ class_name RealmEncounter
 extends RefCounted
 ## Deterministic depth-driven wave tables. Pure data: no nodes, no RNG, no timers.
 
-## Fear's second room always moves through the bell, the break and the chancel.
+## Monotonic 4-slot wave tables per depth: slot 0=1 wave, slot 1=2 waves,
+## slot 2=3 waves, slot 3=3 waves (total enemies slot 3 >= slot 2).
 const WAVES := [
-	[[5],[5,4,4]],
-	[[4,4],[5,4,4]],
-	[[5,4],[5,5,4]],
-	[[5,5],[5,5,5]],
+	[[5], [4, 4], [4, 4, 4], [5, 4, 4]],
+	[[5], [5, 4], [4, 4, 4], [5, 4, 4]],
+	[[5], [5, 4], [5, 4, 4], [5, 5, 4]],
+	[[6], [5, 5], [5, 5, 4], [5, 5, 5]],
 ]
 const SLOTH_WAVES := [
-	[[5],[4,4,5]],
-	[[5,3],[5,4,5]],
-	[[5,4],[5,4,6]],
-	[[5,4],[6,5,6]],
+	[[5], [4, 4], [4, 4, 4], [4, 4, 5]],
+	[[5], [5, 4], [5, 4, 4], [5, 4, 5]],
+	[[5], [5, 4], [5, 4, 5], [5, 4, 6]],
+	[[6], [5, 5], [5, 5, 5], [6, 5, 6]],
 ]
-const WRATH_FIRST_WAVES := [[6, 6], [8, 9], [9, 10], [9, 11]]
-## Furnace terraces use 1.2 times the previous count, rounded per wave.
-const WRATH_SECOND_WAVES := [[6, 6, 6], [7, 7, 8], [8, 8, 10], [10, 11, 11]]
+const WRATH_WAVES := [
+	[[5], [6, 6], [5, 5, 6], [6, 6, 6]],
+	[[6], [7, 7], [7, 7, 7], [7, 7, 8]],
+	[[7], [8, 9], [8, 8, 9], [8, 8, 10]],
+	[[8], [9, 10], [9, 10, 11], [10, 11, 11]],
+]
 ## Each court wave includes all four roles. Keep the smaller basin's density.
 const SORROW_WAVES := [
-	[[4,4],[4,4,4]],
-	[[4,4],[4,4,4]],
-	[[5,4],[5,4,4]],
-	[[5,5],[5,4,4]],
+	[[4], [4, 4], [4, 4, 4], [4, 4, 4]],
+	[[4], [4, 4], [4, 4, 4], [4, 4, 4]],
+	[[5], [5, 4], [4, 4, 4], [5, 4, 4]],
+	[[5], [5, 5], [5, 4, 4], [5, 5, 4]],
 ]
 const ELITES := [
-	[[0],[0,0]],
-	[[0,1],[1,1]],
-	[[1,1],[1,1]],
-	[[1,1],[1,1,1]],
+	[[0], [0, 0], [0, 0, 0], [0, 0, 0]],
+	[[0], [0, 1], [1, 1, 0], [1, 1, 0]],
+	[[1], [1, 1], [1, 1, 0], [1, 1, 0]],
+	[[1], [1, 1], [1, 1, 1], [1, 1, 1]],
 ]
 const SLOTH_KIND_CYCLE := [0,1,2,0]
 const MINIBOSS_CONFIGS := {
@@ -70,8 +74,8 @@ var is_miniboss := false
 var elite_quota_multiplier := 1
 
 func _init(stage_depth: int, room: int, realm_name: StringName, miniboss: bool = false, elite_mult: int = 1) -> void:
-	depth = clampi(stage_depth,0,3)
-	room_index = clampi(room,0,1)
+	depth = clampi(stage_depth, 0, 3)
+	room_index = clampi(room, 0, 3)
 	realm = realm_name
 	is_miniboss = miniboss
 	elite_quota_multiplier = maxi(1, elite_mult)
@@ -92,8 +96,7 @@ func elite_count(wave_index: int) -> int:
 		if wave_index == 0:
 			return 1
 		return 1 if (wave_index == 1 and mult > 1) else 0
-	var quota_room := 1 if realm == &"wrath" else room_index
-	var quotas: Array = ELITES[depth][quota_room]
+	var quotas: Array = ELITES[depth][room_index]
 	var base: int = quotas[wave_index] if wave_index < quotas.size() else 0
 	return base * mult
 
@@ -148,7 +151,7 @@ func _counts() -> Array:
 	if is_miniboss:
 		return [_miniboss_wave_slots(0).size(), _miniboss_wave_slots(1).size()]
 	if realm == &"wrath":
-		return WRATH_FIRST_WAVES[depth] if room_index == 0 else WRATH_SECOND_WAVES[depth]
+		return WRATH_WAVES[depth][room_index]
 	if realm == &"sorrow":
 		return SORROW_WAVES[depth][room_index]
 	var table: Array = SLOTH_WAVES if realm == &"sloth" else WAVES
@@ -185,10 +188,10 @@ func _miniboss_wave_slots(wave_index: int) -> Array[Dictionary]:
 func _signature_unit(wave_index: int) -> StringName:
 	if wave_index == 0:
 		if realm == &"fear": return &"fear_reaper"
-		if realm == &"sloth" and (room_index == 1 or wave_size(0) >= 5):
+		if realm == &"sloth" and (room_index >= 1 or wave_size(0) >= 5):
 			return &"sloth_mire"
 	if wave_index == 1 and depth >= 2:
-		if realm == &"fear" and room_index == 1: return &"fear_reaper"
+		if realm == &"fear" and room_index >= 1: return &"fear_reaper"
 		if realm == &"sloth": return &"sloth_mire"
 	return &""
 

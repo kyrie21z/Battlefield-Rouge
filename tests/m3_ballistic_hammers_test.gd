@@ -506,8 +506,9 @@ func _test_rifle_h3_zero_suppression() -> void:
 	player.weapon.try_fire()
 	var reset_on_miss := not player.weapon.ballistic_hammers.is_in_suppression_flow()
 
+	var expected_ammo := player.weapon.magazine_capacity() - 5
 	check("Rifle H3 Zero Suppression: 5 hits enter flow, subsequent hits free ammo + ramp to 1.45x fire rate, miss resets",
-		entered_flow and ammo_at_5 == 25 and ammo_at_11 == 25
+		entered_flow and ammo_at_5 == expected_ammo and ammo_at_11 == expected_ammo
 		and absf(last_cd - expected_fast_cd) <= 0.005 and reset_on_miss,
 		"flow=%s ammo5=%d ammo11=%d last_cd=%.4f exp_cd=%.4f reset=%s" % [
 			str(entered_flow), ammo_at_5, ammo_at_11, last_cd, expected_fast_cd, str(reset_on_miss)
@@ -540,8 +541,9 @@ func _test_rifle_h4_dash_recharge() -> void:
 	var homing_hit := e.health.health < 1000.0
 	var shots_left := player.weapon.ballistic_hammers.get_dash_rifle_shots_left()
 
-	check("Rifle H4 Dash Recharge: dash refills 40% mag (10->22), zero spread, 6 shots with light homing correction",
-		refilled_ammo == 22 and spread_after_dash <= 0.0001 and homing_hit and shots_left == 5,
+	var expected_refill := 10 + int(roundf(float(player.weapon.magazine_capacity()) * 0.40))
+	check("Rifle H4 Dash Recharge: dash refills 40% mag (10->%d), zero spread, 6 shots with light homing correction" % expected_refill,
+		refilled_ammo == expected_refill and spread_after_dash <= 0.0001 and homing_hit and shots_left == 5,
 		"ammo=%d spread=%.4f homing_hit=%s shots_left=%d" % [refilled_ammo, spread_after_dash, str(homing_hit), shots_left])
 	_cleanup_arena(arena)
 	await step_frames(2)
@@ -597,7 +599,7 @@ func _test_rifle_h6_shatter_overpen() -> void:
 
 	var rear_hits := int(rear_c.health.health < 1000.0) + int(rear_l.health.health < 1000.0) + int(rear_r.health.health < 1000.0)
 	var bolts := int(player.weapon.ballistic_hammers.telemetry["overpen_shrapnel_bolts"])
-	var expected_shrapnel := 28.0 * 0.45
+	var expected_shrapnel := player.weapon.data.damage * 0.45
 	check("Rifle H6 Shatter Overpen: ADS hit sprays 3 x 45% crystal shrapnel hitting rear enemies",
 		bolts == 3 and rear_hits >= 2 and absf((1000.0 - rear_c.health.health) - expected_shrapnel) <= 2.0,
 		"bolts=%d rear_hits=%d rear_c_dmg=%.1f" % [bolts, rear_hits, 1000.0 - rear_c.health.health])

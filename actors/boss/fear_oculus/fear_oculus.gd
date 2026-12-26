@@ -19,6 +19,7 @@ enum SniperState {
 }
 
 const BASE_HEALTH := 6000.0
+const PHASE_SHIELD_RATIO := 0.15
 const EXTREME_PHASE2_RATIO := 0.75
 const EXTREME_PHASE2_TEMPO := 1.32
 ## Dais and island centres: the eye folds between them, never over the void.
@@ -176,6 +177,7 @@ var threshold_waves_triggered := 0
 var gaze_punishments := 0
 var beam_panic_inflictions := 0
 var boss_phase := 1
+var phase_shield_ratio := PHASE_SHIELD_RATIO
 var extreme_measures_rank := 0
 var extreme_measures_active := false
 var extreme_salvos := 0
@@ -1160,7 +1162,7 @@ func _enter_phase_two() -> void:
 		return
 	boss_phase = 2
 	boss_phase_tempo_scale = EXTREME_PHASE2_TEMPO if extreme_measures_active else 1.20
-	health.max_shield = roundf(health.max_health * 0.15)
+	health.max_shield = roundf(health.max_health * phase_shield_ratio)
 	health.shield_points = health.max_shield
 	health.shield_regeneration_rate = 0.0
 	health.shield_changed.emit(health.shield_points)

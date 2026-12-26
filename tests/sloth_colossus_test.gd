@@ -148,6 +148,29 @@ func _ready() -> void:
 	# Phase 2 follows the real half-health crossing, not a flag set by the test.
 	boss.health.apply_damage(boss.health.max_health*0.5,Hitbox.BodyPart.BODY,player,{"true_damage":true})
 	check("half health still opens phase 2 with the authored shield",boss.boss_phase==2 and is_equal_approx(boss.health.max_shield,roundf(SlothColossus.BASE_HEALTH*SlothColossus.PHASE_SHIELD_RATIO)))
+	var spawned_pylons: Array[SlothShieldPylon] = []
+	for child in bench.get_children():
+		if child is SlothShieldPylon and not child.is_destroyed:
+			spawned_pylons.append(child)
+	check("shield pylons show a visible world-space health bar immediately on spawn",
+		not spawned_pylons.is_empty()
+		and spawned_pylons[0].has_visible_health_bar()
+		and spawned_pylons[0]._health_bar_label.text == "护盾塔"
+		and is_equal_approx(spawned_pylons[0].health_bar_ratio(), 1.0))
+	if not spawned_pylons.is_empty():
+		var test_pylon := spawned_pylons[0]
+		var half_hp := test_pylon.health.max_health * 0.5
+		test_pylon.health.apply_damage(half_hp, Hitbox.BodyPart.BODY, player)
+		await frames(2)
+		check("pylon health bar shrinks proportionally when damaged",
+			test_pylon.has_visible_health_bar()
+			and is_equal_approx(test_pylon.health_bar_ratio(), 0.5)
+			and is_equal_approx(test_pylon._health_bar_fill.scale.x, 0.5))
+		var bar_root := test_pylon._health_bar_root
+		test_pylon.health.apply_damage(test_pylon.health.max_health, Hitbox.BodyPart.BODY, player)
+		await frames(2)
+		check("destroying a pylon hides and frees its health bar",
+			not is_instance_valid(test_pylon) and not is_instance_valid(bar_root))
 	boss.stagger_left = 0.0 # This bench disables the boss controller tick.
 	check("phase 2 barrage escalates to a nine-shot fan",boss.start_attack(1))
 	await frames(100)

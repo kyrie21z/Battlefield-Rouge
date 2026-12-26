@@ -61,7 +61,7 @@ func _check_scene(path: String) -> void:
 	_check(stage.talent_orb == null, "no orb while enemies are alive")
 
 	var kiln := stage.geometry as WrathRealm
-	if kiln != null and kiln.divided_kiln:
+	if kiln != null and kiln.divided_kiln and stage.has_pending_waves():
 		stage.player.position = Vector3(-17.5, 0.1, kiln.kiln_wave_threshold(1) - 1.0)
 		await get_tree().physics_frame
 		await get_tree().physics_frame
@@ -78,7 +78,7 @@ func _check_scene(path: String) -> void:
 			stage.player.position = Vector3(0, 0.1, z)
 			for tick in 4:
 				await get_tree().physics_frame
-		_check(stage.current_wave() == 3 and not stage.has_pending_waves(), "all three choir waves activated")
+		_check(stage.current_wave() == stage.total_waves() and not stage.has_pending_waves(), "all choir waves activated")
 
 	# empty the roster the way a full clear leaves it, then let the stage run its
 	# own clear check on the next frame

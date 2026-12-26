@@ -99,6 +99,7 @@ func _ready() -> void:
 	await frames(3)
 	var next := preload("res://maps/realms/sloth_2.tscn").instantiate() as RealmStage
 	next.campaign = true
+	next.room_index = RunDirector.ROOM_COMBAT_4
 	next.configure_run(2,[0,1],[0],47,carried)
 	add_child(next)
 	next.player.set_physics_process(false)

@@ -620,7 +620,8 @@ func _test_player_runtime_wiring(store: MetaProgressionStore) -> void:
 	var ads_head_dmg := hp_ads - head_health.health
 	w.aiming = false
 
-	var expected_hip := rifle_base.damage * rifle_lv5.damage_mul * head_health.headshot_multiplier
+	var expected_wp := rifle_base.weakpoint_multiplier * (head_health.headshot_multiplier / Health.DEFAULT_HEADSHOT_MULTIPLIER)
+	var expected_hip := rifle_base.damage * rifle_lv5.damage_mul * expected_wp
 	var expected_ads := expected_hip * rifle_lv5.special_stat_value
 	_check("Player.equip_weapon syncs rifle Lv.5 ads_crit_mul (1.20x) only during ADS headshots",
 		hip_ok and ads_ok
@@ -636,7 +637,7 @@ func _test_player_runtime_wiring(store: MetaProgressionStore) -> void:
 	var lv1_ads_dmg := hp_lv1_ads - head_health.health
 	w.aiming = false
 	_check("downgrading rifle to Lv.1 resets ads_crit_mul override to 1.0",
-		lv1_ads_ok and is_equal_approx(lv1_ads_dmg, rifle_base.damage * head_health.headshot_multiplier))
+		lv1_ads_ok and is_equal_approx(lv1_ads_dmg, rifle_base.damage * expected_wp))
 
 	# C. Player.equip_weapon() syncs beam_heat_mul to Weapon runtime (ammo drain + cooling) without nerfing DPS ramp.
 	head_hitbox.body_part = Hitbox.BodyPart.BODY

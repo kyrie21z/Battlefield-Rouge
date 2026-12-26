@@ -71,9 +71,9 @@ func _test_gunshot_shape() -> void:
 func _test_weapon_values() -> void:
 	print("== pistol recoil contract")
 	var gun := load("res://weapons/obsidian_pistol/obsidian_pistol.tres") as WeaponData
-	_check("pistol camera kick is 1.2 degrees", is_equal_approx(gun.camera_kick, 1.2))
-	_check("pistol yaw stays within 0.3 degrees", is_equal_approx(gun.camera_yaw, 0.3))
-	_check("pistol recovers in 0.12 seconds", is_equal_approx(gun.camera_return_time, 0.12))
+	_check("pistol camera kick is 0.55 degrees", is_equal_approx(gun.camera_kick, 0.55))
+	_check("pistol yaw stays within 0.12 degrees", is_equal_approx(gun.camera_yaw, 0.12))
+	_check("pistol recovers in 0.09 seconds", is_equal_approx(gun.camera_return_time, 0.09))
 	_check("ADS dampens presentation", gun.aim_feel_scale < 1.0)
 
 

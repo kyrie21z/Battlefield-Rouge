@@ -63,7 +63,10 @@ func _run_wave_density() -> void:
 				stage.total_waves() == 1 and not stage.has_pending_waves())
 		if depth == 2:
 			await _run_elite_contract(stage)
-			await _check_depth_three_reinforcement(stage)
+	await _drop_campaign_stage()
+	var kiln_stage := await _install_campaign_room(2, RunDirector.ROOM_BRANCH)
+	if kiln_stage != null:
+		await _check_depth_three_reinforcement(kiln_stage)
 	await _drop_campaign_stage()
 
 
@@ -166,29 +169,29 @@ func _check_elite_shield_bar(stage: RealmStage, elite: Enemy, sibling: Enemy) ->
 	await _frames(2)
 
 
-## The third floor's first Wrath room holds its reinforcements beyond the furnace.
+## The third floor's slot-2 Wrath room holds wave 2 beyond the furnace and wave 3 on kills.
 func _check_depth_three_reinforcement(stage: RealmStage) -> void:
 	var events: Array = []
 	stage.wave_spawned.connect(func(_s: RealmStage, wave: int, total: int) -> void: events.append([wave, total]))
-	check("depth 3 room 1 keeps its second wave pending",
-		stage.total_waves() == 2 and stage.has_pending_waves() and stage.current_wave() == 1)
+	check("depth 3 slot 2 keeps waves 2 and 3 pending",
+		stage.total_waves() == 3 and stage.has_pending_waves() and stage.current_wave() == 1)
 	await _kill_live(stage, stage.living_enemies() - 2)
 	await _frames(3)
 	check("the outer kiln holds reinforcements with two survivors",
 		stage.current_wave() == 1 and stage.living_enemies() == 2 and events.is_empty())
-	var expected_total := stage.remaining_encounter_enemies()
 	var kiln := stage.geometry as WrathRealm
+	var expected_wave2_living := stage.living_enemies() + stage._encounter.wave_size(1)
 	stage.player.position = Vector3(-17.5, 0.1, kiln.kiln_wave_threshold(1) - 1.0)
 	await _frames(3)
-	check("entering the deep kiln adds the pending guards without removing the survivors",
-		stage.current_wave() == 2 and stage.living_enemies() == expected_total and events == [[2, 2]])
+	check("entering the deep kiln adds only wave 2 without double-spawning wave 3",
+		stage.current_wave() == 2 and stage.living_enemies() == expected_wave2_living and events == [[2, 3]])
 	await _clear_all_waves(stage)
-	check("depth 3 room clears only after both waves",
-		stage.cleared and is_instance_valid(stage.talent_orb))
+	check("depth 3 slot 2 clears only after all three waves",
+		stage.cleared and stage.current_wave() == 3 and is_instance_valid(stage.talent_orb))
 
 
 func _run_reinforcement_trigger() -> void:
-	var stage := await _install_campaign_room(1, 1)
+	var stage := await _install_campaign_room(1, RunDirector.ROOM_COMBAT_4)
 	if stage != null:
 		var events: Array = []
 		stage.wave_spawned.connect(func(_s: RealmStage, wave: int, total: int) -> void:
@@ -197,7 +200,7 @@ func _run_reinforcement_trigger() -> void:
 				actor.set_physics_process(false))
 		var clears: Array = []
 		stage.stage_cleared.connect(func(_s: RealmStage) -> void: clears.append(1))
-		check("depth 2 fear room 2 opens with five of thirteen enemies",
+		check("depth 2 fear room 4 opens with five of thirteen enemies",
 			stage.enemies.size() == 5 and stage.total_waves() == 3
 			and stage.remaining_encounter_enemies() == 13)
 		_kill(stage, stage.enemies[0])
@@ -234,30 +237,30 @@ func _run_reinforcement_trigger() -> void:
 			stage.cleared and clears.size() == 1 and is_instance_valid(stage.talent_orb))
 		await _drop_campaign_stage()
 
-	var deep := await _install_campaign_room(3, 1)
+	var deep := await _install_campaign_room(3, RunDirector.ROOM_COMBAT_4)
 	if deep != null:
 		var waves: Array = []
 		deep.wave_spawned.connect(func(_s: RealmStage, wave: int, total: int) -> void:
 			waves.append([wave, total]))
-		check("depth 4 sorrow room 2 opens with five of thirteen enemies",
+		check("depth 4 sorrow room 4 opens with five of fourteen enemies",
 			deep.enemies.size() == 5 and deep.total_waves() == 3
-			and deep.remaining_encounter_enemies() == 13)
+			and deep.remaining_encounter_enemies() == 14)
 		await _kill_live(deep, 3)
 		await _frames(3)
 		check("two surviving guardians do not trigger the ring", deep.current_wave() == 1)
 		deep.player.position = Vector3(0, 1, 6)
 		await _frames(3)
-		check("depth 4 room 2 reaches its second wave with six living",
-			deep.current_wave() == 2 and deep.living_enemies() == 6)
+		check("depth 4 room 4 reaches its second wave with seven living",
+			deep.current_wave() == 2 and deep.living_enemies() == 7)
 		await _settle()
 		check("the HUD counts the second of three waves",
-			deep.hud._objective.text == "第 2/3 波 · 剩余 10")
-		await _kill_live(deep, 4)
+			deep.hud._objective.text == "第 2/3 波 · 剩余 11")
+		await _kill_live(deep, 5)
 		await _frames(3)
 		check("last reinforcements wait for the rear crossing", deep.current_wave() == 2)
 		deep.player.position = Vector3(0, 1, -23)
 		await _frames(3)
-		check("depth 4 room 2 reaches its third and final wave",
+		check("depth 4 room 4 reaches its third and final wave",
 			deep.current_wave() == 3 and deep.living_enemies() == 6 and not deep.has_pending_waves())
 		check("each deep wave keeps its authored elite", _wave_elites_intact(deep, waves))
 		await _clear_all_waves(deep)
@@ -297,16 +300,25 @@ func _run_boss_phases() -> void:
 		boss.set_physics_process(false)
 		var phases := [0]
 		boss.phase_changed.connect(func(_phase: int) -> void: phases[0] += 1)
-		var expected_shield := roundf(boss.health.max_health * 0.15)
+		var expected_ratio := RunDirector.boss_phase_shield_ratio(stage.depth)
+		var expected_shield := roundf(boss.health.max_health * expected_ratio)
 		boss.health.apply_damage(boss.health.health - boss.health.max_health * 0.5,
 			Hitbox.BodyPart.BODY, stage.player, {"true_damage": true})
 		await _frames(2)
 		check("realm %d boss crosses half health into phase 2 once" % [realm],
 			int(boss.get("boss_phase")) == 2 and phases[0] == 1)
-		check("realm %d phase 2 grants a 15%% non-regenerating shield" % [realm],
+		check("realm %d phase 2 grants the depth-scaled non-regenerating shield (%.0f%%)" % [realm, expected_ratio * 100.0],
 			is_equal_approx(boss.health.max_shield, expected_shield)
 			and is_equal_approx(boss.health.shield_points, expected_shield)
 			and is_zero_approx(boss.health.shield_regeneration_rate))
+		if stage.depth == 0:
+			check("depth 1 boss P2 shield ratio is halved (<= 7.5%%)",
+				expected_ratio <= 0.075 and is_equal_approx(expected_ratio, 0.07))
+			if boss is SlothColossus:
+				var colossus := boss as SlothColossus
+				check("depth 1 Sloth hibernation shield cap and regen scale down with P2 shield",
+					is_equal_approx(colossus.hibernation_shield_cap(), expected_shield)
+					and colossus.effective_hibernation_shield_rate() < SlothColossus.HIBERNATION_SHIELD_RATE * 0.5)
 		check("realm %d phase 2 tightens the boss clock to 1.20x" % [realm],
 			is_equal_approx(boss.boss_phase_tempo_scale, BOSS_PHASE_LAYER)
 			and is_equal_approx(boss.effective_attack_scale(), boss.realm_tempo_scale * BOSS_PHASE_LAYER)
@@ -645,7 +657,7 @@ func _reinforcements_safe(stage: RealmStage, from_index: int) -> bool:
 
 func _run_codex_regressions() -> void:
 	# 1. Sorrow wave spawn preserves global RNG and avoids DrowningPlatform overlap.
-	var sorrow_stage := await _install_campaign_room(3, 1)
+	var sorrow_stage := await _install_campaign_room(3, RunDirector.ROOM_COMBAT_4)
 	if sorrow_stage != null:
 		var before_count := sorrow_stage.enemies.size()
 		for idx in range(before_count - 2):
@@ -738,6 +750,8 @@ func _reinforcements_distinct(stage: RealmStage, from_index: int) -> bool:
 func _wave_elites_intact(stage: RealmStage, events: Array) -> bool:
 	if events.size() != 2:
 		return false
+	var wave0_end := stage._encounter.wave_size(0)
+	var wave1_end := wave0_end + stage._encounter.wave_size(1)
 	var seen: Array[int] = [0, 0, 0]
 	for actor in stage.enemies:
 		if not actor.is_elite:
@@ -747,9 +761,9 @@ func _wave_elites_intact(stage: RealmStage, events: Array) -> bool:
 			if stage.enemies[index] == actor:
 				index_at = index
 				break
-		if index_at < 5:
+		if index_at < wave0_end:
 			seen[0] += 1
-		elif index_at < 9:
+		elif index_at < wave1_end:
 			seen[1] += 1
 		else:
 			seen[2] += 1

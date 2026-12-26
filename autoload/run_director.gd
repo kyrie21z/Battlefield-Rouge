@@ -139,6 +139,8 @@ const TEMPO_SCALES := [1.12, 1.24, 1.38, 1.52]
 const BOSS_HP_SCALES := [1.40, 2.20, 3.20, 4.50]
 const BOSS_DAMAGE_SCALES := [0.85, 0.95, 1.08, 1.22]
 const BOSS_TEMPO_SCALES := [1.15, 1.28, 1.42, 1.55]
+## Phase-2 shield ratio climbs smoothly from Depth 1 (7%) to Depth 4 (15%).
+const BOSS_PHASE_SHIELD_RATIOS := [0.07, 0.10, 0.12, 0.15]
 ## Losing Sloth deprives the run of rest: every later room runs faster.
 const SLOTH_HASTE := 0.12
 var run_id := ""
@@ -1334,11 +1336,16 @@ func boss_tempo_scale(depth: int = -1, active_deprivations = null) -> float:
 	return value
 
 
+func boss_phase_shield_ratio(depth: int = -1) -> float:
+	return float(BOSS_PHASE_SHIELD_RATIOS[_depth_index(depth)])
+
+
 func boss_difficulty_profile(depth: int = -1) -> Dictionary:
 	return {
 		"hp_scale": boss_hp_scale(depth),
 		"damage_scale": boss_damage_scale(depth),
 		"tempo_scale": boss_tempo_scale(depth),
+		"phase_shield_ratio": boss_phase_shield_ratio(depth),
 	}
 
 ## Backward-compatible scalar entry: it keeps meaning the damage multiplier.

@@ -54,26 +54,56 @@ func _run() -> void:
 			while opening.phase != OpeningSequence.Phase.PLAYABLE: opening.advance(0.1)
 		else:
 			opening.skip_button.pressed.emit()
-		check(route + ": sequence returns control at an open physical gate", opening.control_released and opening.entry_count == 0)
+		check(route + ": sequence returns control unarmed at an open physical gate",
+			opening.control_released and opening.entry_count == 0
+			and not opening.player.is_weapon_held() and not opening.player.weapon.visible)
 		await capture(route + "-opening.png")
 		var previous_save := FileAccess.get_sha256(MetaProgression.save_path())
 		opening.player.position.z = -13.2
 		opening.advance(0.1)
+		var saved_after_opening := MetaProgression._read_payload(MetaProgression.save_path())
+		check("physical gate atomically marks opening completed and routes to StasisHub",
+			opening.entry_count == 1 and RunDirector.run_count == 0 and MetaProgression.opening_completed
+			and saved_after_opening.get("opening_completed") == true
+			and not MetaProgression.has_active_run()
+			and FileAccess.get_sha256(MetaProgression.save_path() + ".bak") == previous_save)
+		while not (get_tree().current_scene is StasisHub):
+			await get_tree().process_frame
+		for frame in 4: await get_tree().process_frame
+		var hub := get_tree().current_scene as StasisHub
+		var hub_body := hub.player.get_node("ShadowBody") as ProtagonistBody
+		check("StasisHub receives player unarmed before armory pickup",
+			hub.hub_reason == "opening" and not hub.has_picked_weapon()
+			and not hub.player.is_weapon_held() and not hub_body.armed
+			and not hub.player.weapon.visible
+			and hub._departure_portal.state == ObsidianAstrolabePortal.PortalState.LOCKED)
+		hub.confirm_armory_pickup(false)
+		for frame in 2: await get_tree().process_frame
+		check("armory pickup in StasisHub restores weapon visibility and armed hands",
+			hub.has_picked_weapon() and hub.player.is_weapon_held() and hub_body.armed
+			and hub.player.weapon.visible
+			and hub.player.weapon._view.scale.is_equal_approx(Vector3.ONE)
+			and hub._departure_portal.state == ObsidianAstrolabePortal.PortalState.UNLOCKED)
+		hub.departure_requested.emit()
+		for frame in 2: await get_tree().process_frame
 		var checkpoint := MetaProgression.active_run
 		var seed_before := RunDirector.run_seed
 		var saved := MetaProgression._read_payload(MetaProgression.save_path())
-		check("physical gate atomically saves opening, history and initial checkpoint",
-			opening.entry_count == 1 and RunDirector.run_count == 1 and MetaProgression.opening_completed
+		check("departing armed from StasisHub saves history and initial checkpoint",
+			RunDirector.run_count == 1 and MetaProgression.opening_completed
 			and saved.get("opening_completed") == true and saved.get("history", {}).get("run_count") == 1
 			and saved.get("active_run", {}).get("run_seed") == seed_before
-			and FileAccess.get_sha256(MetaProgression.save_path() + ".bak") == previous_save
 			and checkpoint.get("floor_index") == 0 and checkpoint.get("room_index") == 0)
-		while get_tree().current_scene.scene_file_path != target:
+		while get_tree().current_scene == null or get_tree().current_scene.scene_file_path != target:
 			await get_tree().process_frame
 		for frame in 4: await get_tree().process_frame
 		var stage := get_tree().current_scene
 		var stage_id := stage.get_instance_id()
-		check("exactly one actual realm is installed", stage == RunDirector.current_stage and get_tree().get_nodes_in_group("player").size() == 1)
+		var stage_body := stage.player.get_node("ShadowBody") as ProtagonistBody
+		check("exactly one actual realm is installed with armed weapon and hands",
+			stage == RunDirector.current_stage and get_tree().get_nodes_in_group("player").size() == 1
+			and stage.player.is_weapon_held() and stage_body.armed
+			and stage.player.weapon.visible and stage.player.weapon._view.scale.is_equal_approx(Vector3.ONE))
 		check("opening preserves seed and initial shard/deprivation state", RunDirector.run_seed == seed_before and RunDirector.shards.is_empty() and RunDirector.deprivations.is_empty())
 		# 新一局进场先放置初始天赋球，交互选完核心卡后才开战（#388）。
 		check("a fresh run places an opening entry orb before spawning enemies",

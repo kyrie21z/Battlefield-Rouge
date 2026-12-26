@@ -17,6 +17,24 @@ func _ready() -> void:
 	check("all six speech clips contain recorded speech-length audio", sequence.clips.size() == 6 and sequence.clips.values().all(func(clip: AudioStream) -> bool: return clip.get_length() > 2.0))
 	sequence.start()
 	check("start enters reality blackout with real speech and no controls", sequence.phase == OpeningSequence.Phase.FALL and sequence.audio.playing and not sequence.player.is_physics_processing() and not sequence.player.weapon.visible)
+	await body._skeleton.skeleton_updated
+	var wake_grip := sequence.player.weapon.grip_transform()
+	var wake_r_wrist := body._skeleton.to_global(body._skeleton.get_bone_global_pose(body._skeleton.find_bone("RightHand")).origin)
+	var wake_l_wrist := body._skeleton.to_global(body._skeleton.get_bone_global_pose(body._skeleton.find_bone("LeftHand")).origin)
+	var wake_r_shoulder := body._skeleton.to_global(body._skeleton.get_bone_global_pose(body._skeleton.find_bone("RightArm")).origin)
+	var wake_l_shoulder := body._skeleton.to_global(body._skeleton.get_bone_global_pose(body._skeleton.find_bone("LeftArm")).origin)
+	check("opening keeps first-person hands unarmed and relaxed before weapon assembly",
+		not sequence.player.is_weapon_held() and not body.armed
+		and wake_r_wrist.distance_to(wake_grip * ProtagonistBody.RIGHT_PISTOL_WRIST) > 0.25
+		and wake_l_wrist.distance_to(wake_grip * ProtagonistBody.LEFT_PISTOL_WRIST) > 0.25
+		and wake_r_wrist.y < wake_r_shoulder.y - 0.25 and wake_l_wrist.y < wake_l_shoulder.y - 0.25)
+	check("opening gate uses architectural guidance with zero 3D Label3D signage",
+		sequence.find_children("*", "Label3D", true, false).is_empty())
+	var skip_box := sequence.skip_button.get_theme_stylebox("normal") as StyleBoxFlat
+	var motion_box := sequence.motion_button.get_theme_stylebox("normal") as StyleBoxFlat
+	check("opening top-left skip and motion controls use dark CrystalStyle obsidian theme",
+		skip_box != null and skip_box.bg_color.get_luminance() < 0.15
+		and motion_box != null and motion_box.bg_color.get_luminance() < 0.15)
 	var elapsed := sequence.phase_time
 	get_tree().paused = true
 	sequence.advance(2.0)
@@ -36,7 +54,11 @@ func _ready() -> void:
 	check("continuous body inspection never jumps the camera pitch", max_pitch_jump < deg_to_rad(5))
 	check("no camera was replaced during the sequence", sequence.camera.get_instance_id() == camera_id and sequence.camera.current)
 	check("interviewer and all five Crown lines actually enter the audio player", sequence.spoken == ["interview","wake","care","obstacle","better","invitation"])
-	check("crowning releases the real player and fully assembles the real pistol", sequence.control_released and sequence.player.is_physics_processing() and sequence.player.weapon.visible and sequence.player.weapon._view.reassembly_progress == 1.0)
+	check("crowning releases the real player unarmed at the open gate",
+		sequence.control_released and sequence.player.is_physics_processing()
+		and not sequence.player.is_weapon_held() and not body.armed
+		and not sequence.player.weapon.visible and not sequence.player.melee.visible
+		and sequence.player.weapon._view.scale.is_equal_approx(Vector3.ONE))
 	check("both physical doors open without premature scene handoff", absf(sequence.doors[0].position.x) > 5 and entries == 0)
 	Input.action_press("move_forward")
 	for frame in 310:
@@ -60,7 +82,12 @@ func _ready() -> void:
 	skipped.advance(0.8)
 	check("reduced motion disables actual screen blur", is_zero_approx(float(skipped.mask.get_shader_parameter("defocus"))))
 	skipped.skip()
-	check("skip reaches the same safe playable state and silences speech", skipped.control_released and not skipped.audio.playing and not skipped.stress_audio.playing)
+	var skipped_body := skipped.player.get_node("ShadowBody") as ProtagonistBody
+	check("skip reaches the same unarmed playable state and silences speech",
+		skipped.control_released and not skipped.audio.playing and not skipped.stress_audio.playing
+		and not skipped.player.is_weapon_held() and not skipped_body.armed
+		and not skipped.player.weapon.visible and not skipped.player.melee.visible
+		and skipped.player.weapon._view.scale.is_equal_approx(Vector3.ONE))
 	skipped.queue_free()
 	await get_tree().process_frame
 	OS.delay_msec(250)

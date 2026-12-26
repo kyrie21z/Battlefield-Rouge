@@ -295,7 +295,13 @@ func _build_gate() -> void:
 		# Both leaves are already swung toward the passage beyond the lintel.
 		_slab(_gate, Vector3(side * 2.98, 2.8, -1.13), Vector3(0.28, 5.6, 2.6), _white, true)
 	_slab(_gate, Vector3(0, 5.6, 0.06), Vector3(7.3, 0.66, 0.82), _white, true)
-	_world_label(_gate, Vector3(0, 5.6, 0.49), "THRESHOLD / 心智之门", 0.0085)
+	var gate_trim := MonumentOptics.make_trim_material(Color("b38e52"), 0.34, 0.88)
+	var gate_obsidian := MonumentOptics.make_obsidian_material(Color("161b24"))
+	_slab(_gate, Vector3(0, 5.26, 0.08), Vector3(7.45, 0.06, 0.88), gate_trim)
+	var keystone := _slab(_gate, Vector3(0, 5.6, 0.49), Vector3(0.54, 0.54, 0.08), gate_obsidian)
+	keystone.rotation.z = PI * 0.25
+	var bezel := _slab(_gate, Vector3(0, 5.6, 0.52), Vector3(0.38, 0.38, 0.07), gate_trim)
+	bezel.rotation.z = PI * 0.25
 	_slab(_gate, Vector3(0, 0.008, 0.1), Vector3(5.6, 0.015, 0.21), _white)
 	_slab(_gate, Vector3(0, 0.008, -0.65), Vector3(5.6, 0.015, 0.045), _white)
 	# Suspended Obsidian Astrolabe Rift seated inside the ceremonial threshold arch.
@@ -951,15 +957,3 @@ func _facet(parent: Node3D, point: Vector3, top: float, bottom: float, height: f
 	instance.position = point
 	parent.add_child(instance)
 	return instance
-
-
-func _world_label(parent: Node3D, point: Vector3, content: String, pixel_size: float) -> void:
-	var label := Label3D.new()
-	label.text = content
-	label.font = EditorialStyle.font_sans(700)
-	label.font_size = 40
-	label.pixel_size = pixel_size
-	label.outline_size = 0
-	label.modulate = EditorialStyle.INK
-	label.position = point
-	parent.add_child(label)

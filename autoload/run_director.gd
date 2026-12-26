@@ -312,12 +312,13 @@ func begin_run(value_seed: int = -1, persist_history := true) -> bool:
 	changed.emit()
 	return true
 
-func start_opening_run(audio: AudioStreamPlayer) -> bool:
-	if _transitioning or not begin_run(-1, false):
+func complete_opening_to_hub(audio: AudioStreamPlayer = null) -> bool:
+	if _transitioning:
 		return false
-	prepare_departure(true)
+	if not MetaProgression.mark_opening_completed():
+		return false
 	_transitioning = true
-	_load_current(_epoch, true, true, audio)
+	_load_opening_hub(_epoch, audio)
 	return true
 
 func prepare_departure(completes_opening := false) -> void:
@@ -2538,6 +2539,57 @@ func _load_current(epoch: int, require_initial_checkpoint := false, completes_op
 		push_error("Cannot load campaign stage: " + scene_path())
 		return
 	fade.reveal(3,0.35)
+
+func _load_opening_hub(epoch: int, opening_audio: AudioStreamPlayer = null) -> void:
+	get_tree().paused = true
+	var fade := SceneFade.new()
+	get_tree().root.add_child(fade)
+	if is_instance_valid(opening_audio):
+		var start_db := opening_audio.volume_db
+		await fade.fade_to_black(0.45, func(progress: float):
+			if is_instance_valid(opening_audio):
+				opening_audio.volume_db = lerpf(start_db, -60.0, progress))
+		if is_instance_valid(opening_audio):
+			opening_audio.stop()
+	else:
+		await fade.fade_to_black(0.22)
+	if epoch != _epoch:
+		fade.discard()
+		return
+	fade.show_loading()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	if epoch != _epoch:
+		fade.discard()
+		return
+	var packed := load(STASIS_HUB) as PackedScene
+	var instance: Node = packed.instantiate() if packed != null and packed.can_instantiate() else null
+	var hub := instance as StasisHub
+	if hub == null:
+		if is_instance_valid(instance):
+			instance.free()
+		_transitioning = false
+		get_tree().paused = false
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		fade.show_error("门扉未能展开，请重试。", func():
+			fade.discard()
+			if _transitioning:
+				return
+			_transitioning = true
+			_load_opening_hub(_epoch))
+		push_error("Cannot load StasisHub: " + STASIS_HUB)
+		return
+	hub.hub_reason = "opening"
+	hub.run_count = run_count
+	hub.last_death_depth = last_death_depth
+	hub.last_death_cause = last_death_cause
+	hub.departure_requested.connect(_depart_from_hub.bind(hub), CONNECT_DEFERRED)
+	hub.title_requested.connect(return_to_title, CONNECT_DEFERRED)
+	_clear_mind_dust()
+	_rewarded_boss_dust.clear()
+	_install_noncombat_scene(hub)
+	fade.reveal(3, 0.35)
+
 
 func _stage_fallen(stage: Node, cause: StringName) -> void:
 	if stage != current_stage:

@@ -5,6 +5,7 @@ extends Node
 const BOOT := preload("res://ui/game_start.tscn")
 const FADE := preload("res://ui/scene_fade.gd")
 const FIRST_ROOM := "res://maps/realms/fear_1.tscn"
+const STASIS_HUB := "res://levels/stasis_hub/stasis_hub.tscn"
 
 var _checks := 0
 var _failures := 0
@@ -104,8 +105,9 @@ func _test_opening_entry() -> void:
 	_cross_gate(boot)
 	var opening := boot.opening as OpeningSequence
 	opening.advance(0.1)
-	_check("repeated gate traversal starts one checkpoint and no Forge",
-		opening.entry_count == 1 and RunDirector.run_count == 1 and MetaProgression.has_active_run()
+	_check("repeated gate traversal completes opening once without starting a run prematurely",
+		opening.entry_count == 1 and RunDirector.run_count == 0
+		and MetaProgression.opening_completed and not MetaProgression.has_active_run()
 		and boot.find_child("CrownForge", true, false) == null)
 	var black := false
 	var deadline := Time.get_ticks_msec() + 30000
@@ -126,34 +128,33 @@ func _test_opening_entry() -> void:
 		if not overlays.is_empty() and overlays[0].is_loading():
 			loading_frames += 1
 		var current := get_tree().current_scene
-		if current != null and current.scene_file_path == path:
+		if current is StasisHub:
 			switched = true
 			break
 		await get_tree().process_frame
 	_check("the loading hint is presented before synchronous scene loading", loading_frames >= 2)
-	_check("the campaign stage becomes the current scene", switched
-		and get_tree().current_scene == RunDirector.current_stage)
+	_check("StasisHub becomes the current scene unarmed after opening", switched
+		and get_tree().current_scene is StasisHub
+		and (get_tree().current_scene as StasisHub).hub_reason == "opening"
+		and not (get_tree().current_scene as StasisHub).player.is_weapon_held())
 	var covered := _fade_nodes()
 	_check("the fade survives the scene change and covers its first frames",
 		covered.size() == 1 and covered[0].is_black())
 	var gone := await _wait_for(func() -> bool: return _fade_nodes().is_empty())
 	_check("the overlay fades out on its own and frees itself", gone)
-	_check("the zone is still current after the fade", get_tree().current_scene != null
-		and get_tree().current_scene.scene_file_path == path)
+	_check("StasisHub stays current after the fade", get_tree().current_scene is StasisHub)
 	await _close_current_scene()
 
 
 func _test_loading_failure_retry(empty_scene: bool) -> void:
 	print("== loading %s failure and retry" % ["empty scene" if empty_scene else "wrong resource type"])
 	var boot := await _start_campaign()
-	var path := FIRST_ROOM
+	var path := STASIS_HUB
 	var valid_scene := load(path) as PackedScene
-	# Substitute a wrong resource type or an uninstantiable scene without editing maps.
+	# Substitute a wrong resource type or an uninstantiable scene without editing scenes.
 	var broken_scene: Resource = PackedScene.new() if empty_scene else Resource.new()
 	broken_scene.take_over_path(path)
 	_cross_gate(boot)
-	var original_seed := RunDirector.run_seed
-	var original_checkpoint := MetaProgression.active_run.duplicate(true)
 	var loading_presented := await _wait_for(func() -> bool:
 		return _fade_nodes().size() == 1 and _fade_nodes()[0].is_loading())
 	var failed := await _wait_for(func() -> bool:
@@ -175,27 +176,26 @@ func _test_loading_failure_retry(empty_scene: bool) -> void:
 		fade._quit_button.is_visible_in_tree() and not fade._quit_button.disabled)
 	if not empty_scene:
 		await _capture_loading_error()
-	_check("failed entry keeps the original run and checkpoint",
-		RunDirector.run_seed == original_seed and RunDirector.boons.is_empty()
-		and RunDirector.selections.is_empty() and MetaProgression.active_run == original_checkpoint)
+	_check("failed entry keeps opening completed without creating a stray run",
+		MetaProgression.opening_completed and RunDirector.run_count == 0
+		and not MetaProgression.has_active_run())
 	await _frames(3)
 	_check("failure waits for the player without automatically retrying",
 		get_tree().current_scene == boot and _fade_nodes() == [fade])
-	# Use the real error button twice. Its one-shot route must install one room.
+	# Use the real error button twice. Its one-shot route must install one Hub.
 	fade._retry_button.pressed.emit()
 	fade._retry_button.pressed.emit()
 	var switched := await _wait_for(func() -> bool:
-		var current := get_tree().current_scene
-		return current != null and current.scene_file_path == path, 30000)
-	_check("the retry button successfully enters the intended zone", switched)
-	_check("duplicate retry keeps a single transition and does not create a new run",
-		_fade_nodes().size() == 1 and RunDirector.run_count == 1
-		and MetaProgression.active_run == original_checkpoint)
+		return get_tree().current_scene is StasisHub, 30000)
+	_check("the retry button successfully enters StasisHub", switched)
+	_check("duplicate retry keeps a single transition and does not create a run",
+		_fade_nodes().size() == 1 and RunDirector.run_count == 0
+		and not MetaProgression.has_active_run())
 	var gone := await _wait_for(func() -> bool: return _fade_nodes().is_empty(), 5000)
 	_check("successful retry removes the error and fade overlays", gone)
-	_check("successful retry preserves the seed and initial selection state",
-		RunDirector.run_seed == original_seed and RunDirector.boons.is_empty()
-		and RunDirector.selections.is_empty())
+	_check("successful retry lands cleanly in opening StasisHub",
+		get_tree().current_scene is StasisHub
+		and (get_tree().current_scene as StasisHub).hub_reason == "opening")
 	await _close_current_scene()
 
 

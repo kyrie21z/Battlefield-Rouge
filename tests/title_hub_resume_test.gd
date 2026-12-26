@@ -80,14 +80,26 @@ func _run() -> void:
 		opening.control_released and opening.entry_count == 0)
 	opening.player.position.z = -13.2
 	opening.advance(0.1)
-	_check("walking through the opening gate requests combat exactly once", opening.entry_count == 1)
+	_check("walking through the opening gate requests handoff exactly once", opening.entry_count == 1)
+	if not await _wait_until(func(): return tree.current_scene is StasisHub, 1200):
+		_check("the opened gate installs StasisHub first", false)
+		_finish()
+		return
+	await _frames(4)
+	var opening_hub := tree.current_scene as StasisHub
+	_check("opening arrives in StasisHub unarmed with opening_completed saved",
+		MetaProgression.opening_completed and RunDirector.run_count == 0
+		and not MetaProgression.has_active_run()
+		and opening_hub.hub_reason == "opening" and not opening_hub.player.is_weapon_held())
+	opening_hub.confirm_armory_pickup(false)
+	opening_hub.departure_requested.emit()
 	if not await _wait_until(func(): return RunDirector.current_stage is RealmStage, 1200):
-		_check("the opened gate installs the first room", false)
+		_check("departing StasisHub after weapon pickup installs the first room", false)
 		_finish()
 		return
 	await _frames(4)
 	var payload := _saved_payload()
-	_check("the gate atomically saves opening, history and the first checkpoint",
+	_check("departing armed from StasisHub saves opening, history and the first checkpoint",
 		MetaProgression.opening_completed and RunDirector.run_count == 1
 		and not RunDirector.run_id.is_empty()
 		and payload.get("opening_completed") == true

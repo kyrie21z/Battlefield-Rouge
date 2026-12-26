@@ -110,5 +110,5 @@ func _start_opening() -> void:
 
 
 func _complete_opening() -> void:
-	if not RunDirector.start_opening_run(opening.audio):
+	if not RunDirector.complete_opening_to_hub(opening.audio):
 		opening.allow_entry_retry()

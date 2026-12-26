@@ -13,6 +13,7 @@ func _ready() -> void:
 	get_tree().create_timer(90,true).timeout.connect(func():get_tree().quit(2))
 	RunState.fixture = null
 	var player := preload("res://actors/player/player.tscn").instantiate() as Player
+	player.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(player)
 	player.position.y = 2
 	var inspector := preload("res://ui/codex/build_inspector.tscn").instantiate() as BuildInspector

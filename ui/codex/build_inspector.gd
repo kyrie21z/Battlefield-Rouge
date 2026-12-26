@@ -170,7 +170,6 @@ func try_open() -> bool:
 	get_tree().paused = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	_close_button.text = "返回  ·  %s / ESC" % KeyHint.of("inspect_build")
-	_refresh_quick_ref_footer()
 	if MetaProgression.codex_save_pending:
 		MetaProgression.save()
 	refresh()

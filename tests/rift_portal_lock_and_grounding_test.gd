@@ -98,7 +98,7 @@ func _test_combat_lock_and_segmented_waves_wrath2() -> void:
 	RunDirector.reset_run()
 	var stage := preload("res://maps/realms/wrath_2.tscn").instantiate() as RealmStage
 	stage.campaign = true
-	stage.room_index = 1
+	stage.room_index = RunDirector.ROOM_COMBAT_4
 	stage.room_type = RunDirector.ROOM_TYPE_COMBAT
 	stage.rift_portal_enabled = true
 	stage.skip_entry_reward = true
@@ -310,7 +310,7 @@ func _test_enemy_never_stuck_at_rift_portal() -> void:
 	RunDirector.reset_run()
 	var stage := preload("res://maps/realms/wrath_2.tscn").instantiate() as RealmStage
 	stage.campaign = true
-	stage.room_index = 1
+	stage.room_index = RunDirector.ROOM_COMBAT_4
 	stage.room_type = RunDirector.ROOM_TYPE_COMBAT
 	stage.rift_portal_enabled = true
 	stage.skip_entry_reward = true

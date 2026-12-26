@@ -296,6 +296,7 @@ func refresh() -> void:
 		return
 	_save_hint.text = "档案尚未保存，将在下次打开时重试：" + MetaProgression.last_error if MetaProgression.codex_save_pending else ""
 	_save_hint.visible = MetaProgression.codex_save_pending
+	_refresh_quick_ref_footer()
 	_snapshot = snapshot()
 	if _page_index == 1:
 		if is_instance_valid(_codex):
@@ -716,7 +717,8 @@ func _refresh_quick_ref_footer() -> void:
 	ctrl_tag.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_quick_ref_controls_row.add_child(ctrl_tag)
 
-	for item in OnboardingCatalog.tab_controls_entries():
+	var has_slumber := is_instance_valid(player) and player.fragments != null and player.fragments.shards.has(PsycheFragments.SLOTH)
+	for item in OnboardingCatalog.tab_controls_entries(has_slumber):
 		var chip := HBoxContainer.new()
 		chip.add_theme_constant_override("separation", 5)
 		var hl := int(item.get("accent", OnboardingCatalog.Highlight.NONE))

@@ -52,6 +52,22 @@ func _ready() -> void:
 		and not joined_inspector.contains("互斥")
 		and not joined_inspector.contains("已屏蔽")
 		and not joined_inspector.contains("自由混搭"))
+	check("BuildInspector quick-ref omits deprecated G shield and hides Q resonance before Sloth shard",
+		not joined_inspector.contains("护盾")
+		and not joined_inspector.contains("沉睡共鸣"))
+	player.fragments.acquire(PsycheFragments.SLOTH)
+	await get_tree().process_frame
+	var unlocked_texts: PackedStringArray = []
+	var ustack: Array[Node] = [inspector]
+	while not ustack.is_empty():
+		var un := ustack.pop_back() as Node
+		if un is Label:
+			unlocked_texts.append((un as Label).text)
+		for ch in un.get_children():
+			ustack.append(ch)
+	var joined_unlocked := "\n".join(unlocked_texts)
+	check("BuildInspector quick-ref reveals Q resonance after acquiring Sloth shard while keeping G shield absent",
+		joined_unlocked.contains("沉睡共鸣") and not joined_unlocked.contains("护盾"))
 	var position_before := player.position
 	await get_tree().create_timer(0.08,true).timeout
 	check("simulation remains frozen",player.position==position_before)

@@ -42,9 +42,9 @@ const CHECKLIST_ITEMS: Array[Dictionary] = [
 	},
 	{
 		"id": "pulse",
-		"key_mode": "pulse_skills",
-		"label": "心智脉冲 / 护盾 / 共鸣",
-		"detail": "C 主动震退 · G 护盾 · Q 共鸣",
+		"key_mode": "pulse",
+		"label": "心智脉冲",
+		"detail": "主动震退并打断周围敌人",
 		"highlight": Highlight.SKILL,
 	},
 	{
@@ -177,12 +177,8 @@ static func format_checklist_key(item: Dictionary) -> String:
 			return KeyHint.of("dash")
 		"melee":
 			return KeyHint.all_of("melee", 2, " / ")
-		"pulse_skills":
-			return "%s / %s / %s" % [
-				KeyHint.of("throw_magazine"),
-				KeyHint.of("shield"),
-				KeyHint.of("psyche_resonance"),
-			]
+		"pulse", "pulse_skills":
+			return KeyHint.of("throw_magazine")
 		"interact_reconcile":
 			return "%s / %s" % [KeyHint.of("interact"), KeyHint.of("reconcile")]
 		"inspect_build":
@@ -193,11 +189,7 @@ static func format_checklist_key(item: Dictionary) -> String:
 
 static func format_checklist_detail(item: Dictionary) -> String:
 	if str(item.get("id", "")) == "pulse":
-		return "%s 主动脉冲 · %s 护盾 · %s 共鸣" % [
-			KeyHint.of("throw_magazine"),
-			KeyHint.of("shield"),
-			KeyHint.of("psyche_resonance"),
-		]
+		return "%s 主动震退并打断周围敌人" % KeyHint.of("throw_magazine")
 	return str(item.get("detail", ""))
 
 
@@ -310,11 +302,9 @@ static func crown_combat_dash_line() -> String:
 
 
 static func crown_melee_pulse_line() -> String:
-	return "皇冠 · 近身按 [%s] 挥刀斩击并弹反敌弹；按 [%s] 释放心智脉冲震退群敌，护盾/共鸣对应 [%s]/[%s]。" % [
+	return "皇冠 · 近身按 [%s] 挥刀斩击并弹反敌弹；按 [%s] 释放心智脉冲震退群敌。" % [
 		KeyHint.all_of("melee", 2, "/"),
 		KeyHint.of("throw_magazine"),
-		KeyHint.of("shield"),
-		KeyHint.of("psyche_resonance"),
 	]
 
 
@@ -331,16 +321,17 @@ static func crown_reward_line(reward_val: int, is_entry_orb := false) -> String:
 	return "皇冠 · 上前按 [%s] 领取奖励，按 [%s] 可随时检视构筑。" % [key, KeyHint.of("inspect_build")]
 
 
-static func tab_controls_entries() -> Array[Dictionary]:
-	return [
+static func tab_controls_entries(include_slumber_resonance := false) -> Array[Dictionary]:
+	var entries: Array[Dictionary] = [
 		{"key": format_move_keys(), "label": "移动", "accent": Highlight.NONE},
 		{"key": KeyHint.of("jump"), "label": "跳跃", "accent": Highlight.NONE},
 		{"key": "%s/%s/%s" % [KeyHint.of("fire"), KeyHint.of("aim"), KeyHint.of("reload")], "label": "射/瞄/重组", "accent": Highlight.NONE},
 		{"key": KeyHint.of("dash"), "label": "无敌闪避", "accent": Highlight.SURVIVAL},
 		{"key": KeyHint.all_of("melee", 2, "/"), "label": "挥刀弹反", "accent": Highlight.COMBAT},
 		{"key": KeyHint.of("throw_magazine"), "label": "心智脉冲", "accent": Highlight.SKILL},
-		{"key": KeyHint.of("shield"), "label": "护盾", "accent": Highlight.SKILL},
-		{"key": KeyHint.of("psyche_resonance"), "label": "沉睡共鸣", "accent": Highlight.SKILL},
-		{"key": KeyHint.of("interact"), "label": "交互选门", "accent": Highlight.NONE},
-		{"key": KeyHint.of("reconcile"), "label": "检视/和解", "accent": Highlight.NONE},
 	]
+	if include_slumber_resonance:
+		entries.append({"key": KeyHint.of("psyche_resonance"), "label": "沉睡共鸣", "accent": Highlight.SKILL})
+	entries.append({"key": KeyHint.of("interact"), "label": "交互选门", "accent": Highlight.NONE})
+	entries.append({"key": KeyHint.of("reconcile"), "label": "检视/和解", "accent": Highlight.NONE})
+	return entries

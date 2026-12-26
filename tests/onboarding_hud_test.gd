@@ -105,6 +105,19 @@ func _test_session_and_catalog() -> void:
 		and OnboardingCatalog.reward_subtitle(DoorRewardMarker.Reward.VITALITY).contains("+25")
 		and OnboardingCatalog.reward_subtitle(DoorRewardMarker.Reward.RESONANCE).contains("升级已有赐福")
 		and OnboardingCatalog.reward_subtitle(DoorRewardMarker.Reward.RIFT).contains("代价"))
+	var base_controls := OnboardingCatalog.tab_controls_entries(false)
+	var unlocked_controls := OnboardingCatalog.tab_controls_entries(true)
+	var base_labels := PackedStringArray()
+	for entry: Dictionary in base_controls:
+		base_labels.append(str(entry.get("label", "")))
+	var unlocked_labels := PackedStringArray()
+	for entry: Dictionary in unlocked_controls:
+		unlocked_labels.append(str(entry.get("label", "")))
+	_check("OnboardingCatalog removes deprecated G shield and gates Q resonance on Sloth shard",
+		not base_labels.has("护盾") and not base_labels.has("沉睡共鸣")
+		and not unlocked_labels.has("护盾") and unlocked_labels.has("沉睡共鸣")
+		and not OnboardingCatalog.crown_melee_pulse_line().contains("护盾")
+		and not OnboardingCatalog.crown_melee_pulse_line().contains("共鸣"))
 
 
 func _test_boot_choice_modal() -> void:
@@ -243,8 +256,9 @@ func _test_room1_checklist_subtitles_crown_and_tab() -> void:
 		for ch in node.get_children():
 			stack.append(ch)
 	var joined := "\n".join(inspector_texts)
-	_check("BuildInspector footer shows controls quick-ref and all 4 core reward legends",
+	_check("BuildInspector footer shows controls quick-ref without G shield or locked Q resonance, plus all 4 reward legends",
 		joined.contains("无敌闪避") and joined.contains("挥刀弹反") and joined.contains("心智脉冲")
+		and not joined.contains("护盾") and not joined.contains("沉睡共鸣")
 		and joined.contains("认知重铸锤") and joined.contains("意志扩容")
 		and joined.contains("强化果实") and joined.contains("潜意识裂隙"))
 	hud.inspector.close(true)

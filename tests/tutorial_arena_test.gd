@@ -5,7 +5,7 @@ extends Node
 ##      chosen weapon with zero MetaProgression pollution.
 ##   2) Step 1->5 state machine: move/jump/beacon, single-enemy shoot/aim/reload,
 ##      real Shift i-frame dodge detection (2/2) + non-lethal protection,
-##      melee kill + C/G/Q local skills, 4 core concept pedestals + Tab inspector
+##      melee kill + C base pulse, 4 real-model concept pedestals + Tab inspector
 ##      + no-signboard Exit Arch -> seamless transition to clean Room 1.
 ##   3) Skip-anytime (F8 / skip_tutorial) -> clean Room 1 with zero save/stat leaks.
 ##   4) Direct entry & production combat room purity (no checklist / Crown subtitles).
@@ -222,31 +222,75 @@ func _test_steps_1_to_5_and_no_death_and_exit() -> void:
 	_check("Second Shift i-frame dodge advances to Step 4",
 		dmg_dodge2 == 0.0 and arena.state.current_step == TutorialState.Step.STEP_4_MELEE_SKILLS)
 
-	# Step 4: Forward player order — kill melee target FIRST, verify respawn & Q resonance never softlocks
-	_check("Step 4 grants local G shield unlock and Q slumber shard",
-		arena.player.stats.get_value(Stats.SKILL_UNLOCKED) > 0.0
-		and arena.player.fragments.shards.has(PsycheFragments.SLOTH))
+	# Step 4: Only real starting abilities — V/side-button melee + C base mind pulse (NO G shield or Q slumber pre-unlock)
+	_check("Step 4 does NOT pre-unlock deprecated G shield or Q slumber shard",
+		arena.player.stats.get_value(Stats.SKILL_UNLOCKED) == 0.0
+		and not arena.player.fragments.shards.has(PsycheFragments.SLOTH))
+	var step4_vm := arena.state.step_view_model()
+	var step4_goals: Array = step4_vm.get("goals", [])
+	var step4_goal_blob := ""
+	for g: Dictionary in step4_goals:
+		step4_goal_blob += str(g.get("key", "")) + " " + str(g.get("label", "")) + "\n"
+	_check("Step 4 goals contain only melee + C pulse (zero G shield / Q resonance)",
+		step4_goals.size() == 2
+		and step4_goal_blob.contains("挥刀")
+		and step4_goal_blob.contains("心智脉冲")
+		and not step4_goal_blob.contains("护盾")
+		and not step4_goal_blob.contains("共鸣"))
+	_check("TutorialHUD mini skill bar removes G shield and Q resonance",
+		not arena.hud._skill_badges.has("shield")
+		and not arena.hud._skill_badges.has("resonance")
+		and arena.hud._skill_badges.has("dash")
+		and arena.hud._skill_badges.has("melee")
+		and arena.hud._skill_badges.has("pulse"))
 	_check("Step 4 melee target spawned", is_instance_valid(arena.step_enemy))
 	arena.step_enemy.health.apply_damage(999.0, Hitbox.BodyPart.BODY, arena.player, {"kind": &"blade", "tag": &"blade"})
 	await _frames(2)
-	_check("Step 4 schedules practice target respawn after melee kill while skills remain",
+	_check("Step 4 schedules practice target respawn after melee kill while C pulse remains",
 		arena.state.is_goal_done("melee_killed") and arena.state.current_step == TutorialState.Step.STEP_4_MELEE_SKILLS)
-	# Press Q immediately (during respawn gap) via real input event -> fallback prevents softlock
-	var q_ev := InputEventKey.new()
-	q_ev.physical_keycode = KEY_Q
-	q_ev.pressed = true
-	arena._unhandled_input(q_ev)
-	_check("Step 4 Q resonance succeeds even after killing melee target first",
-		arena.state.is_goal_done("resonance_cast"))
 	arena.player.boons.try_cast_pulse()
-	arena.player.shield.try_activate()
 	await _frames(3)
-	_check("Step 4 completes after V melee kill + Q/C/G -> Step 5",
+	_check("Step 4 completes cleanly after V melee kill + C mind pulse -> Step 5",
 		arena.state.current_step == TutorialState.Step.STEP_5_CONCEPTS_EXIT)
 
-	# Step 5: 4 core concept pedestals + no big signboard over Exit Arch + F + Tab -> unlock exit
+	# Step 5: 4 real-model concept pedestals (3 .glb orbs + procedural RiftPortal) + no signboard over Exit Arch
 	var pedestals: Array = arena.arch_refs.get("pedestals", [])
 	_check("Step 5 displays all 4 core concept pedestals", pedestals.size() == 4)
+	var expected_glbs := {
+		"hammer": "res://assets/models/orbs/orb_hammer.glb",
+		"resonance": "res://assets/models/orbs/orb_resonance_fruit.glb",
+		"vitality": "res://assets/models/orbs/orb_vitality.glb",
+	}
+	var all_real_models_ok := pedestals.size() == 4
+	var no_placeholder_cones := true
+	for ped: Dictionary in pedestals:
+		var ped_id := str(ped.get("id", ""))
+		var ped_root := ped.get("root") as Node3D
+		var relic := ped.get("relic") as Node3D
+		if ped_root == null or relic == null:
+			all_real_models_ok = false
+			continue
+		if relic.get_node_or_null("CrystalUpper") != null \
+				or relic.get_node_or_null("CrystalLower") != null \
+				or relic.get_node_or_null("CrystalOrbit") != null:
+			no_placeholder_cones = false
+		if ped_id == "rift":
+			var rp := relic.get_node_or_null("TutorialRiftPortal") as RiftPortal
+			var rift_title := rp.get_node_or_null("RiftTitle") as Node3D if rp != null else null
+			var rift_status := rp.get_node_or_null("RiftStatus") as Node3D if rp != null else null
+			if rp == null or rp.get_node_or_null("CoreCrystalMonolith") == null \
+					or rp.get_node_or_null("RiftAstrolabeVeil") == null \
+					or (rift_title != null and rift_title.visible) \
+					or (rift_status != null and rift_status.visible):
+				all_real_models_ok = false
+		else:
+			var model_node := relic.get_node_or_null("CrystalRelicModel") as Node3D
+			var meshes := model_node.find_children("*", "MeshInstance3D", true, false) if model_node != null else []
+			if model_node == null or meshes.is_empty() \
+					or str(ped.get("model_path", "")) != str(expected_glbs.get(ped_id, "")):
+				all_real_models_ok = false
+	_check("Step 5 pedestals remove generic 6-sided placeholder cones", no_placeholder_cones)
+	_check("Step 5 pedestals mount real .glb orbs (hammer/fruit/vitality) and procedural RiftPortal", all_real_models_ok)
 	var exit_arch := arena.find_child("ExitArch", true, false)
 	var arch_labels := exit_arch.find_children("*", "Label3D", true, false) if exit_arch != null else []
 	_check("Exit Arch has zero Label3D big signboards on top", exit_arch != null and arch_labels.is_empty())
@@ -259,6 +303,18 @@ func _test_steps_1_to_5_and_no_death_and_exit() -> void:
 
 	_check("Opening Tab BuildInspector succeeds in Step 5", arena.hud.inspector.try_open())
 	await _physics_frames(2)
+	var tab_texts: PackedStringArray = []
+	var tab_stack: Array[Node] = [arena.hud.inspector]
+	while not tab_stack.is_empty():
+		var tn := tab_stack.pop_back() as Node
+		if tn is Label:
+			tab_texts.append((tn as Label).text)
+		for ch in tn.get_children():
+			tab_stack.append(ch)
+	var tab_joined := "\n".join(tab_texts)
+	_check("Tab quick-ref in Tutorial omits deprecated G shield and locked Q resonance",
+		not tab_joined.contains("护盾") and not tab_joined.contains("沉睡共鸣")
+		and tab_joined.contains("心智脉冲") and tab_joined.contains("挥刀弹反"))
 	arena.hud.inspector.close(true)
 	await _frames(2)
 	_check("After F interact + Tab inspect, Exit Arch unlocks", arena.state.is_exit_unlocked())

@@ -9,6 +9,14 @@ extends RefCounted
 
 const DEFAULT_ENV := preload("res://environments/default_env.tres")
 
+const CONCEPT_ORB_MODELS := {
+	"hammer": "res://assets/models/orbs/orb_hammer.glb",
+	"resonance": "res://assets/models/orbs/orb_resonance_fruit.glb",
+	"vitality": "res://assets/models/orbs/orb_vitality.glb",
+}
+const RELIC_TARGET_EXTENT := 0.84
+const RIFT_DISPLAY_SCALE := 0.42
+
 const COURT_HALF_X := 11.0
 const COURT_Z_MIN := -16.5
 const COURT_Z_MAX := 14.5
@@ -257,20 +265,54 @@ static func _build_concept_pedestal(
 	_facet_prism(ped_root, "Collar", Vector3(0.0, 1.18, 0.0), 0.72, 0.60, 0.14, 6, bronze_mat)
 	_solid_collider(ped_root, "PedCol", Vector3(0.0, 0.62, 0.0), Vector3(1.15, 1.24, 1.15))
 
-	# Floating faceted crystal relic tinted in the concept's canonical reward hue
+	# Canonical 3D concept relic: real .glb crystal orbs for Hammer / Fruit / Vitality,
+	# and a scaled procedural RiftPortal shrine for Subconscious Rift.
 	var relic_pivot := Node3D.new()
 	relic_pivot.name = "RelicPivot"
-	relic_pivot.position = Vector3(0.0, 1.88, 0.0)
-	ped_root.add_child(relic_pivot)
+	var relic_base_y := 1.92
+	var relic_bob_amp := 0.065
+	var relic_spin_speed := 0.65
+	var model_type := "glb"
+	var model_path := ""
+	var rift_portal: RiftPortal = null
+
+	if id == "rift":
+		model_type = "rift_portal"
+		relic_base_y = 1.25
+		relic_bob_amp = 0.0
+		relic_spin_speed = 0.0
+		relic_pivot.position = Vector3(0.0, relic_base_y, 0.0)
+		ped_root.add_child(relic_pivot)
+
+		rift_portal = RiftPortal.new()
+		rift_portal.name = "TutorialRiftPortal"
+		rift_portal.altar_mode = false
+		rift_portal.free_entry = true
+		rift_portal.combat_locked = false
+		rift_portal.scale = Vector3.ONE * RIFT_DISPLAY_SCALE
+		relic_pivot.add_child(rift_portal)
+		if rift_portal.is_inside_tree():
+			_configure_rift_display(rift_portal)
+		else:
+			rift_portal.ready.connect(_configure_rift_display.bind(rift_portal), Object.CONNECT_ONE_SHOT)
+	else:
+		relic_pivot.position = Vector3(0.0, relic_base_y, 0.0)
+		ped_root.add_child(relic_pivot)
+		model_path = str(CONCEPT_ORB_MODELS.get(id, ""))
+		if not model_path.is_empty():
+			var packed := load(model_path) as PackedScene
+			if packed != null:
+				var relic_inst := packed.instantiate() as Node3D
+				if relic_inst != null:
+					relic_inst.name = "CrystalRelicModel"
+					relic_pivot.add_child(relic_inst)
+					_prepare_relic_instance(relic_inst, RELIC_TARGET_EXTENT)
 
 	var relic_mat := _make_crystal_glow_material(accent, 2.2)
-	_facet_prism(relic_pivot, "CrystalUpper", Vector3(0.0, 0.26, 0.0), 0.03, 0.28, 0.52, 6, relic_mat)
-	_facet_prism(relic_pivot, "CrystalLower", Vector3(0.0, -0.18, 0.0), 0.28, 0.03, 0.38, 6, relic_mat)
-	_facet_ring(relic_pivot, "CrystalOrbit", Vector3.ZERO, 0.44, 0.028, bronze_mat)
 
 	var light := OmniLight3D.new()
 	light.name = "RelicLight"
-	light.position = Vector3(0.0, 1.92, 0.25)
+	light.position = Vector3(0.0, 1.95, 0.45)
 	light.light_color = accent.lerp(Color("fff0d4"), 0.25)
 	light.light_energy = 1.65
 	light.omni_range = 5.4
@@ -279,20 +321,20 @@ static func _build_concept_pedestal(
 	# Grounded angled obsidian lectern plaque on the front face (clean etched Crystal look)
 	var plaque := Node3D.new()
 	plaque.name = "Plaque"
-	plaque.position = Vector3(0.0, 0.74, 0.66)
-	plaque.rotation_degrees = Vector3(-18.0, 0.0, 0.0)
+	plaque.position = Vector3(0.0, 0.76, 0.68)
+	plaque.rotation_degrees = Vector3(-16.0, 0.0, 0.0)
 	ped_root.add_child(plaque)
-	_decor_box(plaque, "PlaqueSlab", Vector3(0.0, 0.0, -0.03), Vector3(1.62, 0.54, 0.055), obsidian_mat)
-	_decor_box(plaque, "PlaqueAccentBar", Vector3(0.0, 0.25, 0.0), Vector3(1.54, 0.035, 0.03), relic_mat)
+	_decor_box(plaque, "PlaqueSlab", Vector3(0.0, 0.0, -0.03), Vector3(1.94, 0.66, 0.06), obsidian_mat)
+	_decor_box(plaque, "PlaqueAccentBar", Vector3(0.0, 0.30, 0.0), Vector3(1.86, 0.04, 0.032), relic_mat)
 
 	var title_lbl := Label3D.new()
 	title_lbl.name = "TitleLabel"
 	title_lbl.text = str(info["title"])
-	title_lbl.position = Vector3(0.0, 0.09, 0.015)
-	title_lbl.pixel_size = 0.0046
-	title_lbl.font_size = 38
-	title_lbl.modulate = Color("f6f1e6")
-	title_lbl.outline_size = 6
+	title_lbl.position = Vector3(0.0, 0.11, 0.018)
+	title_lbl.pixel_size = 0.0054
+	title_lbl.font_size = 50
+	title_lbl.modulate = Color("faf5ea")
+	title_lbl.outline_size = 8
 	title_lbl.outline_modulate = Color("0c0f16")
 	title_lbl.shaded = true
 	title_lbl.no_depth_test = false
@@ -301,11 +343,11 @@ static func _build_concept_pedestal(
 	var sub_lbl := Label3D.new()
 	sub_lbl.name = "SubtitleLabel"
 	sub_lbl.text = str(info["subtitle"])
-	sub_lbl.position = Vector3(0.0, -0.10, 0.015)
-	sub_lbl.pixel_size = 0.0038
-	sub_lbl.font_size = 24
-	sub_lbl.modulate = accent.lerp(Color("f4ebd8"), 0.45)
-	sub_lbl.outline_size = 5
+	sub_lbl.position = Vector3(0.0, -0.12, 0.018)
+	sub_lbl.pixel_size = 0.0044
+	sub_lbl.font_size = 32
+	sub_lbl.modulate = accent.lerp(Color("f7efe0"), 0.55)
+	sub_lbl.outline_size = 6
 	sub_lbl.outline_modulate = Color("0b0e14")
 	sub_lbl.shaded = true
 	sub_lbl.no_depth_test = false
@@ -317,7 +359,77 @@ static func _build_concept_pedestal(
 	desc["light"] = light
 	desc["position"] = pos
 	desc["interacted"] = false
+	desc["model_type"] = model_type
+	desc["model_path"] = model_path
+	desc["rift_portal"] = rift_portal
+	desc["relic_base_y"] = relic_base_y
+	desc["relic_bob_amp"] = relic_bob_amp
+	desc["relic_spin_speed"] = relic_spin_speed
 	return desc
+
+
+static func _configure_rift_display(rift_portal: RiftPortal) -> void:
+	for hide_name in ["RiftTitle", "RiftStatus", "RiftCrystalLight"]:
+		var node := rift_portal.get_node_or_null(hide_name) as Node3D
+		if node != null:
+			node.visible = false
+	_configure_relic_meshes(rift_portal)
+
+
+static func _prepare_relic_instance(root: Node3D, target_extent: float) -> void:
+	var bounds := _collect_mesh_bounds(root, Transform3D.IDENTITY)
+	var max_dim := maxf(maxf(bounds.size.x, bounds.size.y), bounds.size.z)
+	if max_dim > 0.001:
+		var scale_factor := target_extent / max_dim
+		root.scale = Vector3.ONE * scale_factor
+		root.position = -bounds.get_center() * scale_factor
+	_configure_relic_meshes(root)
+
+
+static func _collect_mesh_bounds(node: Node, parent_xform: Transform3D) -> AABB:
+	var xform := parent_xform
+	if node is Node3D:
+		xform = parent_xform * (node as Node3D).transform
+	var merged := AABB()
+	var has_any := false
+	if node is MeshInstance3D:
+		var mi := node as MeshInstance3D
+		if mi.mesh != null:
+			merged = _transform_aabb(mi.mesh.get_aabb(), xform)
+			has_any = true
+	for child in node.get_children():
+		var child_aabb := _collect_mesh_bounds(child, xform)
+		if child_aabb.size.length_squared() > 0.0:
+			if has_any:
+				merged = merged.merge(child_aabb)
+			else:
+				merged = child_aabb
+				has_any = true
+	return merged
+
+
+static func _transform_aabb(aabb: AABB, xform: Transform3D) -> AABB:
+	var corners: Array[Vector3] = [
+		Vector3(aabb.position.x, aabb.position.y, aabb.position.z),
+		Vector3(aabb.end.x, aabb.position.y, aabb.position.z),
+		Vector3(aabb.position.x, aabb.end.y, aabb.position.z),
+		Vector3(aabb.position.x, aabb.position.y, aabb.end.z),
+		Vector3(aabb.end.x, aabb.end.y, aabb.position.z),
+		Vector3(aabb.end.x, aabb.position.y, aabb.end.z),
+		Vector3(aabb.position.x, aabb.end.y, aabb.end.z),
+		Vector3(aabb.end.x, aabb.end.y, aabb.end.z),
+	]
+	var out := AABB(xform * corners[0], Vector3.ZERO)
+	for i in range(1, corners.size()):
+		out = out.expand(xform * corners[i])
+	return out
+
+
+static func _configure_relic_meshes(node: Node) -> void:
+	if node is MeshInstance3D:
+		(node as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for child in node.get_children():
+		_configure_relic_meshes(child)
 
 
 static func _make_crystal_glow_material(color: Color, energy: float) -> StandardMaterial3D:

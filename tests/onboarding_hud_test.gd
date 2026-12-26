@@ -85,12 +85,13 @@ func _test_session_and_catalog() -> void:
 
 	OnboardingSession.start_tutorial(false)
 	OnboardingSession.sync_run("seed_100")
-	_check("Crown hint claims once per run and blocks duplicate claim",
-		OnboardingSession.try_claim_crown_hint("combat_dash")
+	_check("start_tutorial arms tutorial_arena_pending and suppresses combat Crown hints",
+		OnboardingSession.should_enter_tutorial_arena()
 		and not OnboardingSession.try_claim_crown_hint("combat_dash"))
-	OnboardingSession.sync_run("seed_200")
-	_check("sync_run with new seed resets per-run Crown hints",
-		OnboardingSession.try_claim_crown_hint("combat_dash"))
+	OnboardingSession.complete_tutorial_arena(false)
+	_check("complete_tutorial_arena clears pending flag and records completion",
+		not OnboardingSession.should_enter_tutorial_arena()
+		and OnboardingSession.tutorial_arena_completed)
 
 	# Verify all 11 reward types have crisp non-empty plain-language subtitles
 	var all_subtitles_ok := true
@@ -187,34 +188,20 @@ func _test_boot_choice_modal() -> void:
 
 
 func _test_stasis_hub_checklist() -> void:
-	print("== StasisHub weapon-pickup checklist activation")
+	print("== StasisHub keeps hall uncluttered (tutorial moved to TutorialArena)")
 	OnboardingSession.start_tutorial(false)
 	var hub := (load("res://levels/stasis_hub/stasis_hub.tscn") as PackedScene).instantiate() as StasisHub
 	get_tree().root.add_child(hub)
 	get_tree().current_scene = hub
 	await _frames(4)
 
-	_check("StasisHub checklist starts hidden before weapon pickup",
-		is_instance_valid(hub.hub_controls_checklist)
-		and not hub.hub_controls_checklist.visible)
-
+	_check("StasisHub does not mount noisy top-right ControlsChecklistHUD",
+		hub.hub_controls_checklist == null)
+	_check("StasisHub still keeps player unarmed before armory pickup",
+		not hub.has_picked_weapon())
 	hub.confirm_armory_pickup(false)
 	await _frames(2)
-	_check("StasisHub checklist appears after armory weapon pickup",
-		hub.hub_controls_checklist.visible)
-
-	# P1 #1 regression: opening StasisArchiveModal pauses tree, hides checklist, and keeps archive above checklist
-	var archive := hub._archive as StasisArchiveModal
-	_check("StasisArchiveModal sits above hub checklist in z-order",
-		archive.get_index() > hub.hub_controls_checklist.get_index())
-	archive.try_open()
-	await _frames(2)
-	_check("Checklist hides immediately while StasisArchiveModal is open (tree paused)",
-		get_tree().paused and not hub.hub_controls_checklist.visible)
-	archive.close(true)
-	await _frames(2)
-	_check("Checklist restores cleanly after closing StasisArchiveModal",
-		not get_tree().paused and hub.hub_controls_checklist.visible)
+	_check("Armory pickup arms the player cleanly", hub.has_picked_weapon())
 
 	hub.queue_free()
 	get_tree().current_scene = null
@@ -222,7 +209,7 @@ func _test_stasis_hub_checklist() -> void:
 
 
 func _test_room1_checklist_subtitles_crown_and_tab() -> void:
-	print("== Room 1 checklist check-off, door/orb subtitles, Crown hints, and Tab quick-ref")
+	print("== Room 1 purity (no combat checklist/Crown subtitles), door/orb subtitles, and Tab quick-ref")
 	OnboardingSession.start_tutorial(false)
 	RunDirector.randomize_realm_order = false
 	RunDirector.begin_run(7331, false)
@@ -237,55 +224,14 @@ func _test_room1_checklist_subtitles_crown_and_tab() -> void:
 	get_tree().paused = false
 
 	var hud: RealmHUD = stage.hud
-	var player: Player = stage.player
-	var checklist: ControlsChecklistHUD = hud.controls_checklist
-	var crown: CrownHintBanner = hud.crown_hint
+	_check("Room 1 does NOT mount noisy ControlsChecklistHUD or CrownHintBanner",
+		hud.controls_checklist == null and hud.crown_hint == null)
+	_check("OnboardingSession.should_show_in_stage returns false for production combat rooms",
+		not OnboardingSession.should_show_in_stage(stage))
+	_check("OnboardingSession.try_claim_crown_hint suppresses combat subtitles",
+		not OnboardingSession.try_claim_crown_hint("combat_dash"))
 
-	_check("Room 1 mounts ControlsChecklistHUD and CrownHintBanner",
-		is_instance_valid(checklist) and checklist.visible and is_instance_valid(crown))
-
-	# Verify highlighted Shift i-frames, V melee, and verified C Mind Pulse copy
-	var dash_row := checklist.row_state("dash")
-	var melee_row := checklist.row_state("melee")
-	var pulse_row := checklist.row_state("pulse")
-	_check("Shift row explicitly documents invulnerability frames",
-		str(dash_row["key_text"]) == "Shift" and str(dash_row["detail_text"]).contains("无敌帧"))
-	_check("Melee row shows V / 侧键1 dynamically",
-		str(melee_row["key_text"]) == "V / 侧键1" and str(melee_row["title_text"]).contains("挥刀"))
-	_check("Pulse row accurately binds C (Mind Pulse), G (Shield), Q (Resonance)",
-		str(pulse_row["key_text"]).contains("C") and str(pulse_row["detail_text"]).contains("C 主动脉冲")
-		and str(pulse_row["detail_text"]).contains("G 护盾") and str(pulse_row["detail_text"]).contains("Q 共鸣"))
-
-	# Rebind dash temporarily and ensure refresh_key_hints updates dynamically
-	var orig_dash := InputMap.action_get_events("dash").duplicate()
-	var custom_ev := InputEventKey.new()
-	custom_ev.physical_keycode = KEY_K
-	InputMap.action_erase_events("dash")
-	InputMap.action_add_event("dash", custom_ev)
-	checklist.refresh_key_hints()
-	_check("Checklist keycap updates dynamically on key rebind",
-		str(checklist.row_state("dash")["key_text"]) == "K")
-	InputMap.action_erase_events("dash")
-	for ev in orig_dash:
-		InputMap.action_add_event("dash", ev)
-	checklist.refresh_key_hints()
-
-	# Trigger real signals to verify check-off + fade + auto-collapse
-	player.dash.dashing.emit(Vector3.FORWARD, 10.0, 0.18)
-	player.melee.swing_started.emit(0, 0)
-	player.weapon.fired.emit()
-	player.boons.pulse_casted.emit(null, {})
-	stage.reward_selected.emit(stage, null)
-	_check("Real signals check off and fade dash/melee/fire/pulse/interact rows",
-		bool(checklist.row_state("dash")["done"])
-		and is_equal_approx(float(checklist.row_state("dash")["alpha"]), ControlsChecklistHUD.DONE_ALPHA)
-		and str(checklist.row_state("dash")["check_text"]) == "✓"
-		and bool(checklist.row_state("melee")["done"])
-		and bool(checklist.row_state("fire_aim")["done"])
-		and bool(checklist.row_state("pulse")["done"])
-		and bool(checklist.row_state("interact")["done"]))
-
-	# Open Tab BuildInspector -> verifies quick-ref footer AND checks off "inspect"
+	# Open Tab BuildInspector -> verifies quick-ref footer still works cleanly in production rooms
 	_check("Tab BuildInspector opens cleanly", hud.inspector.try_open())
 	await _frames(2)
 	var inspector_texts: PackedStringArray = []
@@ -303,41 +249,8 @@ func _test_room1_checklist_subtitles_crown_and_tab() -> void:
 		and joined.contains("强化果实") and joined.contains("潜意识裂隙"))
 	hud.inspector.close(true)
 	await _frames(2)
-	_check("Opening BuildInspector checks off inspect checklist item",
-		bool(checklist.row_state("inspect")["done"]))
 
-	# Complete last item ("move_jump") -> triggers auto-collapse
-	checklist.mark_action_done("move_jump")
-	_check("All 7 items completed marks session all_done", OnboardingSession.is_all_done())
-	for _i in 10:
-		checklist._process(0.05)
-	_check("Completed checklist auto-collapses", not checklist.visible)
-
-	# P1 #2 regression: dismissing with [H] prevents later signals from resurfacing checklist
-	OnboardingSession.start_tutorial(false)
-	checklist.set_context_active(true)
-	checklist.dismiss()
-	_check("Dismissing hides checklist immediately", not checklist.visible)
-	for action_id in ["move_jump", "fire_aim", "dash", "melee", "pulse", "interact", "inspect"]:
-		checklist.mark_action_done(action_id)
-	checklist.set_chrome_allowed(true)
-	checklist._process(0.016)
-	_check("Background signals after [H] dismiss never resurface checklist", not checklist.visible)
-
-	# P1 #3 regression: 0-based depth==1 (Floor 2) and rift_room must NOT show checklist
-	OnboardingSession.start_tutorial(false)
-	stage.depth = 1
-	_check("Floor 2 (depth == 1, room 0) does not show checklist",
-		not OnboardingSession.should_show_in_stage(stage))
-	stage.depth = 0
-	stage.rift_room = true
-	_check("Rift room (depth == 0, rift_room == true) does not show checklist",
-		not OnboardingSession.should_show_in_stage(stage))
-	stage.rift_room = false
-	_check("Floor 1 Room 1 (depth == 0, room 0) shows checklist",
-		OnboardingSession.should_show_in_stage(stage))
-
-	# P1 #4 regression: special boss door subtitles (共振升级 / 侧翼入场) preserved before choosing
+	# Special boss door subtitles (共振升级 / 侧翼入场) preserved before choosing
 	var direct_boss_sub := OnboardingCatalog.door_card_subtitle(
 		{"reward_type": -1, "room_type": "boss", "title": "直闯首领 · 共振升级"}, false
 	)
@@ -347,13 +260,6 @@ func _test_room1_checklist_subtitles_crown_and_tab() -> void:
 	_check("Special boss doors preserve resonance-upgrade and flank-entry subtitles",
 		direct_boss_sub.contains("升级赐福") and flank_boss_sub.contains("侧翼入场"),
 		"direct='%s' flank='%s'" % [direct_boss_sub, flank_boss_sub])
-
-	# Crown first-time hints
-	hud._on_onboarding_combat_started(stage)
-	_check("Crown combat dash hint fires once with Shift i-frame guidance",
-		crown.visible and crown.current_text().contains("Shift") and crown.current_text().contains("无敌帧"))
-	var duplicate_fired := crown.trigger_once("combat_dash", "duplicate")
-	_check("Crown combat dash hint does not repeat in same run", not duplicate_fired)
 
 	# Verify plain-language door & orb prompt formatting
 	var hammer_orb := OnboardingCatalog.orb_prompt_text(DoorRewardMarker.Reward.HAMMER, false, true, 1.5, "F")
@@ -366,13 +272,6 @@ func _test_room1_checklist_subtitles_crown_and_tab() -> void:
 	_check("Door prompt includes plain-language subtitle + interact/reroll actions",
 		rift_door.contains("潜意识裂隙") and rift_door.contains("担临时代价换强力增益")
 		and rift_door.contains("[ F ] 进入") and rift_door.contains("[ R ] 改道重掷"))
-
-	# Verify direct-entry skip suppresses checklist and Crown onboarding hints
-	OnboardingSession.skip_tutorial(false)
-	OnboardingSession.sync_run("seed_skip_test")
-	_check("Skipping tutorial suppresses checklist and Crown hints",
-		not OnboardingSession.should_show_in_stage(stage)
-		and not crown.trigger_once("combat_dash", OnboardingCatalog.crown_combat_dash_line()))
 
 	stage.queue_free()
 	await _frames(3)

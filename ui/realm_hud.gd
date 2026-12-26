@@ -85,7 +85,6 @@ var room_clear_feedback: RoomClearFeedback
 var combat_feedback: CombatFeedbackLayer
 var controls_checklist: ControlsChecklistHUD
 var crown_hint: CrownHintBanner
-var _onboarding_combat_time := 0.0
 
 
 func _ready() -> void:
@@ -230,10 +229,6 @@ func _ready() -> void:
 		stage.combat_room_cleared.connect(_on_combat_room_cleared)
 	if stage.has_signal("realm_defeated"):
 		stage.realm_defeated.connect(_on_realm_defeated)
-	if stage.has_signal("entry_combat_started"):
-		stage.entry_combat_started.connect(_on_onboarding_combat_started)
-	if not Events.projectile_registered.is_connected(_on_onboarding_projectile_registered):
-		Events.projectile_registered.connect(_on_onboarding_projectile_registered)
 
 
 func _on_combat_room_cleared(_room: RealmStage, payload: Dictionary) -> void:
@@ -1075,7 +1070,6 @@ func _process(delta: float) -> void:
 		(_stasis.material as ShaderMaterial).set_shader_parameter("amount", _stasis_strength)
 	_update_panic_feedback(delta, player, selecting)
 	_update_lethargy_feedback(player, selecting)
-	_update_onboarding_crown_triggers(delta, player, in_combat_count, selecting)
 	if "unbuffered" in player.health and player.health.get("unbuffered"):
 		vitals.delayed_health = player.health.health
 		vitals._trail.reset(player.health.health)
@@ -1407,70 +1401,11 @@ func rift_reject_text() -> String:
 func _build_onboarding_hud() -> void:
 	OnboardingSession.load_preference()
 	OnboardingSession.sync_run(str(stage.run_seed))
-
-	controls_checklist = ControlsChecklistHUD.new()
-	_root.add_child(controls_checklist)
-	controls_checklist.setup(stage.player, stage, inspector)
-	controls_checklist.set_context_active(OnboardingSession.should_show_in_stage(stage))
-
-	crown_hint = CrownHintBanner.new()
-	_root.add_child(crown_hint)
-
-
-func _on_onboarding_combat_started(_room: RealmStage) -> void:
-	if is_instance_valid(crown_hint):
-		crown_hint.trigger_once("combat_dash", OnboardingCatalog.crown_combat_dash_line())
-
-
-func _on_onboarding_projectile_registered(proj: Node3D) -> void:
-	if not is_instance_valid(stage) or not is_instance_valid(crown_hint) or not is_instance_valid(proj):
-		return
-	if stage.fallen or stage.cleared or stage.awaiting_entry_boon:
-		return
-	var src: Variant = proj.get("source")
-	if src == stage.player:
-		return
-	crown_hint.trigger_once("combat_dash", OnboardingCatalog.crown_combat_dash_line())
-
-
-func _update_onboarding_crown_triggers(delta: float, player: Player, in_combat_count: bool, selecting: bool) -> void:
-	if not is_instance_valid(crown_hint) or not OnboardingSession.tutorial_enabled:
-		return
-	if stage.fallen or stage.transitioning or selecting:
-		return
-
-	var boss_fighting := stage.boss_room and is_instance_valid(stage.boss) and stage.boss.health != null and not stage.boss.health.is_dead()
-	if in_combat_count or boss_fighting:
-		_onboarding_combat_time += delta
-		if _onboarding_combat_time >= 1.2:
-			crown_hint.trigger_once("combat_dash", OnboardingCatalog.crown_combat_dash_line())
-		if OnboardingSession.has_shown_crown_hint("combat_dash") and not OnboardingSession.has_shown_crown_hint("melee_pulse"):
-			var near_enemy := false
-			for enemy: Enemy in stage.enemies:
-				if is_instance_valid(enemy) and enemy.health != null and not enemy.health.is_dead():
-					if player.global_position.distance_to(enemy.global_position) <= 8.0:
-						near_enemy = true
-						break
-			if near_enemy or _onboarding_combat_time >= 6.5:
-				crown_hint.trigger_once("melee_pulse", OnboardingCatalog.crown_melee_pulse_line())
-
-	if is_instance_valid(stage.talent_orb) and stage.orb_pending():
-		if player.global_position.distance_to(stage.talent_orb.global_position) <= 10.5:
-			var hint_key := "reward_entry" if stage.awaiting_entry_boon else ("reward_%d" % stage.room_reward)
-			crown_hint.trigger_once(hint_key, OnboardingCatalog.crown_reward_line(stage.room_reward, stage.awaiting_entry_boon))
-		return
-
-	if stage.exit_ready and stage.has_method("nearest_exit_door_info"):
-		var door_info: Dictionary = stage.nearest_exit_door_info()
-		var reward_val := int(door_info.get("reward_type", -1))
-		var dist := float(door_info.get("distance", INF))
-		if reward_val >= 0 and dist <= 9.5:
-			crown_hint.trigger_once("reward_%d" % reward_val, OnboardingCatalog.crown_reward_line(reward_val, false))
-
-
-func _exit_tree() -> void:
-	if Events.projectile_registered.is_connected(_on_onboarding_projectile_registered):
-		Events.projectile_registered.disconnect(_on_onboarding_projectile_registered)
+	# Production combat rooms stay uncluttered: no top-right checklist or
+	# mid-combat Crown key-instruction subtitles. Plain-language door/orb
+	# subtitles and Tab BuildInspector quick-ref remain active.
+	controls_checklist = null
+	crown_hint = null
 
 
 func _set_exit_hint_accent(accent: Color) -> void:

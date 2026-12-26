@@ -9,6 +9,8 @@ const PREFS_SECTION := "onboarding"
 static var prefs_path := "user://onboarding_prefs.cfg"
 
 static var tutorial_enabled := true
+static var tutorial_arena_pending := false
+static var tutorial_arena_completed := false
 static var _completed_actions: Dictionary = {}
 static var _checklist_dismissed := false
 static var _checklist_completed := false
@@ -19,6 +21,8 @@ static var _prefs_loaded := false
 
 static func reset() -> void:
 	tutorial_enabled = true
+	tutorial_arena_pending = false
+	tutorial_arena_completed = false
 	_completed_actions.clear()
 	_checklist_dismissed = false
 	_checklist_completed = false
@@ -35,7 +39,8 @@ static func load_preference() -> void:
 	if cfg.load(prefs_path) == OK:
 		tutorial_enabled = bool(cfg.get_value(PREFS_SECTION, "tutorial_enabled", true))
 		_checklist_completed = bool(cfg.get_value(PREFS_SECTION, "checklist_completed", false))
-		_checklist_dismissed = (not tutorial_enabled) or _checklist_completed
+		tutorial_arena_completed = bool(cfg.get_value(PREFS_SECTION, "tutorial_arena_completed", _checklist_completed))
+		_checklist_dismissed = (not tutorial_enabled) or _checklist_completed or tutorial_arena_completed
 
 
 static func save_preference() -> void:
@@ -43,12 +48,15 @@ static func save_preference() -> void:
 	var cfg := ConfigFile.new()
 	cfg.set_value(PREFS_SECTION, "tutorial_enabled", tutorial_enabled)
 	cfg.set_value(PREFS_SECTION, "checklist_completed", _checklist_completed)
+	cfg.set_value(PREFS_SECTION, "tutorial_arena_completed", tutorial_arena_completed)
 	cfg.save(prefs_path)
 
 
 static func start_tutorial(persist := true) -> void:
 	_prefs_loaded = true
 	tutorial_enabled = true
+	tutorial_arena_pending = true
+	tutorial_arena_completed = false
 	_completed_actions.clear()
 	_checklist_dismissed = false
 	_checklist_completed = false
@@ -60,6 +68,7 @@ static func start_tutorial(persist := true) -> void:
 static func skip_tutorial(persist := true) -> void:
 	_prefs_loaded = true
 	tutorial_enabled = false
+	tutorial_arena_pending = false
 	_checklist_dismissed = true
 	if persist:
 		save_preference()
@@ -70,6 +79,42 @@ static func set_tutorial_enabled(enabled: bool, persist := true) -> void:
 		start_tutorial(persist)
 	else:
 		skip_tutorial(persist)
+
+
+static func request_tutorial_arena() -> void:
+	_prefs_loaded = true
+	tutorial_enabled = true
+	tutorial_arena_pending = true
+
+
+static func should_enter_tutorial_arena() -> bool:
+	return tutorial_enabled and tutorial_arena_pending
+
+
+static func consume_tutorial_arena_pending() -> bool:
+	if not should_enter_tutorial_arena():
+		return false
+	tutorial_arena_pending = false
+	return true
+
+
+static func complete_tutorial_arena(persist := true) -> void:
+	_prefs_loaded = true
+	tutorial_arena_pending = false
+	tutorial_arena_completed = true
+	_checklist_completed = true
+	_checklist_dismissed = true
+	if persist:
+		save_preference()
+
+
+static func skip_tutorial_arena(persist := true) -> void:
+	_prefs_loaded = true
+	tutorial_arena_pending = false
+	tutorial_enabled = false
+	_checklist_dismissed = true
+	if persist:
+		save_preference()
 
 
 static func sync_run(run_token: String) -> void:
@@ -121,19 +166,15 @@ static func is_checklist_active() -> bool:
 	return tutorial_enabled and not _checklist_dismissed and not is_all_done()
 
 
-static func should_show_in_stage(stage: RealmStage) -> bool:
-	if stage == null or not is_checklist_active():
-		return false
-	if stage.boss_room or stage.rest_room or stage.shop_room or stage.rift_room:
-		return false
-	return stage.depth == 0 and stage.room_index == 0
+static func should_show_in_stage(_stage: RealmStage) -> bool:
+	# Combat rooms stay pure and uncluttered; interactive training lives in
+	# the dedicated 3D TutorialArena (`levels/tutorial/`).
+	return false
 
 
-static func try_claim_crown_hint(hint_id: String) -> bool:
-	if not tutorial_enabled or hint_id.is_empty() or _crown_hints_shown.has(hint_id):
-		return false
-	_crown_hints_shown[hint_id] = true
-	return true
+static func try_claim_crown_hint(_hint_id: String) -> bool:
+	# Suppress noisy in-combat Crown control subtitles in production rooms.
+	return false
 
 
 static func has_shown_crown_hint(hint_id: String) -> bool:

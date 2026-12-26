@@ -119,20 +119,12 @@ func _capture_02_03_04_room_views() -> void:
 
 	var hud: RealmHUD = stage.hud
 	var player: Player = stage.player
-	var checklist: ControlsChecklistHUD = hud.controls_checklist
-	var crown: CrownHintBanner = hud.crown_hint
-
-	# 02: Room 1 controls checklist (2 done/faded, key combat actions highlighted) + Crown dash hint
-	checklist.mark_action_done("move_jump")
-	checklist.mark_action_done("fire_aim")
-	crown.trigger_once("combat_dash", OnboardingCatalog.crown_combat_dash_line(), 12.0)
+	# 02: Room 1 clean combat HUD (no in-combat checklist or Crown tutorial subtitles)
 	hud._process(0.016)
 	await _frames(2)
-	await _save_shot("02_room1_controls_checklist_crown.png")
+	await _save_shot("02_room1_clean_combat_hud.png")
 
 	# 03: Cleared room with real Hammer + Resonance + Rift doors & plain-language subtitle card
-	checklist.dismiss()
-	crown.clear_hint()
 	stage.cleared = true
 	stage.exit_ready = true
 	stage.configure_exit_doors([
@@ -145,7 +137,6 @@ func _capture_02_03_04_room_views() -> void:
 	var door_pos: Vector3 = stage.get_exit_door_position(0)
 	player.global_position = door_pos + Vector3(0.0, 0.1, 3.6)
 	player.look_at(door_pos + Vector3(0.0, 2.2, 0.0), Vector3.UP)
-	crown.trigger_once("reward_hammer_proof", OnboardingCatalog.crown_reward_line(DoorRewardMarker.Reward.HAMMER, false), 12.0)
 	hud._process(0.016)
 	await _frames(2)
 	await _save_shot("03_door_orb_plain_subtitles.png")

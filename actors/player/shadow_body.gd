@@ -241,6 +241,7 @@ func _build_tree() -> void:
 	_tree.set("parameters/upper/blend_amount", 1.0 if armed else 0.0)
 	_tree.active = true
 	_anim.active = false
+	_tree.advance(0.0)
 
 func pose_arms() -> void:
 	if not is_inside_tree():

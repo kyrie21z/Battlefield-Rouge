@@ -38,17 +38,24 @@ var _speech_duration := 0.0
 var _voice_bus := ""
 var _lowpass: AudioEffectLowPassFilter
 var _base_eye_y := 0.0
+var _ambient_time := 0.0
+var _gate_open_amount := 0.0
+var _gate_shards: Array[MeshInstance3D] = []
+var _gate_shard_bases: Array[Vector3] = []
+var _beacon_mat: ShaderMaterial
+var _portal_light: OmniLight3D
 
 func _ready() -> void:
 	_make_world()
 	player = preload("res://actors/player/player.tscn").instantiate() as Player
+	player.combat_enabled = false
 	add_child(player)
 	player.position = Vector3(0, 0.02, 4)
 	camera = player.view_camera
 	camera.make_current()
 	_base_eye_y = player._head.position.y
 	_set_control(false)
-	player.weapon.hide()
+	player.set_weapon_held(false)
 	player.melee.hide()
 	crown = CrownModel.new()
 	crown.position = Vector3(0, 1.75, 1.35)
@@ -59,40 +66,334 @@ func _ready() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 func _make_world() -> void:
+	var sun_dir := Vector3(-0.58, 0.34, -0.74).normalized()
+	var env_cfg := {
+		"zenith_color": Color("1e334a"),
+		"horizon_color": Color("b8c4cf"),
+		"ground_color": Color("3a4754"),
+		"sun_color": Color("ffe3ba"),
+		"sun_dir": sun_dir,
+		"sky_energy": 0.98,
+		"sun_halo_strength": 0.44,
+		"sun_disk_strength": 2.2,
+		"ambient_light_energy": 0.74,
+		"tonemap_exposure": 0.98,
+		"glow_intensity": 0.42,
+		"glow_bloom": 0.08,
+		"glow_hdr_threshold": 1.09,
+		"ssr_enabled": false,
+		"fog_light_color": Color("b0bcc7"),
+		"fog_density": 0.0052,
+		"fog_aerial_perspective": 0.50,
+		"fog_sky_affect": 0.24,
+		"fog_height": -3.2,
+		"fog_height_density": 0.075,
+		"volumetric_fog_enabled": true,
+		"volumetric_fog_density": 0.0060,
+		"volumetric_fog_albedo": Color("dce0e4"),
+		"volumetric_fog_anisotropy": 0.68,
+		"volumetric_fog_length": 90.0,
+		"adjustment_contrast": 1.09,
+		"adjustment_saturation": 1.03,
+	}
 	var environment := WorldEnvironment.new()
+	environment.name = "OpeningEnvironment"
 	environment.environment = preload("res://environments/default_env.tres").duplicate() as Environment
-	environment.environment.background_mode = Environment.BG_COLOR
-	environment.environment.background_color = Color(0.86, 0.88, 0.89)
-	environment.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	environment.environment.ambient_light_color = Color(0.77, 0.81, 0.89)
-	environment.environment.ambient_light_energy = 0.7
-	environment.environment.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	environment.environment.glow_enabled = true
+	MonumentOptics.configure_environment(environment.environment, env_cfg)
 	add_child(environment)
+
 	var sunlight := DirectionalLight3D.new()
-	sunlight.rotation_degrees = Vector3(-52, -32, 0)
-	sunlight.light_energy = 1.4
-	sunlight.shadow_enabled = true
+	sunlight.name = "OpeningSun"
+	MonumentOptics.configure_sun(sunlight, Vector3(-24.0, -38.0, 0.0), Color("ffe3bc"), 1.68, 90.0)
 	add_child(sunlight)
-	var white := CrownModel.material(Color(0.84, 0.86, 0.88), 0.0, 0.85)
-	var shade := CrownModel.material(Color(0.52, 0.58, 0.64), 0.0, 0.8)
-	_box(Vector3(0, -0.35, -5), Vector3(26, 0.7, 36), shade)
-	for side in [-1.0, 1.0]:
+
+	MonumentOptics.add_volumetric_shaft(
+		self, Vector3(-4.5, 13.5, -16.5), Vector3(0.0, 1.5, -9.0),
+		Color("ffe4bc"), 8.5, 2.8, 38.0, 32.0, false
+	)
+	MonumentOptics.add_reflection_probe(self, Vector3(32.0, 18.0, 44.0), Vector3(0.0, 5.0, -4.0), 0.95)
+
+	var stone := MonumentOptics.make_stone_material({
+		"stone_albedo": Color("cbc5ba"),
+		"dark_albedo": Color("171d27"),
+		"inlay_metal": Color("b89456"),
+		"crystal_glint_color": Color("ffecd2"),
+		"sun_direction": sun_dir,
+		"crack_density": 0.12,
+		"carved_frame_enabled": true,
+	}, false)
+	var floor_stone := MonumentOptics.make_stone_material({
+		"stone_albedo": Color("8f9aa4"),
+		"dark_albedo": Color("131822"),
+		"inlay_metal": Color("ba9658"),
+		"crystal_glint_color": Color("ffe7c6"),
+		"sun_direction": sun_dir,
+		"crack_density": 0.18,
+		"court_inlay_enabled": true,
+	}, true)
+	var obsidian := MonumentOptics.make_obsidian_material(Color("151b24"))
+	obsidian.roughness = 0.24
+	obsidian.clearcoat = 0.48
+	obsidian.clearcoat_roughness = 0.16
+	obsidian.normal_scale = 0.16
+	obsidian.uv1_triplanar = true
+	obsidian.uv1_world_triplanar = true
+	obsidian.uv1_scale = Vector3(0.42, 0.42, 0.42)
+	var bronze := MonumentOptics.make_trim_material(Color("b48f52"), 0.36, 0.86)
+	bronze.normal_scale = 0.14
+	bronze.uv1_triplanar = true
+	bronze.uv1_world_triplanar = true
+	bronze.uv1_scale = Vector3(0.55, 0.55, 0.55)
+	var crystal := MonumentOptics.make_sorrow_prism_material({
+		"crystal_albedo": Color("0e1724"),
+		"inner_color": Color("2a5c88"),
+		"glint_color": Color("dff2ff"),
+		"rim_accent": Color("e2be7d"),
+		"inner_energy": 0.68,
+		"facet_edge_glow": 0.36,
+	}, -24.0)
+	_beacon_mat = MonumentOptics.make_sorrow_prism_material({
+		"crystal_albedo": Color("141922"),
+		"inner_color": Color("7d5b24"),
+		"glint_color": Color("ffe9be"),
+		"rim_accent": Color("e0bc78"),
+		"inner_energy": 0.72,
+		"facet_edge_glow": 0.34,
+	}, -24.0)
+
+	# Carved stone sanctuary deck + obsidian platform trim + restrained axial bronze guides.
+	_box(Vector3(0, -0.35, -5), Vector3(26, 0.7, 36), floor_stone)
+	for side: float in [-1.0, 1.0]:
+		_prop(self, Vector3(side * 13.05, -0.18, -5), Vector3(0.28, 0.38, 36.2), obsidian)
+		_prop(self, Vector3(side * 12.75, 0.055, -5), Vector3(0.42, 0.11, 36.0), stone)
+		_prop(self, Vector3(side * 2.45, 0.006, -2.5), Vector3(0.055, 0.012, 18.0), bronze)
+		_prop(self, Vector3(side * 2.62, 0.004, -2.5), Vector3(0.10, 0.008, 18.0), obsidian)
+	_build_wake_medallion(Vector3(0.0, 0.005, 1.35), obsidian, bronze)
+
+	# Sculpted colonnade pillars (stepped plinth, bronze collars, fluted obsidian reveal, capital).
+	for side: float in [-1.0, 1.0]:
 		for index in 6:
-			_box(Vector3(side * (8 + index % 2), 4.0 + index * 0.3, 7 - index * 5), Vector3(1.2, 8 + index * 0.6, 1.8), white)
-			_box(Vector3(side * 6.7, 0.02, 4 - index * 4.5), Vector3(0.06, 0.025, 3), white)
-		_box(Vector3(side * 4.0, 3, -12), Vector3(1.2, 6, 1.5), white)
-		var door := _box(Vector3(side * 1.65, 2.8, -12), Vector3(3.25, 5.6, 0.38), white)
+			var h := 8.0 + index * 0.6
+			var pz := 7.0 - index * 5.0
+			var px := side * (8.0 + index % 2)
+			_build_pillar(Vector3(px, 0.0, pz), 1.25, h, 1.75, stone, obsidian, bronze, -side)
+			_prop(self, Vector3(side * 6.7, 0.007, 4.0 - index * 4.5), Vector3(0.065, 0.014, 3.0), bronze)
+
+	# Threshold gate architecture (pure crystal/bronze visual beacon, no text signage).
+	_build_threshold_gate(stone, obsidian, bronze, crystal)
+
+func _build_wake_medallion(center: Vector3, obsidian: Material, bronze: Material) -> void:
+	var outer := MeshInstance3D.new()
+	var outer_mesh := CylinderMesh.new()
+	outer_mesh.top_radius = 1.62
+	outer_mesh.bottom_radius = 1.66
+	outer_mesh.height = 0.010
+	outer_mesh.radial_segments = 8
+	outer.mesh = outer_mesh
+	outer.material_override = obsidian
+	outer.position = center
+	outer.rotation.y = PI / 8.0
+	add_child(outer)
+
+	var inner := MeshInstance3D.new()
+	var inner_mesh := CylinderMesh.new()
+	inner_mesh.top_radius = 1.24
+	inner_mesh.bottom_radius = 1.26
+	inner_mesh.height = 0.014
+	inner_mesh.radial_segments = 8
+	inner.mesh = inner_mesh
+	inner.material_override = bronze
+	inner.position = center + Vector3(0, 0.002, 0)
+	inner.rotation.y = PI / 8.0
+	add_child(inner)
+
+	var core := MeshInstance3D.new()
+	var core_mesh := CylinderMesh.new()
+	core_mesh.top_radius = 1.16
+	core_mesh.bottom_radius = 1.16
+	core_mesh.height = 0.016
+	core_mesh.radial_segments = 8
+	core.mesh = core_mesh
+	core.material_override = obsidian
+	core.position = center + Vector3(0, 0.003, 0)
+	core.rotation.y = PI / 8.0
+	add_child(core)
+
+func _build_pillar(
+	base_pos: Vector3,
+	width: float,
+	height: float,
+	depth: float,
+	stone: Material,
+	obsidian: Material,
+	bronze: Material,
+	inward_sign: float
+) -> void:
+	var body := StaticBody3D.new()
+	body.collision_layer = CollisionLayers.WORLD
+	body.collision_mask = 0
+	body.position = base_pos + Vector3(0.0, height * 0.5, 0.0)
+	var collision := CollisionShape3D.new()
+	var shape := BoxShape3D.new()
+	shape.size = Vector3(width, height, depth)
+	collision.shape = shape
+	body.add_child(collision)
+	add_child(body)
+
+	var half_h := height * 0.5
+	# Stepped obsidian + stone plinth and bronze base collar.
+	_prop(body, Vector3(0, -half_h + 0.12, 0), Vector3(width + 0.44, 0.24, depth + 0.44), obsidian)
+	_prop(body, Vector3(0, -half_h + 0.45, 0), Vector3(width + 0.26, 0.42, depth + 0.26), stone)
+	_prop(body, Vector3(0, -half_h + 0.695, 0), Vector3(width + 0.14, 0.07, depth + 0.14), bronze)
+
+	# Carved stone shaft + vertical obsidian fluted reveal + slender nave-facing bronze line.
+	var shaft_h := maxf(height - 1.38, 1.0)
+	var shaft_y := -half_h + 0.73 + shaft_h * 0.5
+	_prop(body, Vector3(0, shaft_y, 0), Vector3(width, shaft_h, depth), stone)
+	var flute_h := maxf(shaft_h - 0.30, 0.6)
+	_prop(body, Vector3(0, shaft_y, 0), Vector3(0.16, flute_h, depth + 0.05), obsidian)
+	_prop(body, Vector3(0, shaft_y, 0), Vector3(width + 0.05, flute_h, 0.18), obsidian)
+	_prop(body, Vector3(inward_sign * (width * 0.5 + 0.025), shaft_y, 0), Vector3(0.032, flute_h, 0.045), bronze)
+
+	# Bronze necking band + stepped stone/obsidian capital.
+	_prop(body, Vector3(0, half_h - 0.615, 0), Vector3(width + 0.14, 0.07, depth + 0.14), bronze)
+	_prop(body, Vector3(0, half_h - 0.42, 0), Vector3(width + 0.28, 0.32, depth + 0.28), stone)
+	_prop(body, Vector3(0, half_h - 0.13, 0), Vector3(width + 0.44, 0.26, depth + 0.44), obsidian)
+
+func _build_threshold_gate(stone: Material, obsidian: Material, bronze: Material, crystal: Material) -> void:
+	for side: float in [-1.0, 1.0]:
+		_build_pillar(Vector3(side * 4.0, 0.0, -12.0), 1.35, 6.2, 1.65, stone, obsidian, bronze, -side)
+		var door := _build_door_leaf(side, stone, obsidian, bronze)
 		doors.append(door)
-	_box(Vector3(0, 6, -12), Vector3(9.2, 0.8, 1.5), white)
-	_box(Vector3(0, 0.02, -12), Vector3(7.5, 0.04, 0.14), white)
-	var sign := Label3D.new()
-	sign.text = "THRESHOLD / 心智之门"
-	sign.position = Vector3(0, 5.1, -11.75)
-	sign.pixel_size = 0.007
-	sign.font_size = 46
-	sign.modulate = Color(0.20, 0.24, 0.30)
-	add_child(sign)
+
+	# Multi-tiered architrave & lintel (replaces legacy white block).
+	_box(Vector3(0, 6.18, -12.0), Vector3(9.4, 0.84, 1.56), stone)
+	_prop(self, Vector3(0, 5.66, -12.0), Vector3(9.3, 0.24, 1.50), obsidian)
+	_prop(self, Vector3(0, 5.815, -12.0), Vector3(9.6, 0.07, 1.62), bronze)
+	_prop(self, Vector3(0, 6.72, -12.0), Vector3(9.85, 0.24, 1.74), obsidian)
+	_prop(self, Vector3(0, 6.57, -11.18), Vector3(5.6, 0.055, 0.06), bronze)
+
+	# Recessed obsidian threshold sill with bronze inlay borders.
+	_prop(self, Vector3(0, 0.012, -12.0), Vector3(7.6, 0.024, 1.66), obsidian)
+	_prop(self, Vector3(0, 0.025, -11.18), Vector3(7.6, 0.012, 0.065), bronze)
+	_prop(self, Vector3(0, 0.025, -12.82), Vector3(7.6, 0.012, 0.065), bronze)
+
+	# Pure architectural keystone crest (faceted refracting crystal + bronze diamond bezel).
+	var crest := Node3D.new()
+	crest.name = "ThresholdKeystone"
+	crest.position = Vector3(0.0, 6.18, -11.16)
+	add_child(crest)
+	var plaque := _prop(crest, Vector3(0, 0, -0.02), Vector3(0.86, 0.86, 0.14), obsidian)
+	plaque.rotation.z = PI * 0.25
+	var bezel := _prop(crest, Vector3(0, 0, 0.02), Vector3(0.68, 0.68, 0.14), bronze)
+	bezel.rotation.z = PI * 0.25
+	var wing_l := _prop(crest, Vector3(-1.25, 0, 0.02), Vector3(1.55, 0.06, 0.08), bronze)
+	var wing_r := _prop(crest, Vector3(1.25, 0, 0.02), Vector3(1.55, 0.06, 0.08), bronze)
+	wing_l.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	wing_r.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+	var shard_mesh := _make_crystal_obelisk_mesh(0.26, 0.72)
+	var keystone_gem := MeshInstance3D.new()
+	keystone_gem.mesh = shard_mesh
+	keystone_gem.material_override = crystal
+	keystone_gem.position = Vector3(0.0, 0.0, 0.14)
+	keystone_gem.scale = Vector3(0.95, 1.05, 0.68)
+	crest.add_child(keystone_gem)
+
+	# Flanking suspended crystal obelisk beacons guiding the eye to the threshold.
+	_gate_shards.clear()
+	_gate_shard_bases.clear()
+	var beacon_mesh := _make_crystal_obelisk_mesh(0.18, 1.38)
+	for side: float in [-1.0, 1.0]:
+		var base := Vector3(side * 3.12, 2.55, -10.85)
+		var shard := MeshInstance3D.new()
+		shard.mesh = beacon_mesh
+		shard.material_override = crystal
+		shard.position = base
+		shard.rotation.y = side * 0.35
+		add_child(shard)
+		_gate_shards.append(shard)
+		_gate_shard_bases.append(base)
+		# Subtle obsidian + bronze floor plinth directly beneath each beacon.
+		_prop(self, Vector3(base.x, 0.08, base.z), Vector3(0.58, 0.16, 0.58), obsidian)
+		_prop(self, Vector3(base.x, 0.175, base.z), Vector3(0.46, 0.03, 0.46), bronze)
+
+	# Warm front accent light + cool-pale threshold glow beyond the doors.
+	_portal_light = OmniLight3D.new()
+	_portal_light.position = Vector3(0.0, 2.85, -11.25)
+	_portal_light.light_color = Color("ffe1ad")
+	_portal_light.light_energy = 1.25
+	_portal_light.omni_range = 8.5
+	_portal_light.omni_attenuation = 1.4
+	_portal_light.shadow_enabled = false
+	add_child(_portal_light)
+
+	var beyond_light := OmniLight3D.new()
+	beyond_light.position = Vector3(0.0, 3.0, -13.5)
+	beyond_light.light_color = Color("cfe5ff")
+	beyond_light.light_energy = 1.85
+	beyond_light.omni_range = 11.5
+	beyond_light.omni_attenuation = 1.25
+	beyond_light.shadow_enabled = false
+	add_child(beyond_light)
+
+func _build_door_leaf(side: float, stone: Material, obsidian: Material, bronze: Material) -> StaticBody3D:
+	var body := StaticBody3D.new()
+	body.collision_layer = CollisionLayers.WORLD
+	body.collision_mask = 0
+	body.position = Vector3(side * 1.65, 2.8, -12.0)
+	var collision := CollisionShape3D.new()
+	var shape := BoxShape3D.new()
+	shape.size = Vector3(3.25, 5.6, 0.38)
+	collision.shape = shape
+	body.add_child(collision)
+	add_child(body)
+
+	# Carved stone leaf + recessed dark obsidian coffer + brushed bronze trim + luminous center seam.
+	_prop(body, Vector3.ZERO, Vector3(3.25, 5.6, 0.36), stone)
+	_prop(body, Vector3(side * 0.12, 0.0, 0.0), Vector3(2.38, 4.55, 0.40), obsidian)
+	var inner_edge := -side * 1.59
+	_prop(body, Vector3(inner_edge, 0.0, 0.0), Vector3(0.08, 5.56, 0.42), bronze)
+	_prop(body, Vector3(side * 0.12, 2.34, 0.0), Vector3(2.48, 0.06, 0.42), bronze)
+	_prop(body, Vector3(side * 0.12, -2.34, 0.0), Vector3(2.48, 0.06, 0.42), bronze)
+	_prop(body, Vector3(-side * 1.62, 0.0, 0.0), Vector3(0.045, 4.85, 0.45), _beacon_mat)
+	return body
+
+func _make_crystal_obelisk_mesh(radius: float, height: float) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var top := Vector3(0.0, height * 0.56, 0.0)
+	var bottom := Vector3(0.0, -height * 0.44, 0.0)
+	var mid_y := height * 0.08
+	var sides := 6
+	for i in sides:
+		var a0 := float(i) / float(sides) * TAU
+		var a1 := float(i + 1) / float(sides) * TAU
+		var p0 := Vector3(cos(a0) * radius, mid_y, sin(a0) * radius)
+		var p1 := Vector3(cos(a1) * radius, mid_y, sin(a1) * radius)
+		# Upper facet (Godot clockwise front-face winding)
+		var n_up := (p1 - top).cross(p0 - top).normalized()
+		st.set_normal(n_up)
+		st.add_vertex(top)
+		st.set_normal(n_up)
+		st.add_vertex(p0)
+		st.set_normal(n_up)
+		st.add_vertex(p1)
+		# Lower facet (Godot clockwise front-face winding)
+		var n_dn := (p0 - bottom).cross(p1 - bottom).normalized()
+		st.set_normal(n_dn)
+		st.add_vertex(bottom)
+		st.set_normal(n_dn)
+		st.add_vertex(p1)
+		st.set_normal(n_dn)
+		st.add_vertex(p0)
+	return st.commit()
+
+func _prop(parent: Node3D, point: Vector3, size: Vector3, mat: Material) -> MeshInstance3D:
+	var slab := CrownModel.slab(size, mat)
+	slab.position = point
+	parent.add_child(slab)
+	return slab
 
 func _box(point: Vector3, size: Vector3, mat: Material) -> StaticBody3D:
 	var body := StaticBody3D.new()
@@ -157,7 +458,7 @@ func _make_ui() -> void:
 	overlay.material = mask
 	layer.add_child(overlay)
 
-	subtitle = EditorialStyle.make_label("", 26, EditorialStyle.PAPER, 600, false, 1)
+	subtitle = CrystalStyle.make_etched_label("", 26, CrystalStyle.TEXT_PRIMARY, 600, false, 1)
 	subtitle.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 	subtitle.offset_top = -140
 	subtitle.offset_bottom = -52
@@ -166,34 +467,51 @@ func _make_ui() -> void:
 	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	subtitle.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	subtitle.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	subtitle.add_theme_color_override("font_shadow_color", Color(0.04, 0.05, 0.07, 0.92))
-	subtitle.add_theme_constant_override("shadow_offset_x", 2)
-	subtitle.add_theme_constant_override("shadow_offset_y", 2)
 	layer.add_child(subtitle)
 
 	skip_button = Button.new()
 	skip_button.text = "跳过演出  ·  SKIP"
-	skip_button.custom_minimum_size = Vector2(200, 44)
+	skip_button.custom_minimum_size = Vector2(204, 42)
 	skip_button.position = Vector2(28, 28)
-	EditorialStyle.style_button(skip_button, false, false, 16)
+	CrystalStyle.style_button(skip_button, false, CrystalStyle.DUAL_BRONZE_CORE, 15)
+	var skip_normal := CrystalStyle.make_flat_stylebox(
+		Color(0.036, 0.042, 0.055, 0.88),
+		CrystalStyle.DUAL_BRONZE_CORE.lerp(CrystalStyle.COLD_SLATE_RIM, 0.38),
+		1, 16, 8, 2
+	)
+	skip_normal.border_width_left = 3
+	skip_button.add_theme_stylebox_override("normal", skip_normal)
 	skip_button.pressed.connect(skip)
 	layer.add_child(skip_button)
 
 	motion_button = CheckButton.new()
 	motion_button.text = "减少镜头移动 / 无模糊"
 	motion_button.set_pressed_no_signal(reduced_motion)
-	motion_button.position = Vector2(28, 82)
-	motion_button.add_theme_font_override("font", EditorialStyle.font_sans(600))
-	motion_button.add_theme_font_size_override("font_size", 16)
-	motion_button.add_theme_color_override("font_color", EditorialStyle.INK)
-	motion_button.add_theme_color_override("font_hover_color", EditorialStyle.INK)
-	motion_button.add_theme_color_override("font_pressed_color", EditorialStyle.INK)
-	motion_button.add_theme_stylebox_override("normal",
-		EditorialStyle.plaque(Color(EditorialStyle.PAPER, 0.92), EditorialStyle.INK, 2, Vector2(3, 3), Color(EditorialStyle.INK, 0.4), 12, 6))
-	motion_button.add_theme_stylebox_override("hover",
-		EditorialStyle.plaque(EditorialStyle.PAPER, EditorialStyle.INK, 2, Vector2(3, 3), Color(EditorialStyle.GOLD, 0.7), 12, 6))
-	motion_button.add_theme_stylebox_override("pressed",
-		EditorialStyle.plaque(EditorialStyle.PAPER, EditorialStyle.INK, 2, Vector2(3, 3), Color(EditorialStyle.INK, 0.4), 12, 6))
+	motion_button.position = Vector2(28, 80)
+	motion_button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	motion_button.add_theme_font_override("font", CrystalStyle.font_sans(600))
+	motion_button.add_theme_font_size_override("font_size", 15)
+	motion_button.add_theme_color_override("font_color", CrystalStyle.TEXT_PRIMARY)
+	motion_button.add_theme_color_override("font_hover_color", Color("f4f1ea"))
+	motion_button.add_theme_color_override("font_focus_color", Color("f4f1ea"))
+	motion_button.add_theme_color_override("font_pressed_color", Color("f4f1ea"))
+	motion_button.add_theme_color_override("font_hover_pressed_color", Color("f4f1ea"))
+	CrystalStyle.apply_text_relief(motion_button, 15)
+	var motion_normal := CrystalStyle.make_flat_stylebox(
+		Color(0.036, 0.042, 0.055, 0.86), CrystalStyle.MUTED_SLATE_LIP, 1, 14, 7, 2
+	)
+	var motion_hover := CrystalStyle.make_flat_stylebox(
+		Color(0.068, 0.078, 0.098, 0.92), CrystalStyle.COLD_SLATE_RIM, 1, 14, 7, 2
+	)
+	var motion_pressed := CrystalStyle.make_flat_stylebox(
+		Color(0.052, 0.060, 0.076, 0.92), CrystalStyle.DUAL_BRONZE_CORE, 1, 14, 7, 2
+	)
+	motion_pressed.border_width_left = 3
+	motion_button.add_theme_stylebox_override("normal", motion_normal)
+	motion_button.add_theme_stylebox_override("hover", motion_hover)
+	motion_button.add_theme_stylebox_override("focus", motion_hover)
+	motion_button.add_theme_stylebox_override("pressed", motion_pressed)
+	motion_button.add_theme_stylebox_override("hover_pressed", motion_pressed)
 	motion_button.toggled.connect(func(value: bool): reduced_motion = value)
 	layer.add_child(motion_button)
 
@@ -211,7 +529,7 @@ func _make_ui() -> void:
 	title_panel.add_child(title_shell)
 
 	var crown_bar := ColorRect.new()
-	crown_bar.color = EditorialStyle.GOLD
+	crown_bar.color = CrystalStyle.DUAL_BRONZE_CORE
 	crown_bar.custom_minimum_size.y = 5
 	crown_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	title_shell.add_child(crown_bar)
@@ -295,6 +613,7 @@ func _process(delta: float) -> void:
 func advance(delta: float) -> void:
 	if get_tree().paused or phase in [Phase.TITLE, Phase.COMPLETE]:
 		return
+	_update_gate_ambience(delta)
 	if phase == Phase.PLAYABLE:
 		crown.global_transform = CrownModel.worn_transform(player._head)
 		if player.position.z < -13.0:
@@ -309,6 +628,25 @@ func advance(delta: float) -> void:
 			_release_control()
 		else:
 			_enter(phase + 1)
+
+func _update_gate_ambience(delta: float) -> void:
+	_ambient_time += delta
+	var pulse := 0.5 + 0.5 * sin(_ambient_time * 1.65)
+	if _beacon_mat != null:
+		_beacon_mat.set_shader_parameter("inner_energy", lerpf(0.62, 0.90, pulse))
+	if is_instance_valid(_portal_light):
+		_portal_light.light_energy = lerpf(1.10, 1.48, pulse) + _gate_open_amount * 0.45
+	for i in _gate_shards.size():
+		var shard := _gate_shards[i]
+		if not is_instance_valid(shard):
+			continue
+		var base := _gate_shard_bases[i]
+		if reduced_motion:
+			shard.position = base
+		else:
+			var dir := -1.0 if i == 0 else 1.0
+			shard.position = base + Vector3(0.0, sin(_ambient_time * 1.15 + float(i) * PI * 0.5) * 0.08, 0.0)
+			shard.rotation.y = dir * (0.35 + _ambient_time * 0.22)
 
 func _enter(value: int) -> void:
 	phase = value
@@ -389,10 +727,6 @@ func _apply_frame() -> void:
 			crown.scale = Vector3.ONE
 			camera.position.y = 0.0 if reduced_motion else -sin(clampf((t - 3.4) / 0.65, 0, 1) * PI) * 0.055
 			flash = sin(clampf((t - 3.5) / 0.8, 0, 1) * PI) * 0.35
-			var assembly := smoothstep(3.8, 5.5, t)
-			player.weapon.visible = assembly > 0
-			player.weapon._view.scale = Vector3.ONE * maxf(0.01, assembly)
-			player.weapon._view.set_reassembly_progress(lerpf(0.45, 1.0, assembly))
 			_open_doors(smoothstep(4.0, 6.0, t))
 	mask.set_shader_parameter("openness", openness)
 	mask.set_shader_parameter("defocus", 0.0 if reduced_motion else defocus)
@@ -400,6 +734,7 @@ func _apply_frame() -> void:
 	mask.set_shader_parameter("crown_flash", flash)
 
 func _open_doors(amount: float) -> void:
+	_gate_open_amount = amount
 	for index in doors.size():
 		doors[index].position.x = (-1.0 if index == 0 else 1.0) * lerpf(1.65, 5.3, amount)
 
@@ -414,10 +749,8 @@ func _release_control() -> void:
 	camera.position = Vector3.ZERO
 	player._pitch = 0.0
 	player._apply_look()
-	player.weapon.show()
-	player.melee.show()
-	player.weapon._view.scale = Vector3.ONE
-	player.weapon._view.set_reassembly_progress(1.0)
+	player.set_weapon_held(false)
+	player.melee.hide()
 	crown.set_worn(true)
 	crown.global_transform = CrownModel.worn_transform(player._head)
 	crown.reparent(player, true)

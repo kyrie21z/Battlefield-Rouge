@@ -2,6 +2,7 @@ class_name MetaProgressionStore
 extends Node
 ## Local progression. Rewards arrive from the run controller, never from the UI.
 signal changed
+signal slot_changed(slot_index: int)
 signal revived(player: Player)
 signal mirror_b_first_flipped(row_id: String, line: String)
 signal keepsake_unlocked(keepsake_id: String)
@@ -175,6 +176,8 @@ const MAX_LEVEL := {
 const WILL_COST := {"resolve":20,"reflex":30,"defiance":50,"focus":35,"reroll":45,"first_edge":30}
 const ANCHOR_COST := {"resolve":0,"reflex":0,"defiance":1,"focus":0,"reroll":0,"first_edge":0}
 var override_path := ""
+var slot_root_dir := ""
+var active_slot: int = MetaSaveSlots.DEFAULT_SLOT
 var will_shards := 0
 var reality_anchors := 0
 var mirror_sides: Dictionary = {}
@@ -298,15 +301,25 @@ func _ready() -> void:
 			override_path = "user://meta_test_autoload_%d.json" % OS.get_process_id()
 			isolated_profile = true
 			_cleanup_profile = true
+	if override_path.is_empty():
+		active_slot = _load_active_slot_index()
+	else:
+		active_slot = MetaSaveSlots.DEFAULT_SLOT
 	load_save()
 	if name == "MetaProgression":
 		Events.boon_chosen.connect(func(card: Resource): record_discoveries([card]))
 
 func _exit_tree() -> void:
 	if _cleanup_profile:
-		for suffix in ["",".bak",".tmp"]:
-			if FileAccess.file_exists(override_path+suffix):
-				DirAccess.remove_absolute(ProjectSettings.globalize_path(override_path+suffix))
+		for slot_id in MetaSaveSlots.SLOT_IDS:
+			var p := slot_path_for(slot_id)
+			for suffix in ["",".bak",".tmp"]:
+				if FileAccess.file_exists(p+suffix):
+					DirAccess.remove_absolute(ProjectSettings.globalize_path(p+suffix))
+		var idx_path := slot_index_path()
+		for suffix in ["",".tmp"]:
+			if FileAccess.file_exists(idx_path+suffix):
+				DirAccess.remove_absolute(ProjectSettings.globalize_path(idx_path+suffix))
 
 func record_history(count: int,depth: int,cause: String) -> bool:
 	var old := _payload()
@@ -317,7 +330,142 @@ func record_history(count: int,depth: int,cause: String) -> bool:
 	return true
 
 func save_path() -> String:
-	return override_path if not override_path.is_empty() else SAVE_PATH
+	return MetaSaveSlots.slot_path(active_slot, override_path, slot_root_dir)
+
+func slot_path_for(slot_index: int) -> String:
+	return MetaSaveSlots.slot_path(slot_index, override_path, slot_root_dir)
+
+func slot_index_path() -> String:
+	return MetaSaveSlots.index_path(override_path, slot_root_dir)
+
+func current_slot_spec() -> Dictionary:
+	return MetaSaveSlots.spec(active_slot)
+
+func _load_active_slot_index() -> int:
+	var path := slot_index_path()
+	if not FileAccess.file_exists(path):
+		return MetaSaveSlots.DEFAULT_SLOT
+	var file := FileAccess.open(path, FileAccess.READ)
+	if file == null or file.get_length() > 4096:
+		return MetaSaveSlots.DEFAULT_SLOT
+	var parser := JSON.new()
+	if parser.parse(file.get_as_text()) != OK or not parser.data is Dictionary:
+		return MetaSaveSlots.DEFAULT_SLOT
+	var raw: Variant = (parser.data as Dictionary).get("active_slot")
+	if not _valid_integer(raw, MetaSaveSlots.SLOT_FRESH, MetaSaveSlots.SLOT_FULL):
+		return MetaSaveSlots.DEFAULT_SLOT
+	var slot_id := int(raw)
+	return slot_id if MetaSaveSlots.is_valid_slot(slot_id) else MetaSaveSlots.DEFAULT_SLOT
+
+func _save_active_slot_index(slot_index: int) -> bool:
+	var path := slot_index_path()
+	var absolute := ProjectSettings.globalize_path(path)
+	if DirAccess.make_dir_recursive_absolute(absolute.get_base_dir()) != OK:
+		last_error = "无法创建存档索引目录"
+		return false
+	var file := FileAccess.open(path + ".tmp", FileAccess.WRITE)
+	if file == null:
+		last_error = "无法写入存档索引"
+		return false
+	file.store_string(JSON.stringify({"active_slot": slot_index}, "\t", true))
+	file.flush()
+	file.close()
+	if DirAccess.rename_absolute(absolute + ".tmp", absolute) != OK:
+		last_error = "无法更新存档索引"
+		return false
+	return true
+
+func _apply_preset_in_memory(slot_index: int) -> void:
+	var preset := MetaSaveSlots.build_preset_payload(slot_index, VERSION, MIRROR_ROW_IDS, MIRROR_NODES)
+	_restore(preset)
+	last_migrated_from_version = 0
+	last_migration_anchor_refund = 0
+	codex_save_pending = false
+	_bound_player = null
+	_read_only = false
+
+func select_slot(slot_index: int) -> bool:
+	if not MetaSaveSlots.is_valid_slot(slot_index):
+		last_error = "无效存档槽位"
+		return false
+	if slot_index == active_slot and load_status != "invalid":
+		if not _save_active_slot_index(slot_index):
+			return false
+		return true
+	var prev_slot := active_slot
+	var prev_payload := _payload()
+	var prev_read_only := _read_only
+	var prev_status := load_status
+	var prev_error := last_error
+	active_slot = slot_index
+	if not load_save():
+		var switch_error := last_error
+		active_slot = prev_slot
+		_restore(prev_payload)
+		_read_only = prev_read_only
+		load_status = prev_status
+		last_error = switch_error if not switch_error.is_empty() else prev_error
+		return false
+	if not _save_active_slot_index(slot_index):
+		var index_error := last_error
+		active_slot = prev_slot
+		_restore(prev_payload)
+		_read_only = prev_read_only
+		load_status = prev_status
+		last_error = index_error
+		return false
+	last_error = ""
+	slot_changed.emit(active_slot)
+	changed.emit()
+	return true
+
+func reset_slot_to_preset(slot_index: int) -> bool:
+	if not MetaSaveSlots.is_valid_slot(slot_index):
+		last_error = "无效存档槽位"
+		return false
+	var preset := MetaSaveSlots.build_preset_payload(slot_index, VERSION, MIRROR_ROW_IDS, MIRROR_NODES)
+	var path := slot_path_for(slot_index)
+	if slot_index == active_slot:
+		var old := _payload()
+		var was_read_only := _read_only
+		var was_status := load_status
+		_apply_preset_in_memory(slot_index)
+		if not _write_payload_to_path(path, _payload()):
+			_read_only = was_read_only
+			load_status = was_status
+			_restore(old)
+			return false
+		load_status = "new" if slot_index == MetaSaveSlots.SLOT_FRESH else "preset_initialized"
+		slot_changed.emit(active_slot)
+		changed.emit()
+		return true
+	if not _write_payload_to_path(path, preset):
+		return false
+	changed.emit()
+	return true
+
+func slot_summary(slot_index: int) -> Dictionary:
+	var normalized := slot_index if MetaSaveSlots.is_valid_slot(slot_index) else MetaSaveSlots.DEFAULT_SLOT
+	var path := slot_path_for(normalized)
+	var exists := FileAccess.file_exists(path) or FileAccess.file_exists(path + ".bak")
+	if normalized == active_slot:
+		var corrupt := _read_only and load_status == "invalid"
+		return MetaSaveSlots.summarize_payload(normalized, _payload(), MIRROR_NODES, exists, true, corrupt)
+	if not exists:
+		var preset := MetaSaveSlots.build_preset_payload(normalized, VERSION, MIRROR_ROW_IDS, MIRROR_NODES)
+		return MetaSaveSlots.summarize_payload(normalized, preset, MIRROR_NODES, false, false, false)
+	var data := _read_payload(path)
+	if data.is_empty():
+		data = _read_payload(path + ".bak")
+	if data.is_empty():
+		return MetaSaveSlots.summarize_payload(normalized, {}, MIRROR_NODES, true, false, true)
+	return MetaSaveSlots.summarize_payload(normalized, data, MIRROR_NODES, true, false, false)
+
+func all_slot_summaries() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for slot_id in MetaSaveSlots.SLOT_IDS:
+		out.append(slot_summary(slot_id))
+	return out
 
 func mirror_side(row_id: String) -> String:
 	if not MIRROR_ROWS.has(row_id):
@@ -2318,7 +2466,14 @@ func _boon_by_id(id: String) -> BoonData:
 func load_save() -> bool:
 	var path := save_path()
 	if not FileAccess.file_exists(path) and not FileAccess.file_exists(path+".bak"):
-		load_status = "new"
+		_apply_preset_in_memory(active_slot)
+		if active_slot != MetaSaveSlots.SLOT_FRESH:
+			if not _write_payload_to_path(path, _payload()):
+				return false
+			load_status = "preset_initialized"
+		else:
+			load_status = "new"
+		changed.emit()
 		return true
 	var data := _read_payload(path)
 	load_status = "loaded"
@@ -2335,15 +2490,11 @@ func load_save() -> bool:
 	changed.emit()
 	return true
 
-func save() -> bool:
-	if _read_only:
-		return false
-	var path := save_path()
+func _write_payload_to_path(path: String, payload: Dictionary) -> bool:
 	var absolute := ProjectSettings.globalize_path(path)
 	if DirAccess.make_dir_recursive_absolute(absolute.get_base_dir())!=OK:
 		last_error = "无法创建存档目录"
 		return false
-	var payload := _payload()
 	var file := FileAccess.open(path+".tmp",FileAccess.WRITE)
 	if file==null:
 		last_error = "无法写入临时存档"
@@ -2362,6 +2513,13 @@ func save() -> bool:
 		last_error = "无法原子替换存档"
 		return false
 	last_error = ""
+	return true
+
+func save() -> bool:
+	if _read_only:
+		return false
+	if not _write_payload_to_path(save_path(), _payload()):
+		return false
 	codex_save_pending = false
 	return true
 

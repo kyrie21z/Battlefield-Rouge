@@ -162,11 +162,32 @@ var _save_notice: CanvasLayer
 var _save_retry: Button
 
 func _ready() -> void:
+	sync_from_meta_slot()
+	if not MetaProgression.revived.is_connected(_revived_for_checkpoint):
+		MetaProgression.revived.connect(_revived_for_checkpoint)
+	if not MetaProgression.slot_changed.is_connected(_on_meta_slot_changed):
+		MetaProgression.slot_changed.connect(_on_meta_slot_changed)
+
+func _on_meta_slot_changed(_slot_index: int) -> void:
+	if not active:
+		sync_from_meta_slot()
+
+func sync_from_meta_slot() -> void:
 	run_count = int(MetaProgression.history.run_count)
 	last_death_depth = int(MetaProgression.history.last_depth)
 	last_death_cause = StringName(MetaProgression.history.death_cause)
-	if not MetaProgression.revived.is_connected(_revived_for_checkpoint):
-		MetaProgression.revived.connect(_revived_for_checkpoint)
+	run_id = ""
+	earned_will = 0
+	earned_anchors = 0
+	_settled = false
+	settlement_error = ""
+	_pending_checkpoint.clear()
+	pending_bounty_claims.clear()
+	_rewarded_kills.clear()
+	_rewarded_rooms.clear()
+	_rewarded_boss_dust.clear()
+	_pride_ledger_rooms.clear()
+	_counted_encounter_floors.clear()
 
 func _init() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS

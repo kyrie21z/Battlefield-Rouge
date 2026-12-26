@@ -37,6 +37,8 @@ var _error: Label
 var _primary: Button
 var _buttons: Dictionary
 var _pause_menu: PauseMenu
+var _save_slots_modal: SaveSlotsModal
+var _bound_store: MetaProgressionStore
 var _confirmation: ConfirmationDialog
 var _confirm_action: Action
 var _primary_action: Action
@@ -69,6 +71,7 @@ func get_logo_texture() -> Texture2D:
 
 
 func refresh_from_store(store: MetaProgressionStore) -> void:
+	_bound_store = store
 	var archive := store.archive_snapshot()
 	var reconciled: bool = archive.reconciled
 	var defeated: Array = archive.defeated_realms
@@ -115,6 +118,12 @@ func refresh_from_store(store: MetaProgressionStore) -> void:
 		_primary.text = "开始游戏"
 		_summary.text = ""
 	_summary.visible = not _summary.text.is_empty()
+	if _buttons.has("SaveSlots"):
+		var slot_meta := store.current_slot_spec()
+		var compact_title := "全解锁" if int(slot_meta["slot"]) == MetaSaveSlots.SLOT_FULL else str(slot_meta["title"])
+		(_buttons.SaveSlots as Button).text = "切换存档  ·  %s %s" % [str(slot_meta["roman"]), compact_title]
+	if is_instance_valid(_save_slots_modal) and _save_slots_modal.is_open():
+		_save_slots_modal.refresh()
 	_link_focus()
 
 
@@ -165,6 +174,8 @@ func reduced_motion_enabled() -> bool:
 func set_routing(routing: bool) -> void:
 	_options.process_mode = Node.PROCESS_MODE_DISABLED if routing else Node.PROCESS_MODE_INHERIT
 	_pause_menu.process_mode = Node.PROCESS_MODE_DISABLED if routing else Node.PROCESS_MODE_ALWAYS
+	if is_instance_valid(_save_slots_modal):
+		_save_slots_modal.process_mode = Node.PROCESS_MODE_DISABLED if routing else Node.PROCESS_MODE_ALWAYS
 	for button: Button in _buttons.values():
 		button.disabled = routing
 	if not routing:
@@ -345,6 +356,7 @@ func _build_menu() -> void:
 
 	_button("Abandon", "返回静滞之门", _confirm.bind(Action.ABANDON))
 	_button("Reset", "新游戏", _confirm.bind(Action.RESET))
+	_button("SaveSlots", "切换存档  ·  I 从零开始", _open_save_slots)
 	_button("Settings", "设置与按键", func(): _pause_menu.try_open())
 	_button("Quit", "退出游戏", func(): get_tree().quit())
 
@@ -362,6 +374,21 @@ func _build_menu() -> void:
 	_pause_menu.closed.connect(func():
 		_options.show()
 		_buttons.Settings.grab_focus())
+
+	_save_slots_modal = SaveSlotsModal.new()
+	_save_slots_modal.name = "SaveSlotsModal"
+	add_child(_save_slots_modal)
+	_save_slots_modal.opened.connect(func():
+		_options.hide()
+		_pause_menu.set_input_blocked(true))
+	_save_slots_modal.closed.connect(func():
+		_pause_menu.set_input_blocked(false)
+		_options.show()
+		_buttons.SaveSlots.grab_focus())
+	_save_slots_modal.slot_switched.connect(func(_slot_id: int):
+		refresh_from_store(_bound_store if _bound_store != null else MetaProgression))
+	_save_slots_modal.slot_reset.connect(func(_slot_id: int):
+		refresh_from_store(_bound_store if _bound_store != null else MetaProgression))
 
 	_confirmation = ConfirmationDialog.new()
 	_confirmation.name = "Confirmation"
@@ -459,6 +486,11 @@ func _link_focus() -> void:
 
 func _request_primary() -> void:
 	action_requested.emit(_primary_action)
+
+
+func _open_save_slots() -> void:
+	if is_instance_valid(_save_slots_modal):
+		_save_slots_modal.open(_bound_store if _bound_store != null else MetaProgression)
 
 
 func _confirm(action: Action) -> void:

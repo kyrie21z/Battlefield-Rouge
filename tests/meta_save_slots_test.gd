@@ -25,6 +25,7 @@ func _run() -> void:
 	_test_reset_and_corruption_recovery()
 	_test_legacy_v1_slot1_compatibility()
 	_test_override_path_sibling_isolation()
+	await _test_ready_cold_reload_and_transient_reset()
 	await _test_title_screen_save_slots_ui()
 
 	_cleanup_temp()
@@ -261,6 +262,72 @@ func _test_override_path_sibling_isolation() -> void:
 	_check("selecting Slot 2 on override_path writes only sibling file",
 		store.select_slot(MetaSaveSlots.SLOT_MID)
 		and FileAccess.file_exists(base.replace(".json", "_slot_2.json")))
+
+
+func _test_ready_cold_reload_and_transient_reset() -> void:
+	# 1) override_path cold reload through real _ready() remembers active slot
+	var base := "user://meta_test_ready_iso_%d.json" % OS.get_process_id()
+	_temp_files.append(base)
+	_temp_files.append(base.replace(".json", "_slot_2.json"))
+	_temp_files.append(base.replace(".json", "_slot_3.json"))
+	_temp_files.append(base.replace(".json", "_active_slot.json"))
+
+	var writer := MetaProgressionStore.new()
+	writer.override_path = base
+	add_child(writer)
+	await get_tree().process_frame
+	_check("override_path _ready selects Slot 3 and equips laser",
+		writer.select_slot(MetaSaveSlots.SLOT_FULL) and writer.equip_weapon("laser"))
+	writer.queue_free()
+	await get_tree().process_frame
+
+	var reader := MetaProgressionStore.new()
+	reader.override_path = base
+	add_child(reader)
+	await get_tree().process_frame
+	_check("override_path cold _ready remembers Slot 3 and equipped laser",
+		reader.active_slot == MetaSaveSlots.SLOT_FULL and reader.equipped_weapon == "laser")
+	reader.queue_free()
+	await get_tree().process_frame
+
+	# 2) slot_root_dir node added to tree does not wipe its directory on _exit_tree()
+	var root := _make_root_dir("ready_root")
+	var dir_writer := MetaProgressionStore.new()
+	dir_writer.slot_root_dir = root
+	add_child(dir_writer)
+	await get_tree().process_frame
+	_check("slot_root_dir _ready persists Slot 2 without setting _cleanup_profile",
+		dir_writer.select_slot(MetaSaveSlots.SLOT_MID) and not dir_writer._cleanup_profile)
+	dir_writer.queue_free()
+	await get_tree().process_frame
+	_check("slot_root_dir files survive _exit_tree cleanly",
+		FileAccess.file_exists(root.path_join(MetaSaveSlots.SLOT_2_FILENAME))
+		and FileAccess.file_exists(root.path_join(MetaSaveSlots.SLOT_INDEX_FILENAME)))
+
+	# 3) Switching to another slot with an active_run clears cross-slot transient mirror/room state
+	var ck_store := _make_store(root)
+	var checkpoint_b := {
+		"run_id": "slot3-active-run", "run_seed": 42, "order": [0, 1, 2, 3],
+		"floor_index": 0, "room_index": 0, "room_schema": MetaProgressionStore.ACTIVE_RUN_ROOM_SCHEMA,
+		"defeated": [], "deprivations": [], "shards": [], "hp": 100.0, "boon_ids": [],
+		"fragment_state": {}, "rerolls": 1, "selections": [], "entry_reward_claimed": false,
+		"earned_will": 0, "earned_anchors": 0, "defiance_consumed": false,
+	}
+	_check("prepare Slot 3 with active_run checkpoint",
+		ck_store.select_slot(MetaSaveSlots.SLOT_FULL) and ck_store.save_active_run(checkpoint_b))
+	_check("switch to Slot 2 and dirty transient room/mirror fields",
+		ck_store.select_slot(MetaSaveSlots.SLOT_MID))
+	ck_store.begin_room("0:0:combat")
+	ck_store.stubborn_ember_used_in_room = true
+	ck_store.codex_save_pending = true
+	ck_store.last_pride_reaction = "stale"
+	_check("switching back to Slot 3 with non-empty active_run clears cross-slot transient fields",
+		ck_store.select_slot(MetaSaveSlots.SLOT_FULL)
+		and ck_store.has_active_run()
+		and not ck_store.stubborn_ember_used_in_room
+		and ck_store._current_room_key.is_empty()
+		and not ck_store.codex_save_pending
+		and ck_store.last_pride_reaction.is_empty())
 
 
 func _test_title_screen_save_slots_ui() -> void:

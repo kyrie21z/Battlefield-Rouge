@@ -287,7 +287,7 @@ func _default_keepsake_stats() -> Dictionary:
 
 func _ready() -> void:
 	# Autoloads initialize before a test's _ready, so isolation must happen here.
-	if override_path.is_empty():
+	if override_path.is_empty() and slot_root_dir.is_empty():
 		var args := OS.get_cmdline_args()
 		var testing := DisplayServer.get_name() == "headless" or Engine.is_editor_hint()
 		for arg in args:
@@ -301,10 +301,7 @@ func _ready() -> void:
 			override_path = "user://meta_test_autoload_%d.json" % OS.get_process_id()
 			isolated_profile = true
 			_cleanup_profile = true
-	if override_path.is_empty():
-		active_slot = _load_active_slot_index()
-	else:
-		active_slot = MetaSaveSlots.DEFAULT_SLOT
+	active_slot = _load_active_slot_index()
 	load_save()
 	if name == "MetaProgression":
 		Events.boon_chosen.connect(func(card: Resource): record_discoveries([card]))
@@ -1828,6 +1825,11 @@ func _restore(payload: Dictionary) -> void:
 								entry["room"] = 5
 			active_run["room_schema"] = ACTIVE_RUN_ROOM_SCHEMA
 	active_run_id = str(active_run.get("run_id","")) if not active_run.is_empty() else ""
+	stubborn_ember_used_in_room = false
+	_current_room_key = ""
+	codex_save_pending = false
+	_bound_player = null
+	last_pride_reaction = ""
 	if not active_run.is_empty():
 		if active_run.has("defiance_used_count"):
 			defiance_used_count = clampi(int(active_run.get("defiance_used_count", 0)), 0, 3)
@@ -1839,9 +1841,7 @@ func _restore(payload: Dictionary) -> void:
 	else:
 		defiance_used_count = 0
 		defiance_consumed = false
-		stubborn_ember_used_in_room = false
 		anchor_watch_used = false
-		_current_room_key = ""
 
 func _checksum(payload: Dictionary) -> String:
 	var normalized: Variant = JSON.parse_string(JSON.stringify(payload,"",true))

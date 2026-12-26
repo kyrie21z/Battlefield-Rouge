@@ -371,9 +371,24 @@ static func _checkpoint_summary(checkpoint: Dictionary) -> String:
 	var order: Array = checkpoint.get("order", [])
 	var realm_idx := int(order[floor_index]) if floor_index >= 0 and floor_index < order.size() else -1
 	var realm_name := REALM_NAMES[realm_idx] if realm_idx >= 0 and realm_idx < REALM_NAMES.size() else "未知"
-	var room_index := int(checkpoint.get("room_index", 0))
-	if room_index == 4:
-		return "第 %d 层 · %s 休整" % [floor_index + 1, realm_name]
-	if room_index == 5:
-		return "第 %d 层 · %s Boss" % [floor_index + 1, realm_name]
-	return "第 %d 层 · %s 房 %d/6" % [floor_index + 1, realm_name, room_index + 1]
+	var room_value := int(checkpoint.get("room_index", 0))
+	var deprivations: Array = checkpoint.get("deprivations", [])
+	var has_rest := not deprivations.any(func(value: Variant) -> bool: return int(value) == 0)
+	var total := 6 if has_rest else 5
+	var room_type := str(checkpoint.get("room_type", "combat"))
+	var kind := "房"
+	if room_type == "shop":
+		kind = "补给站"
+	elif bool(checkpoint.get("is_miniboss", false)) or room_type == "miniboss":
+		kind = "精英"
+	if has_rest:
+		var number := clampi(room_value + 1, 1, 6)
+		if room_value == 4:
+			kind = "休息室"
+		elif room_value == 5:
+			kind = "首领"
+		return "第 %d 层 · %s %s %d/%d" % [floor_index + 1, realm_name, kind, number, total]
+	var number := 5 if room_value >= 5 else clampi(room_value + 1, 1, 4)
+	if room_value >= 5:
+		kind = "首领"
+	return "第 %d 层 · %s %s %d/%d" % [floor_index + 1, realm_name, kind, number, total]

@@ -502,6 +502,7 @@ func _on_select_slot(slot_id: int) -> void:
 	_status_label.add_theme_color_override("font_color", CrystalStyle.POSITIVE_SAGE.lightened(0.25))
 	refresh()
 	slot_switched.emit(slot_id)
+	_focus_initial_button.call_deferred()
 
 
 func _request_reset_slot(slot_id: int) -> void:

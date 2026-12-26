@@ -60,8 +60,8 @@ func _build_dummy(pos: Vector3, max_hp: float, headshot_mult: float = Health.DEF
 	var root := StaticBody3D.new()
 	root.collision_layer = CollisionLayers.NONE
 	root.collision_mask = CollisionLayers.NONE
+	root.position = pos
 	add_child(root)
-	root.global_position = pos
 
 	var health := Health.new()
 	health.team = 1
@@ -156,23 +156,52 @@ func _run_suite() -> void:
 	var fan_lv5 := _calc_sustained_dps("obsidian_pistol", 5, player.stats, true)
 
 	_check(
-		"P1 Lv1 DPS hierarchy: Pistol < Laser < Rifle < Shotgun CQC < Gatling",
+		"P1 Lv1 DPS hierarchy: Pistol < Laser < Rifle/Shotgun/Gatling",
 		dps_lv1["obsidian_pistol"] < dps_lv1["laser"]
 		and dps_lv1["laser"] < dps_lv1["rifle"]
-		and dps_lv1["rifle"] < dps_lv1["shotgun"]
+		and dps_lv1["laser"] < dps_lv1["shotgun"]
 		and dps_lv1["shotgun"] < dps_lv1["gatling"],
 		"pistol=%.1f laser=%.1f rifle=%.1f shotgun=%.1f gatling=%.1f" % [
 			dps_lv1["obsidian_pistol"], dps_lv1["laser"], dps_lv1["rifle"], dps_lv1["shotgun"], dps_lv1["gatling"]
 		]
 	)
 	_check(
-		"P1 Lv5 DPS hierarchy preserved: Pistol < Laser/Rifle < Shotgun CQC < Gatling",
+		"P1 Lv5 DPS hierarchy preserved: Pistol < Laser < Rifle/Shotgun < Gatling",
 		dps_lv5["obsidian_pistol"] < dps_lv5["laser"]
-		and dps_lv5["obsidian_pistol"] < dps_lv5["rifle"]
-		and dps_lv5["rifle"] < dps_lv5["shotgun"]
+		and dps_lv5["laser"] < dps_lv5["rifle"]
+		and dps_lv5["rifle"] < dps_lv5["gatling"]
 		and dps_lv5["shotgun"] < dps_lv5["gatling"],
 		"pistol=%.1f laser=%.1f rifle=%.1f shotgun=%.1f gatling=%.1f" % [
 			dps_lv5["obsidian_pistol"], dps_lv5["laser"], dps_lv5["rifle"], dps_lv5["shotgun"], dps_lv5["gatling"]
+		]
+	)
+	var rifle_data := _load_weapon("rifle")
+	var gatling_data := _load_weapon("gatling")
+	var rifle_body_dps := rifle_data.damage / rifle_data.fire_interval
+	var gatling_body_dps := gatling_data.damage / gatling_data.fire_interval
+	var rifle_wp_dps := rifle_body_dps * rifle_data.weakpoint_multiplier
+	var gatling_wp_dps := gatling_body_dps * gatling_data.weakpoint_multiplier
+	_check(
+		"P1 Rifle tuned profile beats Gatling on weakpoint DPS while staying below on raw body DPS",
+		is_equal_approx(rifle_data.damage, 34.0)
+		and is_equal_approx(rifle_data.weakpoint_multiplier, 1.75)
+		and rifle_data.magazine_size == 40
+		and is_equal_approx(rifle_data.reload_time_tactical, 1.15)
+		and is_equal_approx(rifle_data.reload_time_empty, 1.30)
+		and is_equal_approx(rifle_data.hip_spread, 0.75)
+		and is_equal_approx(rifle_data.ads_spread, 0.05)
+		and is_equal_approx(rifle_data.spread_per_shot, 0.10)
+		and is_equal_approx(rifle_data.max_spread, 1.4)
+		and is_equal_approx(rifle_data.spread_recovery, 11.0)
+		and is_equal_approx(rifle_data.move_spread_scale, 1.15)
+		and is_equal_approx(rifle_data.ads_move_scale, 0.80)
+		and is_equal_approx(rifle_data.camera_kick, 0.35)
+		and is_equal_approx(rifle_data.recoil_manual, 0.08)
+		and is_equal_approx(rifle_data.view_kick_pitch, 1.3)
+		and rifle_body_dps < gatling_body_dps
+		and rifle_wp_dps > gatling_wp_dps * 1.25,
+		"rifle_body=%.1f gatling_body=%.1f rifle_wp=%.1f gatling_wp=%.1f" % [
+			rifle_body_dps, gatling_body_dps, rifle_wp_dps, gatling_wp_dps
 		]
 	)
 	_check(
@@ -380,13 +409,16 @@ func _run_suite() -> void:
 	)
 	player.stats.remove_modifier(&"bench_force_crit")
 	player.weapon.boon_hook = saved_boon_hook
+	player._visual_kick = Vector2.ZERO
+	player._kick_left = 0.0
 	crit_dummy.root.queue_free()
+	await get_tree().process_frame
 	await get_tree().physics_frame
 
 	# Differentiated per-weapon weakpoint multipliers + Boss weakpoint resistance (1.25/1.5)
 	var expected_wp := {
 		"obsidian_pistol": 1.60,
-		"rifle": 1.50,
+		"rifle": 1.75,
 		"laser": 1.40,
 		"shotgun": 1.30,
 		"gatling": 1.25,
@@ -429,7 +461,7 @@ func _run_suite() -> void:
 				if not is_equal_approx(dealt_s, expect_s):
 					wp_all_ok = false
 				wp_details.append("%s=%.2fx(%.1f)" % [id, wdata.weakpoint_multiplier, dealt_s])
-	_check("P3 Per-weapon weakpoint multipliers (1.60/1.50/1.40/1.30/1.25) live", wp_all_ok, ", ".join(wp_details))
+	_check("P3 Per-weapon weakpoint multipliers (1.60/1.75/1.40/1.30/1.25) live", wp_all_ok, ", ".join(wp_details))
 	std_head.root.queue_free()
 
 	# Boss weakpoint resistance (1.25 / 1.5 scale)

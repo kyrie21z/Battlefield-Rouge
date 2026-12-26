@@ -116,8 +116,10 @@ func _setup_player() -> void:
 	player.health.blocked.connect(_on_player_blocked)
 	if is_instance_valid(player.weapon):
 		player.weapon.fired.connect(_on_weapon_fired)
-		player.weapon.reload_started.connect(_on_weapon_reloaded)
+		player.weapon.reload_started.connect(_on_weapon_reloaded.unbind(1))
 		player.weapon.ammo_refilled.connect(_on_weapon_reloaded)
+		if player.weapon.has_signal("fan_hammer_started"):
+			player.weapon.fan_hammer_started.connect(_on_weapon_secondary)
 	if is_instance_valid(player.boons):
 		player.boons.pulse_casted.connect(_on_pulse_casted)
 	if is_instance_valid(player.shield):
@@ -180,6 +182,10 @@ func _on_weapon_fired() -> void:
 
 func _on_weapon_reloaded() -> void:
 	state.record_reloaded()
+
+
+func _on_weapon_secondary() -> void:
+	state.record_aimed()
 
 
 func _on_pulse_casted(_boon: Variant, _ctx: Dictionary) -> void:
@@ -356,6 +362,9 @@ func _on_step_enemy_died(_source: Node, enemy: Enemy) -> void:
 		var last_kind := StringName(enemy.health.last_damage_context.get("kind", &"")) if enemy.health != null else &""
 		if last_kind == &"blade":
 			state.record_melee_killed()
+			# Keep a live practice target available if C/G/Q skills still remain in Step 4.
+			if state.current_step == TutorialState.Step.STEP_4_MELEE_SKILLS:
+				_step4_respawn_left = 0.65
 		else:
 			if is_instance_valid(hud):
 				hud.show_feedback("请用 [%s] 近战挥刀击破目标！正在刷新近身靶标…" % KeyHint.all_of(&"melee", 2, " / "), TutorialState.Tone.ALERT)
@@ -454,7 +463,7 @@ func _physics_process(delta: float) -> void:
 
 	if _step4_respawn_left > 0.0:
 		_step4_respawn_left -= delta
-		if _step4_respawn_left <= 0.0 and state.current_step == TutorialState.Step.STEP_4_MELEE_SKILLS and not state.is_goal_done("melee_killed"):
+		if _step4_respawn_left <= 0.0 and state.current_step == TutorialState.Step.STEP_4_MELEE_SKILLS:
 			_spawn_tutorial_enemy(STEP4_ENEMY_POS, 100.0, false, false)
 
 	match state.current_step:
@@ -465,7 +474,7 @@ func _physics_process(delta: float) -> void:
 		TutorialState.Step.STEP_3_DODGE_IFRAME:
 			_tick_step3(delta)
 		TutorialState.Step.STEP_4_MELEE_SKILLS:
-			pass
+			_tick_step4()
 		TutorialState.Step.STEP_5_CONCEPTS_EXIT:
 			_tick_step5()
 
@@ -528,8 +537,24 @@ func _tick_step1() -> void:
 
 
 func _tick_step2() -> void:
-	if is_instance_valid(player) and player.is_aiming():
+	if not is_instance_valid(player):
+		return
+	var weapon_ref := player.weapon
+	if player.is_aiming() or Input.is_action_pressed("aim"):
 		state.record_aimed()
+	elif is_instance_valid(weapon_ref) and (weapon_ref.is_fan_hammering() or weapon_ref.is_secondary_spinning()):
+		state.record_aimed()
+	if is_instance_valid(weapon_ref) and weapon_ref.is_beam_active():
+		state.record_shot()
+
+
+func _tick_step4() -> void:
+	if not is_instance_valid(player):
+		return
+	var weapon_ref := player.weapon
+	if is_instance_valid(weapon_ref) and is_instance_valid(weapon_ref.aspect_behaviors):
+		if weapon_ref.aspect_behaviors.standalone_pulse_cooldown > 0.0:
+			state.record_pulse_cast()
 
 
 func _tick_step3(delta: float) -> void:
@@ -727,6 +752,15 @@ func interact_concept(concept_id := "") -> bool:
 func _unhandled_input(event: InputEvent) -> void:
 	if _exiting or get_tree().paused:
 		return
+	if event.is_action_pressed("aim") and state.current_step == TutorialState.Step.STEP_2_SHOOT_RELOAD:
+		state.record_aimed()
+	if event.is_action_pressed("psyche_resonance") and not event.is_echo() and state.current_step == TutorialState.Step.STEP_4_MELEE_SKILLS and not state.is_goal_done("resonance_cast"):
+		if is_instance_valid(player) and player.fragments != null:
+			if not player.fragments.try_slumber_resonance():
+				# Fallback if pressed during respawn gap or behind cover so Step 4 never softlocks.
+				if is_instance_valid(player.boons):
+					player.boons.feedback(player.global_position + Vector3.UP * 0.2, Color("e3a23a"), 2.0)
+				state.record_resonance_cast()
 	if event.is_action_pressed("interact") and state.current_step == TutorialState.Step.STEP_5_CONCEPTS_EXIT:
 		if interact_concept():
 			get_viewport().set_input_as_handled()

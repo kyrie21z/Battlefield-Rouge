@@ -165,10 +165,18 @@ func _test_steps_1_to_5_and_no_death_and_exit() -> void:
 	_check("Step 1 completes and advances to Step 2", arena.state.current_step == TutorialState.Step.STEP_2_SHOOT_RELOAD)
 	_check("Step 2 spawns exactly 1 target enemy", is_instance_valid(arena.step_enemy))
 
-	# Step 2: Shoot + Aim + Reload + Kill single enemy
+	# Step 2: Real Shoot + obsidian_pistol secondary/aim + real try_reload(1-arg signal) + Kill
 	arena.player.weapon.fired.emit()
-	arena.state.record_aimed()
-	arena.player.weapon.reload_started.emit()
+	var aim_ev := InputEventMouseButton.new()
+	aim_ev.button_index = MOUSE_BUTTON_RIGHT
+	aim_ev.pressed = true
+	arena._unhandled_input(aim_ev)
+	_check("Step 2 records aim/secondary input even on non-ADS obsidian_pistol",
+		arena.state.is_goal_done("aimed"))
+	arena.player.weapon.ammo = maxi(arena.player.weapon.ammo - 1, 0)
+	arena.player.weapon.try_reload()
+	_check("Step 2 real Weapon.try_reload() triggers reload_started(float) without error",
+		arena.state.is_goal_done("reloaded"))
 	arena.step_enemy.health.apply_damage(9999.0, Hitbox.BodyPart.BODY, arena.player)
 	await _frames(3)
 	_check("Step 2 completes after shoot/aim/reload/kill -> Step 3", arena.state.current_step == TutorialState.Step.STEP_3_DODGE_IFRAME)
@@ -214,17 +222,26 @@ func _test_steps_1_to_5_and_no_death_and_exit() -> void:
 	_check("Second Shift i-frame dodge advances to Step 4",
 		dmg_dodge2 == 0.0 and arena.state.current_step == TutorialState.Step.STEP_4_MELEE_SKILLS)
 
-	# Step 4: Local skills unlocked (C/G/Q) + Melee kill
+	# Step 4: Forward player order — kill melee target FIRST, verify respawn & Q resonance never softlocks
 	_check("Step 4 grants local G shield unlock and Q slumber shard",
 		arena.player.stats.get_value(Stats.SKILL_UNLOCKED) > 0.0
 		and arena.player.fragments.shards.has(PsycheFragments.SLOTH))
 	_check("Step 4 melee target spawned", is_instance_valid(arena.step_enemy))
+	arena.step_enemy.health.apply_damage(999.0, Hitbox.BodyPart.BODY, arena.player, {"kind": &"blade", "tag": &"blade"})
+	await _frames(2)
+	_check("Step 4 schedules practice target respawn after melee kill while skills remain",
+		arena.state.is_goal_done("melee_killed") and arena.state.current_step == TutorialState.Step.STEP_4_MELEE_SKILLS)
+	# Press Q immediately (during respawn gap) via real input event -> fallback prevents softlock
+	var q_ev := InputEventKey.new()
+	q_ev.physical_keycode = KEY_Q
+	q_ev.pressed = true
+	arena._unhandled_input(q_ev)
+	_check("Step 4 Q resonance succeeds even after killing melee target first",
+		arena.state.is_goal_done("resonance_cast"))
 	arena.player.boons.try_cast_pulse()
 	arena.player.shield.try_activate()
-	arena.player.fragments.try_slumber_resonance()
-	arena.step_enemy.health.apply_damage(999.0, Hitbox.BodyPart.BODY, arena.player, {"kind": &"blade", "tag": &"blade"})
 	await _frames(3)
-	_check("Step 4 completes after V melee kill + C/G/Q -> Step 5",
+	_check("Step 4 completes after V melee kill + Q/C/G -> Step 5",
 		arena.state.current_step == TutorialState.Step.STEP_5_CONCEPTS_EXIT)
 
 	# Step 5: 4 core concept pedestals + no big signboard over Exit Arch + F + Tab -> unlock exit

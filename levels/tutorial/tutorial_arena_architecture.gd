@@ -335,7 +335,6 @@ static func _solid_box(parent: Node3D, node_name: String, pos: Vector3, size: Ve
 	var body := StaticBody3D.new()
 	body.name = node_name
 	body.collision_layer = CollisionLayers.WORLD
-	body.collision_mask = 0
 	body.position = pos
 
 	var col := CollisionShape3D.new()
@@ -372,7 +371,6 @@ static func _solid_collider(parent: Node3D, node_name: String, pos: Vector3, siz
 	var body := StaticBody3D.new()
 	body.name = node_name
 	body.collision_layer = CollisionLayers.WORLD
-	body.collision_mask = 0
 	body.position = pos
 	var col := CollisionShape3D.new()
 	var shape := BoxShape3D.new()
@@ -387,7 +385,6 @@ static func _boundary_wall(parent: Node3D, node_name: String, pos: Vector3, size
 	var body := StaticBody3D.new()
 	body.name = node_name
 	body.collision_layer = CollisionLayers.BOUNDARY
-	body.collision_mask = 0
 	body.position = pos
 	var col := CollisionShape3D.new()
 	var shape := BoxShape3D.new()

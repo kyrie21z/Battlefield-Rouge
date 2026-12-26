@@ -356,11 +356,11 @@ func step_view_model() -> Dictionary:
 				"step_index": 2,
 				"eyebrow": "STEP 2 / 5  ·  MARKSMANSHIP",
 				"title": "射击 · 瞄准 · 换弹",
-				"summary": "面前仅 1 个靶标：依次练习开火、右键精准聚焦与换弹，将其击破。",
+				"summary": "面前仅 1 个靶标：依次练习开火、右键瞄准/副开火与换弹，将其击破。",
 				"accent": Color("e0b66c"),
 				"goals": [
 					{"key": fire_key, "label": "开火射击单怪", "done": _goals["shot"], "badge": ""},
-					{"key": aim_key, "label": "按住精准瞄准", "done": _goals["aimed"], "badge": ""},
+					{"key": aim_key, "label": "右键瞄准 / 副开火", "done": _goals["aimed"], "badge": ""},
 					{"key": reload_key, "label": "晶体重组换弹", "done": _goals["reloaded"], "badge": ""},
 					{"key": "击破", "label": "击败面前的单体目标", "done": _goals["step2_enemy_killed"], "badge": ""},
 				],

@@ -62,20 +62,24 @@ while [ $# -gt 0 ]; do
 	case "$1" in
 		--out)
 			[ $# -ge 2 ] || die "--out requires a directory argument"
+			[ -n "$2" ] || die "--out must not be empty"
 			OUT_DIR="$2"
 			shift 2
 			;;
 		--out=*)
 			OUT_DIR="${1#--out=}"
+			[ -n "$OUT_DIR" ] || die "--out must not be empty"
 			shift
 			;;
 		--zip)
 			[ $# -ge 2 ] || die "--zip requires a file path argument"
+			[ -n "$2" ] || die "--zip must not be empty"
 			ZIP_PATH="$2"
 			shift 2
 			;;
 		--zip=*)
 			ZIP_PATH="${1#--zip=}"
+			[ -n "$ZIP_PATH" ] || die "--zip must not be empty"
 			shift
 			;;
 		--no-zip)
@@ -96,11 +100,13 @@ while [ $# -gt 0 ]; do
 			;;
 		--godot)
 			[ $# -ge 2 ] || die "--godot requires a path argument"
+			[ -n "$2" ] || die "--godot must not be empty"
 			GODOT_BIN="$2"
 			shift 2
 			;;
 		--godot=*)
 			GODOT_BIN="${1#--godot=}"
+			[ -n "$GODOT_BIN" ] || die "--godot must not be empty"
 			shift
 			;;
 		--skip-import)
@@ -133,22 +139,28 @@ command -v python3 > /dev/null 2>&1 || die "python3 is required"
 
 normalize_path() {
 	local p="$1"
-	if [[ "$p" =~ ^[A-Za-z]:\\ ]]; then
+	if [[ "$p" =~ ^[A-Za-z]:[/\\] ]]; then
 		command -v wslpath > /dev/null 2>&1 || die "wslpath is required to convert Windows path: $p"
 		p="$(wslpath -u "$p")"
 	fi
-	python3 -c 'import os, sys; print(os.path.abspath(sys.argv[1]))' "$p"
+	python3 -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$p"
 }
 
-OUT_DIR="$(normalize_path "$OUT_DIR")"
 [ -n "$OUT_DIR" ] || die "--out must not be empty"
+ROOT_REAL="$(normalize_path "$ROOT")"
+HOME_REAL="$(normalize_path "$HOME")"
+OUT_DIR="$(normalize_path "$OUT_DIR")"
 [ "$OUT_DIR" != "/" ] || die "refusing to export directly into /"
 OUT_DIR="${OUT_DIR%/}"
-case "$OUT_DIR" in
-	"$HOME"|"$ROOT")
-		die "refusing to export directly into $OUT_DIR"
-		;;
-esac
+if [[ "${ROOT_REAL}/" == "${OUT_DIR}/"* ]]; then
+	die "refusing to export into repository or its ancestor: $OUT_DIR"
+fi
+if [[ "${HOME_REAL}/" == "${OUT_DIR}/"* ]]; then
+	die "refusing to export into HOME or its ancestor: $OUT_DIR"
+fi
+if [[ "$OUT_DIR" == "${ROOT_REAL}/"* && "$OUT_DIR" != "${ROOT_REAL}/.runtime/"* ]]; then
+	die "refusing to export inside repository outside .runtime/: $OUT_DIR"
+fi
 
 if [ -z "$ZIP_PATH" ]; then
 	ZIP_PATH="${OUT_DIR}.zip"
@@ -161,6 +173,9 @@ if [ "$MAKE_ZIP" = 1 ]; then
 			die "--zip ($ZIP_PATH) must not be inside --out ($OUT_DIR)"
 			;;
 	esac
+	if [[ "$ZIP_PATH" == "${ROOT_REAL}/"* && "$ZIP_PATH" != "${ROOT_REAL}/.runtime/"* ]]; then
+		die "refusing to write zip inside repository outside .runtime/: $ZIP_PATH"
+	fi
 fi
 
 resolve_godot() {

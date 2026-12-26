@@ -256,6 +256,16 @@ static func door_card_subtitle(door_info: Dictionary, is_rest_room: bool) -> Str
 	var reward_val := int(door_info.get("reward_type", -1))
 	if reward_val >= 0 and REWARD_INFO.has(reward_val):
 		return reward_subtitle(reward_val)
+	var raw_title := str(door_info.get("title", ""))
+	var parts := raw_title.split(" · ", false, 1)
+	if parts.size() == 2:
+		var suffix := parts[1].strip_edges()
+		if suffix.contains("共振升级"):
+			return "跳过休息 · 击败首领额外升级赐福"
+		if suffix.contains("侧翼入场"):
+			return "侧翼入场 · 迎战本层心魔首领"
+		if not suffix.is_empty():
+			return suffix
 	var room_type := str(door_info.get("room_type", ""))
 	if room_type == "shop":
 		return reward_subtitle(DoorRewardMarker.Reward.SHOP)

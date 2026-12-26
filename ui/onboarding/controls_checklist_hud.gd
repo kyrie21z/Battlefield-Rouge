@@ -28,6 +28,7 @@ var _rows: Dictionary = {}
 
 func _ready() -> void:
 	name = "ControlsChecklistHUD"
+	process_mode = Node.PROCESS_MODE_ALWAYS
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
 	offset_right = -24.0
@@ -108,13 +109,23 @@ func set_chrome_allowed(allowed: bool) -> void:
 
 
 func sync_visibility() -> void:
-	if _finishing:
-		visible = chrome_allowed and active_context
+	var paused := get_tree() != null and get_tree().paused
+	if paused or not chrome_allowed or not active_context:
+		visible = false
 		return
-	visible = chrome_allowed and active_context and OnboardingSession.is_checklist_active()
+	if not OnboardingSession.tutorial_enabled or OnboardingSession.is_dismissed():
+		_finishing = false
+		visible = false
+		return
+	if _finishing:
+		visible = true
+		return
+	visible = OnboardingSession.is_checklist_active()
 
 
 func mark_action_done(action_id: String) -> bool:
+	if not OnboardingSession.tutorial_enabled or OnboardingSession.is_dismissed():
+		return false
 	var changed := OnboardingSession.mark_action(action_id)
 	if not changed:
 		return false
@@ -353,6 +364,12 @@ func _process(delta: float) -> void:
 			mark_action_done("inspect")
 		_was_inspector_open = _inspector.opened
 
+	if get_tree() != null and get_tree().paused:
+		if visible:
+			visible = false
+		return
+	sync_visibility()
+
 	if _finishing:
 		_finish_timer -= delta
 		if _finish_timer <= 0.0:
@@ -365,7 +382,7 @@ func _process(delta: float) -> void:
 
 	if not active_context or not OnboardingSession.is_checklist_active():
 		return
-	if get_tree().paused or not is_instance_valid(_player):
+	if not is_instance_valid(_player):
 		return
 
 	if not OnboardingSession.is_action_done("move_jump"):
@@ -379,6 +396,10 @@ func _process(delta: float) -> void:
 	if not OnboardingSession.is_action_done("fire_aim"):
 		if Input.is_action_just_pressed("aim") or Input.is_action_just_pressed("fire") or Input.is_action_just_pressed("reload"):
 			mark_action_done("fire_aim")
+
+	if not OnboardingSession.is_action_done("pulse"):
+		if Input.is_action_just_pressed("throw_magazine") and _player.equipped_aspect_id == "laser_refractor":
+			mark_action_done("pulse")
 
 	if not OnboardingSession.is_action_done("interact"):
 		if Input.is_action_just_pressed("interact") or Input.is_action_just_pressed("reconcile"):

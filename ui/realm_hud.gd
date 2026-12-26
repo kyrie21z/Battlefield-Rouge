@@ -828,6 +828,7 @@ func _update_exit_and_death_feedback() -> void:
 		_exit_hint.size = Vector2(320, 58)
 		_exit_hint.position = Vector2(viewport_size.x * 0.5 - 160.0, viewport_size.y * 0.72)
 		_exit_hint.add_theme_stylebox_override("normal", _exit_hint_style_gate)
+		_set_exit_hint_accent(CrystalStyle.MUTED_BRONZE)
 		_exit_hint.add_theme_font_size_override("font_size", 20)
 		_exit_hint.add_theme_color_override("font_color", CrystalStyle.TEXT_PRIMARY)
 		_exit_hint.text = "[ %s ]  冲刺脱离漩涡" % KeyHint.of("dash")
@@ -894,6 +895,7 @@ func _update_exit_and_death_feedback() -> void:
 			_exit_hint.size = Vector2(540, 92)
 			_exit_hint.position = Vector2(viewport_size.x * 0.5 - 270.0, viewport_size.y * 0.72)
 			_exit_hint.add_theme_stylebox_override("normal", _exit_hint_style_orb)
+			_set_exit_hint_accent(CrystalStyle.MUTED_BRONZE_LIGHT)
 			_exit_hint.add_theme_font_size_override("font_size", 22)
 			_exit_hint.add_theme_color_override("font_color", CrystalStyle.TEXT_PRIMARY)
 			if gain > 0:

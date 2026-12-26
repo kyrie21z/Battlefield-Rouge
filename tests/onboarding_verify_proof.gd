@@ -110,7 +110,7 @@ func _capture_02_03_04_room_views() -> void:
 	var stage := (load("res://maps/realms/sloth_1.tscn") as PackedScene).instantiate() as RealmStage
 	stage.campaign = true
 	stage.skip_entry_reward = true
-	stage.depth = 1
+	stage.depth = 0
 	stage.room_index = 0
 	add_child(stage)
 	await _frames(3)

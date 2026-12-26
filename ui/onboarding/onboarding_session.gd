@@ -11,6 +11,7 @@ static var prefs_path := "user://onboarding_prefs.cfg"
 static var tutorial_enabled := true
 static var _completed_actions: Dictionary = {}
 static var _checklist_dismissed := false
+static var _checklist_completed := false
 static var _crown_hints_shown: Dictionary = {}
 static var _run_token := ""
 static var _prefs_loaded := false
@@ -20,6 +21,7 @@ static func reset() -> void:
 	tutorial_enabled = true
 	_completed_actions.clear()
 	_checklist_dismissed = false
+	_checklist_completed = false
 	_crown_hints_shown.clear()
 	_run_token = ""
 	_prefs_loaded = false
@@ -32,13 +34,15 @@ static func load_preference() -> void:
 	var cfg := ConfigFile.new()
 	if cfg.load(prefs_path) == OK:
 		tutorial_enabled = bool(cfg.get_value(PREFS_SECTION, "tutorial_enabled", true))
-		_checklist_dismissed = not tutorial_enabled
+		_checklist_completed = bool(cfg.get_value(PREFS_SECTION, "checklist_completed", false))
+		_checklist_dismissed = (not tutorial_enabled) or _checklist_completed
 
 
 static func save_preference() -> void:
 	_prefs_loaded = true
 	var cfg := ConfigFile.new()
 	cfg.set_value(PREFS_SECTION, "tutorial_enabled", tutorial_enabled)
+	cfg.set_value(PREFS_SECTION, "checklist_completed", _checklist_completed)
 	cfg.save(prefs_path)
 
 
@@ -47,6 +51,7 @@ static func start_tutorial(persist := true) -> void:
 	tutorial_enabled = true
 	_completed_actions.clear()
 	_checklist_dismissed = false
+	_checklist_completed = false
 	_crown_hints_shown.clear()
 	if persist:
 		save_preference()
@@ -78,6 +83,9 @@ static func mark_action(action_id: String) -> bool:
 	if action_id.is_empty() or _completed_actions.has(action_id):
 		return false
 	_completed_actions[action_id] = true
+	if is_all_done() and not _checklist_completed:
+		_checklist_completed = true
+		save_preference()
 	return true
 
 
@@ -98,7 +106,7 @@ static func total_count() -> int:
 
 
 static func is_all_done() -> bool:
-	return completed_count() >= total_count()
+	return _checklist_completed or completed_count() >= total_count()
 
 
 static func is_dismissed() -> bool:
@@ -116,9 +124,9 @@ static func is_checklist_active() -> bool:
 static func should_show_in_stage(stage: RealmStage) -> bool:
 	if stage == null or not is_checklist_active():
 		return false
-	if stage.boss_room or stage.rest_room or stage.shop_room:
+	if stage.boss_room or stage.rest_room or stage.shop_room or stage.rift_room:
 		return false
-	return stage.depth <= 1 and stage.room_index == 0
+	return stage.depth == 0 and stage.room_index == 0
 
 
 static func try_claim_crown_hint(hint_id: String) -> bool:

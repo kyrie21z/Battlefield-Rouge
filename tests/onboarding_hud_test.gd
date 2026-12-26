@@ -203,6 +203,19 @@ func _test_stasis_hub_checklist() -> void:
 	_check("StasisHub checklist appears after armory weapon pickup",
 		hub.hub_controls_checklist.visible)
 
+	# P1 #1 regression: opening StasisArchiveModal pauses tree, hides checklist, and keeps archive above checklist
+	var archive := hub._archive as StasisArchiveModal
+	_check("StasisArchiveModal sits above hub checklist in z-order",
+		archive.get_index() > hub.hub_controls_checklist.get_index())
+	archive.try_open()
+	await _frames(2)
+	_check("Checklist hides immediately while StasisArchiveModal is open (tree paused)",
+		get_tree().paused and not hub.hub_controls_checklist.visible)
+	archive.close(true)
+	await _frames(2)
+	_check("Checklist restores cleanly after closing StasisArchiveModal",
+		not get_tree().paused and hub.hub_controls_checklist.visible)
+
 	hub.queue_free()
 	get_tree().current_scene = null
 	await _frames(3)
@@ -217,7 +230,7 @@ func _test_room1_checklist_subtitles_crown_and_tab() -> void:
 	var stage := (load("res://maps/realms/sloth_1.tscn") as PackedScene).instantiate() as RealmStage
 	stage.campaign = true
 	stage.skip_entry_reward = true
-	stage.depth = 1
+	stage.depth = 0
 	stage.room_index = 0
 	add_child(stage)
 	await _frames(6)
@@ -299,6 +312,41 @@ func _test_room1_checklist_subtitles_crown_and_tab() -> void:
 	for _i in 10:
 		checklist._process(0.05)
 	_check("Completed checklist auto-collapses", not checklist.visible)
+
+	# P1 #2 regression: dismissing with [H] prevents later signals from resurfacing checklist
+	OnboardingSession.start_tutorial(false)
+	checklist.set_context_active(true)
+	checklist.dismiss()
+	_check("Dismissing hides checklist immediately", not checklist.visible)
+	for action_id in ["move_jump", "fire_aim", "dash", "melee", "pulse", "interact", "inspect"]:
+		checklist.mark_action_done(action_id)
+	checklist.set_chrome_allowed(true)
+	checklist._process(0.016)
+	_check("Background signals after [H] dismiss never resurface checklist", not checklist.visible)
+
+	# P1 #3 regression: 0-based depth==1 (Floor 2) and rift_room must NOT show checklist
+	OnboardingSession.start_tutorial(false)
+	stage.depth = 1
+	_check("Floor 2 (depth == 1, room 0) does not show checklist",
+		not OnboardingSession.should_show_in_stage(stage))
+	stage.depth = 0
+	stage.rift_room = true
+	_check("Rift room (depth == 0, rift_room == true) does not show checklist",
+		not OnboardingSession.should_show_in_stage(stage))
+	stage.rift_room = false
+	_check("Floor 1 Room 1 (depth == 0, room 0) shows checklist",
+		OnboardingSession.should_show_in_stage(stage))
+
+	# P1 #4 regression: special boss door subtitles (共振升级 / 侧翼入场) preserved before choosing
+	var direct_boss_sub := OnboardingCatalog.door_card_subtitle(
+		{"reward_type": -1, "room_type": "boss", "title": "直闯首领 · 共振升级"}, false
+	)
+	var flank_boss_sub := OnboardingCatalog.door_card_subtitle(
+		{"reward_type": -1, "room_type": "boss", "title": "首领侧门 · 侧翼入场"}, false
+	)
+	_check("Special boss doors preserve resonance-upgrade and flank-entry subtitles",
+		direct_boss_sub.contains("升级赐福") and flank_boss_sub.contains("侧翼入场"),
+		"direct='%s' flank='%s'" % [direct_boss_sub, flank_boss_sub])
 
 	# Crown first-time hints
 	hud._on_onboarding_combat_started(stage)

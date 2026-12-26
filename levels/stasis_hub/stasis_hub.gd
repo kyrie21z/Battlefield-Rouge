@@ -405,6 +405,8 @@ func _build_interface() -> void:
 	pause_menu.setup(_settings, player)
 	pause_menu.configure_exit_button(true)
 	pause_menu.return_to_title_requested.connect(_on_title_requested)
+	ui.move_child(_archive, ui.get_child_count() - 1)
+	ui.move_child(pause_menu, ui.get_child_count() - 1)
 
 
 func _apply_settings() -> void:

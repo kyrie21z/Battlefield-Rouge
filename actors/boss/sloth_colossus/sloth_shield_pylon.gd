@@ -43,11 +43,12 @@ var _halo: MeshInstance3D
 var _tether: MeshInstance3D
 var _light: OmniLight3D
 var _health_bar_root: Node3D
-var _health_bar_rim_mat: StandardMaterial3D
+var _health_bar_rim_mat: ShaderMaterial
 var _health_bar_fill: MeshInstance3D
-var _health_bar_fill_mat: StandardMaterial3D
+var _health_bar_fill_mat: ShaderMaterial
 var _health_bar_trail: MeshInstance3D
 var _health_bar_label: Label3D
+static var _bar_shader: Shader
 var _health_ratio := 1.0
 var _trail_ratio := 1.0
 var _trail_hold := 0.0
@@ -239,12 +240,21 @@ func _build_health_bar() -> void:
 	_health_bar_root.add_child(_health_bar_label)
 
 
-func _make_bar_material(color: Color, priority: int) -> StandardMaterial3D:
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.albedo_color = color
+func _make_bar_material(color: Color, priority: int) -> ShaderMaterial:
+	if _bar_shader == null:
+		_bar_shader = Shader.new()
+		_bar_shader.code = """shader_type spatial;
+render_mode unshaded, cull_disabled, depth_draw_never;
+uniform vec4 base_color : source_color = vec4(1.0);
+void fragment() {
+	float sheen = mix(0.88, 1.08, clamp(1.0 - UV.y, 0.0, 1.0));
+	ALBEDO = base_color.rgb * sheen;
+	ALPHA = base_color.a;
+}
+"""
+	var mat := ShaderMaterial.new()
+	mat.shader = _bar_shader
+	mat.set_shader_parameter("base_color", color)
 	mat.render_priority = priority
 	return mat
 
@@ -266,9 +276,14 @@ func _chamfered_bar_mesh(width: float, height: float, bevel: float, left_anchore
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var center := Vector3(ox, 0.0, 0.0)
 	for i in pts.size():
+		var a := pts[i]
+		var c := pts[(i + 1) % pts.size()]
+		st.set_uv(Vector2(0.5, 0.5))
 		st.add_vertex(center)
-		st.add_vertex(pts[i])
-		st.add_vertex(pts[(i + 1) % pts.size()])
+		st.set_uv(Vector2(0.5, 0.5 - a.y / maxf(height, 0.001)))
+		st.add_vertex(a)
+		st.set_uv(Vector2(0.5, 0.5 - c.y / maxf(height, 0.001)))
+		st.add_vertex(c)
 	return st.commit()
 
 
@@ -282,9 +297,14 @@ func _diamond_pip_mesh(radius: float) -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for i in pts.size():
+		var a := pts[i]
+		var c := pts[(i + 1) % pts.size()]
+		st.set_uv(Vector2(0.5, 0.5))
 		st.add_vertex(Vector3.ZERO)
-		st.add_vertex(pts[i])
-		st.add_vertex(pts[(i + 1) % pts.size()])
+		st.set_uv(Vector2(0.5, 0.5 - a.y / maxf(radius * 2.0, 0.001)))
+		st.add_vertex(a)
+		st.set_uv(Vector2(0.5, 0.5 - c.y / maxf(radius * 2.0, 0.001)))
+		st.add_vertex(c)
 	return st.commit()
 
 
@@ -343,9 +363,9 @@ func _step_health_bar(delta: float) -> void:
 			_health_bar_trail.visible = _trail_ratio > 0.001
 			_health_bar_trail.scale = Vector3(maxf(_trail_ratio, 0.0001), 1.0, 1.0)
 	if is_instance_valid(_health_bar_fill_mat):
-		_health_bar_fill_mat.albedo_color = BAR_FILL_COLOR.lerp(BAR_FLASH_COLOR, _hit_flash * 0.85)
+		_health_bar_fill_mat.set_shader_parameter("base_color", BAR_FILL_COLOR.lerp(BAR_FLASH_COLOR, _hit_flash * 0.85))
 	if is_instance_valid(_health_bar_rim_mat):
-		_health_bar_rim_mat.albedo_color = BAR_RIM_COLOR.lerp(BAR_FLASH_COLOR, _hit_flash * 0.70)
+		_health_bar_rim_mat.set_shader_parameter("base_color", BAR_RIM_COLOR.lerp(BAR_FLASH_COLOR, _hit_flash * 0.70))
 	if is_instance_valid(_light):
 		_light.light_energy = 1.8 + 2.4 * _hit_flash
 	var pulse_scale := 1.0 + 0.07 * _hit_flash

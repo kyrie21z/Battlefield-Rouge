@@ -95,9 +95,32 @@ func _run() -> void:
 	ads_data.secondary_mode = WeaponData.SecondaryMode.ADS
 	weapon.data = ads_data
 	weapon.aiming = true
-	_check("ADS uses 58 degrees and tightens spread", is_equal_approx(weapon.fov_for(75), 58) and weapon.spread_degrees() < hip_spread * 0.25)
+	_check("ADS uses 58 degrees and achieves zero first-shot spread",
+		is_equal_approx(weapon.fov_for(75), 58)
+		and is_zero_approx(weapon.spread_degrees())
+		and weapon.spread_degrees() < hip_spread * 0.25)
+	weapon.moving = true
+	weapon.airborne = true
+	var aim_dir := -camera.global_basis.z
+	_check("ADS first shot stays dead-center even while moving or airborne",
+		is_zero_approx(weapon.spread_degrees())
+		and weapon._spread_direction(aim_dir, weapon.spread_degrees()).is_equal_approx(aim_dir))
+	weapon.moving = false
+	weapon.airborne = false
 	weapon.aiming = false
 	weapon.data = revolver_data
+	_check("pistol spread and recoil tuning values match spec",
+		is_equal_approx(revolver_data.hip_spread, 0.25)
+		and is_zero_approx(revolver_data.ads_spread)
+		and is_equal_approx(revolver_data.spread_per_shot, 0.08)
+		and is_equal_approx(revolver_data.max_spread, 0.65)
+		and is_equal_approx(revolver_data.spread_recovery, 7.0)
+		and is_equal_approx(revolver_data.move_spread_scale, 1.05)
+		and is_equal_approx(revolver_data.airborne_spread_scale, 1.35)
+		and is_equal_approx(revolver_data.camera_kick, 0.55)
+		and is_equal_approx(revolver_data.camera_yaw, 0.12)
+		and is_equal_approx(revolver_data.camera_return_time, 0.09)
+		and is_equal_approx(revolver_data.view_kick_pitch, 2.0))
 	_check("damage remains full through thirty metres", is_equal_approx(weapon._falloff(30), 1.0))
 	_check("damage falls smoothly after thirty metres", weapon._falloff(31) < 1.0 and weapon._falloff(31) > weapon._falloff(60))
 	weapon.ammo_refilled.connect(func():
@@ -134,7 +157,7 @@ func _run() -> void:
 	var extra := CRYSTAL_IMPACT.spawn(self, Vector3.ZERO, Vector3.UP)
 	_check("crystal presentation does not consume simulation randomness", randi() == expected_rng)
 	extra.queue_free()
-	_check("recoil signal has 1.2 pitch and bounded random yaw", recoil_values.size() == 1 and is_equal_approx(recoil_values[0][0], 1.2) and absf(recoil_values[0][1]) <= 0.3)
+	_check("recoil signal has 0.55 pitch and bounded random yaw", recoil_values.size() == 1 and is_equal_approx(recoil_values[0][0], 0.55) and absf(recoil_values[0][1]) <= 0.12)
 	_check("cannot fire twice inside 0.175 seconds", not weapon.try_fire())
 	weapon._process(0.174)
 	_check("cooldown still holds at 0.174 seconds", not weapon.try_fire())

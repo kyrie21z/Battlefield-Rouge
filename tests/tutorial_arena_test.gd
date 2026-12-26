@@ -148,7 +148,7 @@ func _test_steps_1_to_5_and_no_death_and_exit() -> void:
 	var baseline_run_count := RunDirector.run_count
 	var baseline_active_run := MetaProgression.has_active_run()
 
-	RunDirector.enter_tutorial_arena(WeaponCatalog.DEFAULT_WEAPON_ID, true)
+	RunDirector.enter_tutorial_arena(WeaponCatalog.DEFAULT_WEAPON_ID)
 	await _frames(4)
 	await _physics_frames(2)
 	var arena := get_tree().current_scene as TutorialArena
@@ -295,7 +295,7 @@ func _test_skip_tutorial_and_zero_pollution() -> void:
 	MetaProgression.clear_active_run()
 	var baseline_meta_hp := MetaProgression.maximum_health()
 
-	RunDirector.enter_tutorial_arena(WeaponCatalog.DEFAULT_WEAPON_ID, true)
+	RunDirector.enter_tutorial_arena(WeaponCatalog.DEFAULT_WEAPON_ID)
 	await _frames(4)
 	var arena := get_tree().current_scene as TutorialArena
 	_check("TutorialArena loads for skip test", arena != null)
@@ -321,7 +321,7 @@ func _test_skip_tutorial_and_zero_pollution() -> void:
 
 
 func _test_direct_entry_skips_hub_and_tutorial() -> void:
-	print("-- 4. Direct entry skips TutorialArena and keeps Room 1 uncluttered --")
+	print("-- 4. Direct entry goes Opening -> StasisHub -> Room 1 (skips TutorialArena) --")
 	OnboardingSession.reset()
 	OnboardingChoiceModal.allow_in_headless = true
 	RunDirector.reset_campaign()
@@ -341,9 +341,16 @@ func _test_direct_entry_skips_hub_and_tutorial() -> void:
 	_check("Direct choice disables tutorial arena pending flag", not OnboardingSession.should_enter_tutorial_arena())
 
 	boot.opening.combat_entry_requested.emit()
-	await _wait_until(func() -> bool: return get_tree().current_scene is RealmStage)
+	await _wait_until(func() -> bool: return get_tree().current_scene is StasisHub)
+	var hub := get_tree().current_scene as StasisHub
+	_check("Direct choice lands unarmed in StasisHub per PR #532", hub != null and not hub.has_picked_weapon())
+	if hub != null:
+		hub.confirm_armory_pickup(false, WeaponCatalog.DEFAULT_WEAPON_ID)
+		await _frames(2)
+		hub.departure_requested.emit()
+		await _wait_until(func() -> bool: return get_tree().current_scene is RealmStage)
 	var stage := get_tree().current_scene as RealmStage
-	_check("Direct choice enters production Room 1 without StasisHub/TutorialArena", stage != null)
+	_check("Direct choice departs StasisHub directly into production Room 1 (bypassing TutorialArena)", stage != null)
 	if stage != null:
 		var hud: RealmHUD = stage.hud
 		_check("Direct Room 1 has no combat checklist or Crown tutorial subtitles",

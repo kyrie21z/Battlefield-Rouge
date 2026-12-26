@@ -24,8 +24,6 @@ const EXIT_PORTAL_HALF_WIDTH := 2.45
 
 ## Set by RunDirector before add_child() to mirror the weapon picked up in StasisHub.
 var equipped_weapon_id := ""
-## True when entered via the opening -> StasisHub -> Tutorial flow.
-var completes_opening := false
 
 var state := TutorialState.new()
 var hud: TutorialHUD

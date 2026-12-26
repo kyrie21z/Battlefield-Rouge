@@ -155,6 +155,7 @@ func _ready() -> void:
 	check("shield pylons show a visible world-space health bar immediately on spawn",
 		not spawned_pylons.is_empty()
 		and spawned_pylons[0].has_visible_health_bar()
+		and spawned_pylons[0]._health_bar_label.text == "护盾塔"
 		and is_equal_approx(spawned_pylons[0].health_bar_ratio(), 1.0))
 	if not spawned_pylons.is_empty():
 		var test_pylon := spawned_pylons[0]

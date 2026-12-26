@@ -22,7 +22,7 @@ const BAR_FLASH_COLOR := Color(1.0, 0.95, 0.80, 1.0)
 const BAR_TRAIL_COLOR := Color(0.92, 0.86, 0.76, 0.88)
 const BAR_GROOVE_COLOR := Color(0.04, 0.05, 0.08, 0.90)
 const BAR_RIM_COLOR := Color(0.52, 0.46, 0.38, 0.94)
-const BAR_LABEL_TEXT := "护盾塔 · 可摧毁"
+const BAR_LABEL_TEXT := "护盾塔"
 
 var owner_boss: SlothColossus
 var target: CharacterBody3D

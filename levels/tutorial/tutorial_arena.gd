@@ -37,7 +37,6 @@ var _exiting := false
 var _spawn_pos := Vector3(0.0, 0.08, 10.8)
 var _heal_restore_left := 0.0
 var _step4_respawn_left := 0.0
-var _step4_skills_granted := false
 var _active_pedestal: Dictionary = {}
 
 # Step 3 telegraphed attack & expanding crystal shockwave state
@@ -120,10 +119,6 @@ func _setup_player() -> void:
 			player.weapon.fan_hammer_started.connect(_on_weapon_secondary)
 	if is_instance_valid(player.boons):
 		player.boons.pulse_casted.connect(_on_pulse_casted)
-	if is_instance_valid(player.shield):
-		player.shield.activated.connect(_on_shield_activated)
-	if is_instance_valid(player.fragments):
-		player.fragments.activated.connect(_on_resonance_activated)
 
 	if is_instance_valid(player.view_camera):
 		player.view_camera.make_current()
@@ -188,17 +183,6 @@ func _on_weapon_secondary() -> void:
 
 func _on_pulse_casted(_boon: Variant, _ctx: Dictionary) -> void:
 	state.record_pulse_cast()
-
-
-func _on_shield_activated() -> void:
-	state.record_shield_cast()
-
-
-func _on_resonance_activated(_shard: int) -> void:
-	state.record_resonance_cast()
-	# Shorten tutorial resonance cooldown locally so the player never waits 15s.
-	if is_instance_valid(player) and player.fragments != null:
-		player.fragments.resonance_cooldown = minf(player.fragments.resonance_cooldown, 2.5)
 
 
 func _on_step_changed(new_step: int, _prev_step: int) -> void:
@@ -280,7 +264,6 @@ func _apply_step_scene(step: int) -> void:
 			_s3_phase = 0
 			_s3_timer = 0.55
 		TutorialState.Step.STEP_4_MELEE_SKILLS:
-			_grant_local_step4_skills()
 			var target_pos := STEP4_ENEMY_POS
 			if is_instance_valid(player):
 				var ahead := player.global_position + Vector3(0.0, 0.0, -4.4)
@@ -290,22 +273,8 @@ func _apply_step_scene(step: int) -> void:
 				target_pos = ahead
 			_spawn_tutorial_enemy(target_pos, 100.0, false, false)
 		TutorialState.Step.STEP_5_CONCEPTS_EXIT:
-			_grant_local_step4_skills()
 			if state.is_exit_unlocked():
 				_on_exit_unlocked()
-
-
-func _grant_local_step4_skills() -> void:
-	if _step4_skills_granted or not is_instance_valid(player):
-		return
-	_step4_skills_granted = true
-	# Tutorial-local unlocks ONLY — never touches MetaProgression or RunDirector.
-	player.stats.set_modifier(&"tutorial_skill_unlock", {
-		Stats.SKILL_UNLOCKED: {"add": 1.0},
-		Stats.SHIELD_COOLDOWN: {"mul": 0.45},
-	})
-	if player.fragments != null and not player.fragments.shards.has(PsycheFragments.SLOTH):
-		player.fragments.acquire(PsycheFragments.SLOTH)
 
 
 func _spawn_tutorial_enemy(pos: Vector3, hp_value: float, flat_headshot: bool, invuln_ward: bool) -> void:
@@ -360,7 +329,7 @@ func _on_step_enemy_died(_source: Node, enemy: Enemy) -> void:
 		var last_kind := StringName(enemy.health.last_damage_context.get("kind", &"")) if enemy.health != null else &""
 		if last_kind == &"blade":
 			state.record_melee_killed()
-			# Keep a live practice target available if C/G/Q skills still remain in Step 4.
+			# Keep a live practice target available if C pulse still remains in Step 4.
 			if state.current_step == TutorialState.Step.STEP_4_MELEE_SKILLS:
 				_step4_respawn_left = 0.65
 		else:
@@ -491,8 +460,13 @@ func _update_visual_animations(delta: float) -> void:
 		var ped: Dictionary = pedestals[idx]
 		var relic := ped.get("relic") as Node3D
 		if is_instance_valid(relic):
-			relic.rotation.y += delta * 0.85
-			relic.position.y = 1.88 + sin(_elapsed * 2.1 + float(idx) * 1.2) * 0.07
+			var spin_speed := float(ped.get("relic_spin_speed", 0.65))
+			var base_y := float(ped.get("relic_base_y", 1.90))
+			var bob_amp := float(ped.get("relic_bob_amp", 0.065))
+			if spin_speed > 0.0:
+				relic.rotation.y += delta * spin_speed
+			if bob_amp > 0.0:
+				relic.position.y = base_y + sin(_elapsed * 2.1 + float(idx) * 1.2) * bob_amp
 
 
 func _update_no_death_recovery(delta: float) -> void:
@@ -752,13 +726,6 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event.is_action_pressed("aim") and state.current_step == TutorialState.Step.STEP_2_SHOOT_RELOAD:
 		state.record_aimed()
-	if event.is_action_pressed("psyche_resonance") and not event.is_echo() and state.current_step == TutorialState.Step.STEP_4_MELEE_SKILLS and not state.is_goal_done("resonance_cast"):
-		if is_instance_valid(player) and player.fragments != null:
-			if not player.fragments.try_slumber_resonance():
-				# Fallback if pressed during respawn gap or behind cover so Step 4 never softlocks.
-				if is_instance_valid(player.boons):
-					player.boons.feedback(player.global_position + Vector3.UP * 0.2, Color("e3a23a"), 2.0)
-				state.record_resonance_cast()
 	if event.is_action_pressed("interact") and state.current_step == TutorialState.Step.STEP_5_CONCEPTS_EXIT:
 		if interact_concept():
 			get_viewport().set_input_as_handled()

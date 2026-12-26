@@ -97,7 +97,8 @@ func _test_realm_hud_minimal_state_machine() -> void:
 		and hud._root.find_child("SignatureSlot", true, false) == null
 		and not ("_ability_dock" in hud) and not ("_sig_slot" in hud) and not ("_resonance" in hud))
 
-	var shield_slot := tray.get_node("ShieldSlot") as AbilitySlot
+	_check("Production AbilityStatusTray removes permanently locked G ShieldSlot",
+		tray.get_node_or_null("ShieldSlot") == null)
 	var melee_slot := tray.get_node("MeleeSlot") as AbilitySlot
 	var pulse_slot := tray.get_node("PulseSlot") as AbilitySlot
 	var res_slot := tray.get_node("ResonanceSlot") as AbilitySlot
@@ -117,17 +118,15 @@ func _test_realm_hud_minimal_state_machine() -> void:
 	await _frames(2)
 
 	_check("Locked abilities enter HIDDEN_LOCKED and Base Mind Pulse starts HIDDEN_IDLE (all invisible)",
-		shield_slot.display_state == AbilitySlot.DisplayState.HIDDEN_LOCKED
-		and melee_slot.display_state == AbilitySlot.DisplayState.HIDDEN_LOCKED
+		melee_slot.display_state == AbilitySlot.DisplayState.HIDDEN_LOCKED
 		and pulse_slot.display_state == AbilitySlot.DisplayState.HIDDEN_IDLE
 		and pulse_slot.pulse_mode and not pulse_slot.locked
 		and res_slot.display_state == AbilitySlot.DisplayState.HIDDEN_LOCKED
-		and not shield_slot.visible and not melee_slot.visible
+		and not melee_slot.visible
 		and not pulse_slot.visible and not res_slot.visible)
 	_check("Tray collapses completely when all abilities are locked or idle", not tray.visible)
 
 	# 2. Unlocked & ready/idle -> still completely hidden
-	player.stats.base[Stats.SKILL_UNLOCKED] = 1.0
 	player.stats.base[Stats.PARRY_CAPACITY] = 2.0
 	player.boons.equip(PULSE_BOON)
 	player.boons.pulse_cooldown_remaining = 0.0
@@ -137,33 +136,25 @@ func _test_realm_hud_minimal_state_machine() -> void:
 	await _frames(2)
 
 	_check("Unlocked & ready/idle abilities enter HIDDEN_IDLE and stay invisible",
-		shield_slot.display_state == AbilitySlot.DisplayState.HIDDEN_IDLE
-		and melee_slot.display_state == AbilitySlot.DisplayState.HIDDEN_IDLE
+		melee_slot.display_state == AbilitySlot.DisplayState.HIDDEN_IDLE
 		and pulse_slot.display_state == AbilitySlot.DisplayState.HIDDEN_IDLE
 		and res_slot.display_state == AbilitySlot.DisplayState.HIDDEN_IDLE
-		and not shield_slot.visible and not melee_slot.visible
+		and not melee_slot.visible
 		and not pulse_slot.visible and not res_slot.visible)
 	_check("Tray stays collapsed when all unlocked abilities are idle/ready", not tray.visible)
 
-	# 3. Shield active -> surfaces only shield micro-cell; then cooling -> stays visible; then ready -> hides again
-	_check("Shield activates in test", player.shield.try_activate())
+	# 3. Melee parry active -> surfaces only melee micro-cell; clearing collapses tray
+	player.combat_traits.parry_remaining = 2.0
 	tray.advance_all(0.0)
-	_check("Active shield enters ACTIVE_CHARGING and surfaces tray with 1 visible cell",
-		shield_slot.display_state == AbilitySlot.DisplayState.ACTIVE_CHARGING
-		and shield_slot.visible and tray.visible and tray.visible_slots() == [shield_slot])
+	_check("Active melee parry enters ACTIVE_CHARGING and surfaces tray with 1 visible cell",
+		melee_slot.display_state == AbilitySlot.DisplayState.ACTIVE_CHARGING
+		and melee_slot.visible and tray.visible and tray.visible_slots() == [melee_slot])
 
-	player.shield.active_remaining = 0.0
-	player.shield.cooldown_remaining = 4.5
+	player.combat_traits.parry_remaining = 0.0
 	tray.advance_all(0.0)
-	_check("Cooling shield enters COOLING and remains visible",
-		shield_slot.display_state == AbilitySlot.DisplayState.COOLING
-		and shield_slot.visible and tray.visible and shield_slot.cooldown_fraction > 0.0)
-
-	player.shield.cooldown_remaining = 0.0
-	tray.advance_all(0.0)
-	_check("Finished shield cooldown returns to HIDDEN_IDLE and collapses tray",
-		shield_slot.display_state == AbilitySlot.DisplayState.HIDDEN_IDLE
-		and not shield_slot.visible and not tray.visible)
+	_check("Cleared melee parry returns to HIDDEN_IDLE and collapses tray",
+		melee_slot.display_state == AbilitySlot.DisplayState.HIDDEN_IDLE
+		and not melee_slot.visible and not tray.visible)
 
 	# 4. Pulse boon cooling & Resonance cooling surface compact cells
 	player.boons.pulse_cooldown_duration = 10.0
@@ -235,7 +226,6 @@ func _test_realm_hud_minimal_state_machine() -> void:
 	player.combat_traits._store_empty_magazine()
 
 	# 6. Geometry & zero key-label checks when tray is visible
-	player.shield.cooldown_remaining = 3.2
 	player.combat_traits.stored_rounds = 1
 	player.fragments.resonance_cooldown = 5.0
 	tray.advance_all(0.0)
@@ -252,7 +242,8 @@ func _test_realm_hud_minimal_state_machine() -> void:
 		tr.end.x < vp.size.x * 0.42 and not tr.intersects(wr),
 		"tray=%s vp=%s" % [tr, vp.size])
 	_check("Every micro-cell stays compact (<= 52x52) with zero key labels",
-		shield_slot.size.x <= 52.0 and shield_slot.size.y <= 52.0
+		pulse_slot.size.x <= 52.0 and pulse_slot.size.y <= 52.0
+		and res_slot.size.x <= 52.0 and res_slot.size.y <= 52.0
 		and _has_forbidden_key_labels(hud._root).is_empty(),
 		_has_forbidden_key_labels(hud._root))
 

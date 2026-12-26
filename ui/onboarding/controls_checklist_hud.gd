@@ -78,8 +78,6 @@ func setup(player: Player, stage: RealmStage = null, inspector: BuildInspector =
 		if is_instance_valid(_player.boons) and _player.boons.has_signal("pulse_casted"):
 			if not _player.boons.pulse_casted.is_connected(_on_pulse_casted):
 				_player.boons.pulse_casted.connect(_on_pulse_casted)
-		if is_instance_valid(_player.shield) and not _player.shield.activated.is_connected(_on_skill_activated):
-			_player.shield.activated.connect(_on_skill_activated)
 		if is_instance_valid(_player.fragments) and not _player.fragments.activated.is_connected(_on_fragment_activated):
 			_player.fragments.activated.connect(_on_fragment_activated)
 
@@ -426,10 +424,6 @@ func _on_pulse_casted(_card: BoonData, _ctx: Dictionary) -> void:
 	mark_action_done("pulse")
 
 
-func _on_skill_activated() -> void:
-	mark_action_done("pulse")
-
-
 func _on_fragment_activated(_realm: int) -> void:
 	mark_action_done("pulse")
 
@@ -460,8 +454,6 @@ func _disconnect_signals() -> void:
 				_player.weapon.reload_started.disconnect(_on_reload_started)
 		if is_instance_valid(_player.boons) and _player.boons.has_signal("pulse_casted") and _player.boons.pulse_casted.is_connected(_on_pulse_casted):
 			_player.boons.pulse_casted.disconnect(_on_pulse_casted)
-		if is_instance_valid(_player.shield) and _player.shield.activated.is_connected(_on_skill_activated):
-			_player.shield.activated.disconnect(_on_skill_activated)
 		if is_instance_valid(_player.fragments) and _player.fragments.activated.is_connected(_on_fragment_activated):
 			_player.fragments.activated.disconnect(_on_fragment_activated)
 	if is_instance_valid(_stage):

@@ -136,8 +136,7 @@ func _capture_minimal_hud_states() -> Dictionary:
 	_check("Saved 01_idle_clean_combat.png",
 		idle_img.save_png(_out_dir.path_join("01_idle_clean_combat.png")) == OK)
 
-	# 2. Cooling state: Shield + Sorrow Pulse + Slumber Resonance cooling -> 3 compact unlabeled cells above Vitals
-	player.shield.cooldown_remaining = 3.4
+	# 2. Cooling state: Sorrow Pulse + Slumber Resonance cooling -> 2 compact unlabeled cells above Vitals
 	player.boons.pulse_cooldown_duration = 8.0
 	player.boons.pulse_cooldown_remaining = 4.2
 	player.fragments.resonance_cooldown = 6.5
@@ -145,18 +144,14 @@ func _capture_minimal_hud_states() -> Dictionary:
 	await _frames(6)
 	var vr := hud.vitals.get_global_rect()
 	var tr := hud.ability_tray.get_global_rect()
-	_check("Cooling state surfaces 3 unlabeled cells above Vitals without overlap",
-		hud.ability_tray.visible and hud.ability_tray.visible_slots().size() == 3
+	_check("Cooling state surfaces 2 unlabeled cells above Vitals without overlap",
+		hud.ability_tray.visible and hud.ability_tray.visible_slots().size() == 2
 		and not vr.intersects(tr) and tr.end.y <= vr.position.y)
 	var cooling_img := await _grab_viewport_image()
 	_check("Saved 02_active_cooldown_micro_tray.png",
 		cooling_img.save_png(_out_dir.path_join("02_active_cooldown_micro_tray.png")) == OK)
 
-	# 3. Active charging / stacks state: Counter-shield active (35/100) + Melee parry stacks (1/2) + Dangerous magazine (1/1)
-	player.shield.cooldown_remaining = 0.0
-	player.stats.apply_buff(load("res://buffs/skill_unlock.tres") as Buff)
-	player.shield.try_activate()
-	player.health.apply_damage(35.0, Hitbox.BodyPart.BODY, stage.boss)
+	# 3. Active charging / stacks state: Melee parry stacks (1/2) + Dangerous magazine (1/1)
 	player.stats.base[Stats.PARRY_CAPACITY] = 2.0
 	player.combat_traits.stored_rounds = 1
 	player.boons.clear()
@@ -168,8 +163,8 @@ func _capture_minimal_hud_states() -> Dictionary:
 	hud.vitals.advance(0.0)
 	hud.ability_tray.advance_all(0.0)
 	await _frames(6)
-	_check("Charging/stack state surfaces 3 unlabeled cells above Vitals",
-		hud.ability_tray.visible and hud.ability_tray.visible_slots().size() == 3)
+	_check("Charging/stack state surfaces 2 unlabeled cells above Vitals",
+		hud.ability_tray.visible and hud.ability_tray.visible_slots().size() == 2)
 	var charging_img := await _grab_viewport_image()
 
 	stage.queue_free()

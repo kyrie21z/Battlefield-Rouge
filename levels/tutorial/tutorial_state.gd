@@ -79,8 +79,6 @@ func reset() -> void:
 		"step2_enemy_killed": false,
 		"melee_killed": false,
 		"pulse_cast": false,
-		"shield_cast": false,
-		"resonance_cast": false,
 		"concept_interacted": false,
 		"tab_inspected": false,
 	}
@@ -116,8 +114,6 @@ func jump_to_step(target_step: int) -> void:
 	if clamped >= Step.STEP_5_CONCEPTS_EXIT:
 		_goals["melee_killed"] = true
 		_goals["pulse_cast"] = true
-		_goals["shield_cast"] = true
-		_goals["resonance_cast"] = true
 	if clamped == Step.COMPLETED:
 		_goals["concept_interacted"] = true
 		_goals["tab_inspected"] = true
@@ -216,7 +212,7 @@ func record_melee_killed() -> void:
 	if current_step != Step.STEP_4_MELEE_SKILLS or _goals["melee_killed"]:
 		return
 	_goals["melee_killed"] = true
-	feedback_emitted.emit("意志短刃斩杀完成！顺手体验剩余技能即可过关。", Tone.SUCCESS)
+	feedback_emitted.emit("意志短刃斩杀完成！顺手释放心智脉冲即可过关。", Tone.SUCCESS)
 	_check_step_completion()
 
 
@@ -225,22 +221,6 @@ func record_pulse_cast() -> void:
 		return
 	_goals["pulse_cast"] = true
 	feedback_emitted.emit("心智脉冲释放成功！（可范围震退并打断敌人）", Tone.SUCCESS)
-	_check_step_completion()
-
-
-func record_shield_cast() -> void:
-	if current_step != Step.STEP_4_MELEE_SKILLS or _goals["shield_cast"]:
-		return
-	_goals["shield_cast"] = true
-	feedback_emitted.emit("护盾展开成功！（正篇获得护盾赐福后即可启用）", Tone.SUCCESS)
-	_check_step_completion()
-
-
-func record_resonance_cast() -> void:
-	if current_step != Step.STEP_4_MELEE_SKILLS or _goals["resonance_cast"]:
-		return
-	_goals["resonance_cast"] = true
-	feedback_emitted.emit("沉睡共鸣释放成功！（可减速并压制周围敌群）", Tone.SUCCESS)
 	_check_step_completion()
 
 
@@ -293,7 +273,7 @@ func _check_step_completion() -> void:
 			if dodge_success_count >= DODGE_REQUIRED:
 				current_step = Step.STEP_4_MELEE_SKILLS
 		Step.STEP_4_MELEE_SKILLS:
-			if _goals["melee_killed"] and _goals["pulse_cast"] and _goals["shield_cast"] and _goals["resonance_cast"]:
+			if _goals["melee_killed"] and _goals["pulse_cast"]:
 				current_step = Step.STEP_5_CONCEPTS_EXIT
 				feedback_emitted.emit("Step 4 完成！前方四座核心概念晶座已点亮。", Tone.STEP_CLEAR)
 		Step.STEP_5_CONCEPTS_EXIT:
@@ -332,8 +312,6 @@ func step_view_model() -> Dictionary:
 	var dash_key := KeyHint.of(&"dash")
 	var melee_key := KeyHint.all_of(&"melee", 2, " / ")
 	var pulse_key := KeyHint.of(&"throw_magazine")
-	var shield_key := KeyHint.of(&"shield")
-	var res_key := KeyHint.of(&"psyche_resonance")
 	var interact_key := KeyHint.of(&"interact")
 	var tab_key := KeyHint.of(&"inspect_build")
 
@@ -384,15 +362,13 @@ func step_view_model() -> Dictionary:
 		Step.STEP_4_MELEE_SKILLS:
 			return {
 				"step_index": 4,
-				"eyebrow": "STEP 4 / 5  ·  BLADE & SKILLS",
-				"title": "近战挥刀与技能",
-				"summary": "走近用短刃斩破近身靶标，再逐个释放脉冲、护盾与共鸣技能。",
+				"eyebrow": "STEP 4 / 5  ·  BLADE & PULSE",
+				"title": "近战挥刀与心智脉冲",
+				"summary": "走近用短刃斩破近身靶标，并按 [%s] 释放开局可用的心智脉冲。" % pulse_key,
 				"accent": Color("c998e8"),
 				"goals": [
 					{"key": melee_key, "label": "近战挥刀击破目标", "done": _goals["melee_killed"], "badge": ""},
 					{"key": pulse_key, "label": "释放心智脉冲（范围震退）", "done": _goals["pulse_cast"], "badge": ""},
-					{"key": shield_key, "label": "展开护盾（演练预解）", "done": _goals["shield_cast"], "badge": ""},
-					{"key": res_key, "label": "释放沉睡共鸣（范围减速）", "done": _goals["resonance_cast"], "badge": ""},
 				],
 			}
 		_:

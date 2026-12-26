@@ -9,7 +9,6 @@ const SLOT_SIZE := AbilitySlot.COMPACT_SIZE
 const SLOT_GAP := 8
 const VITALS_CLEARANCE := 10.0
 
-const SHIELD_ICON := preload("res://assets/ui/abilities/shield.svg")
 const MAGAZINE_ICON := preload("res://assets/ui/abilities/mind_pulse.svg")
 const RESONANCE_ICON := preload("res://assets/ui/boons/sloth.svg")
 
@@ -29,7 +28,6 @@ static func create_above_vitals(vitals_left: float, vitals_top: float, vitals_ri
 	tray.offset_bottom = vitals_top - VITALS_CLEARANCE
 	tray.offset_top = tray.offset_bottom - SLOT_SIZE.y
 
-	tray.add_child(_make_slot("ShieldSlot", AbilitySlot.Mode.SHIELD, SHIELD_ICON))
 	tray.add_child(_make_slot("MeleeSlot", AbilitySlot.Mode.MELEE, null))
 	tray.add_child(_make_slot("PulseSlot", AbilitySlot.Mode.MAGAZINE, MAGAZINE_ICON))
 	if include_resonance:

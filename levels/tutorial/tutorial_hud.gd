@@ -376,8 +376,6 @@ func _build_vitals_strip() -> void:
 		{"id": "dash", "action": &"dash", "label": "闪避"},
 		{"id": "melee", "action": &"melee", "label": "挥刀"},
 		{"id": "pulse", "action": &"throw_magazine", "label": "脉冲"},
-		{"id": "shield", "action": &"shield", "label": "护盾"},
-		{"id": "resonance", "action": &"psyche_resonance", "label": "共鸣"},
 	]:
 		var badge := CrystalStyle.make_keycap("", CrystalStyle.COLD_SLATE_RIM, 11)
 		_skills_row.add_child(badge)
@@ -565,7 +563,7 @@ func _refresh_skill_badges(state: TutorialState) -> void:
 		lbl.text = "%s %s" % [key_str, short_name]
 		var active_step := state != null and (
 			(id == "dash" and state.current_step == TutorialState.Step.STEP_3_DODGE_IFRAME)
-			or ((id == "melee" or id == "pulse" or id == "shield" or id == "resonance") and state.current_step == TutorialState.Step.STEP_4_MELEE_SKILLS)
+			or ((id == "melee" or id == "pulse") and state.current_step == TutorialState.Step.STEP_4_MELEE_SKILLS)
 		)
 		lbl.modulate = Color(1.0, 0.96, 0.84, 1.0) if active_step else Color(0.76, 0.80, 0.88, 0.82)
 

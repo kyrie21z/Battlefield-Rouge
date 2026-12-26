@@ -48,6 +48,7 @@ var _pending_pickup_vfx := false
 var _weapon_hud: EditorialWeaponPanel
 var hub_resource_wallet: ResourceWalletHUD
 var hub_build_rail: HadesBuildRail
+var hub_controls_checklist: ControlsChecklistHUD
 var _pickup_audio: AudioStreamPlayer
 var _block_audio: AudioStreamPlayer
 var _archive_lectern: ArchiveLectern
@@ -75,6 +76,7 @@ var reassembly: HubBodyReassembly
 
 
 func _ready() -> void:
+	OnboardingSession.load_preference()
 	armory_state = ArmoryState.ON_DISPLAY
 	_build_architecture()
 	_build_forge()
@@ -167,6 +169,8 @@ func confirm_armory_pickup(play_feedback := true, weapon_id := "") -> void:
 	if is_instance_valid(_weapon_hud) and is_instance_valid(player):
 		_weapon_hud.setup(player.weapon)
 		_weapon_hud.visible = true
+	if is_instance_valid(hub_controls_checklist):
+		hub_controls_checklist.set_context_active(true)
 	_sync_hub_wallet_layout()
 	_armory_gate_notice_left = 0.0
 	_sync_departure_portal_state(false)
@@ -321,6 +325,7 @@ func _build_interface() -> void:
 	ui.layer = 10
 	add_child(ui)
 	_hub_ui = ui
+	CrystalStyle.ensure_back_buffer_copy(ui, 0)
 	var center := CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 	center.offset_top = -244
@@ -383,6 +388,11 @@ func _build_interface() -> void:
 	ui.add_child(hub_build_rail)
 	hub_build_rail.bind_hub()
 
+	hub_controls_checklist = ControlsChecklistHUD.new()
+	ui.add_child(hub_controls_checklist)
+	hub_controls_checklist.setup(player)
+	hub_controls_checklist.set_context_active(has_picked_weapon())
+
 	var pause_menu := PauseMenu.new()
 	pause_menu.name = "PauseMenu"
 	ui.add_child(pause_menu)
@@ -395,11 +405,16 @@ func _build_interface() -> void:
 	pause_menu.setup(_settings, player)
 	pause_menu.configure_exit_button(true)
 	pause_menu.return_to_title_requested.connect(_on_title_requested)
+	ui.move_child(_archive, ui.get_child_count() - 1)
+	ui.move_child(pause_menu, ui.get_child_count() - 1)
 
 
 func _apply_settings() -> void:
 	player.set_look_sensitivity(_base_sensitivity * _settings.mouse_sensitivity, _settings.ads_sensitivity)
 	KeyBindings.apply(_settings.bindings)
+	if is_instance_valid(hub_controls_checklist):
+		hub_controls_checklist.reduced_motion = _settings.reduced_motion
+		hub_controls_checklist.refresh_key_hints()
 
 
 func _refresh_progression() -> void:
@@ -574,6 +589,8 @@ func _physics_process(delta: float) -> void:
 	if _armory_gate_notice_left > 0.0:
 		_armory_gate_notice_left = maxf(0.0, _armory_gate_notice_left - delta)
 	if is_reassembling():
+		if is_instance_valid(hub_controls_checklist):
+			hub_controls_checklist.set_chrome_allowed(false)
 		_focused_weapon_id = ""
 		_update_forge_visual()
 		_update_armory_visual(delta)
@@ -585,6 +602,9 @@ func _physics_process(delta: float) -> void:
 			_prompt.hide()
 		return
 
+	if is_instance_valid(hub_controls_checklist):
+		var archive_open := is_instance_valid(_archive) and _archive.visible
+		hub_controls_checklist.set_chrome_allowed(not get_tree().paused and not archive_open)
 	var point := player.position
 	if point.z < _gate.position.z - 0.7 and absf(point.x) < GATE_HALF_WIDTH:
 		if not has_picked_weapon():

@@ -19,6 +19,24 @@ static func of(action: StringName) -> String:
 	return name_of(events[0]) if not events.is_empty() else "?"
 
 
+## Up to `max_count` distinct keyboard/mouse bindings joined with `sep` (e.g. "V / 侧键1").
+static func all_of(action: StringName, max_count := 2, sep := " / ") -> String:
+	if not InputMap.has_action(action):
+		return "?"
+	var names: PackedStringArray = []
+	for event in InputMap.action_get_events(action):
+		if not (event is InputEventKey or event is InputEventMouseButton):
+			continue
+		var label := name_of(event)
+		if label != "?" and not names.has(label):
+			names.append(label)
+			if names.size() >= max_count:
+				break
+	if names.is_empty():
+		return of(action)
+	return sep.join(names)
+
+
 static func name_of(event: InputEvent) -> String:
 	if event is InputEventKey:
 		var key := event as InputEventKey

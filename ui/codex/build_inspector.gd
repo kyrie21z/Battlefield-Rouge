@@ -22,6 +22,9 @@ var _codex: Control
 var _diary: Control
 var _page_buttons: Array[Button] = []
 var _save_hint: Label
+var _quick_ref_footer: PanelContainer
+var _quick_ref_controls_row: HFlowContainer
+var _quick_ref_rewards_row: HFlowContainer
 
 
 func _ready() -> void:
@@ -141,6 +144,8 @@ func _ready() -> void:
 	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(content)
 
+	_build_quick_ref_footer(shell)
+
 	if is_instance_valid(player):
 		player.boons.changed.connect(_request_refresh)
 		player.stats.changed.connect(_request_refresh)
@@ -165,6 +170,7 @@ func try_open() -> bool:
 	get_tree().paused = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	_close_button.text = "返回  ·  %s / ESC" % KeyHint.of("inspect_build")
+	_refresh_quick_ref_footer()
 	if MetaProgression.codex_save_pending:
 		MetaProgression.save()
 	refresh()
@@ -661,3 +667,105 @@ func show_page(index: int) -> void:
 	if opened and visible:
 		var active_page: Control = _build_scroll if _page_index == 0 else (_codex if _page_index == 1 else _diary)
 		CrystalModalMotion.play_tab_reveal(active_page)
+
+
+func _build_quick_ref_footer(shell: VBoxContainer) -> void:
+	_quick_ref_footer = PanelContainer.new()
+	_quick_ref_footer.name = "ControlsQuickRefFooter"
+	var footer_box := CrystalStyle.make_flat_stylebox(
+		Color(0.022, 0.026, 0.036, 0.94), CrystalStyle.MUTED_SLATE_LIP, 0, 26, 10, 0
+	)
+	footer_box.border_width_top = 1
+	footer_box.shadow_size = 0
+	_quick_ref_footer.add_theme_stylebox_override("panel", footer_box)
+	shell.add_child(_quick_ref_footer)
+
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 7)
+	_quick_ref_footer.add_child(col)
+
+	_quick_ref_controls_row = HFlowContainer.new()
+	_quick_ref_controls_row.name = "ControlsQuickRefRow"
+	_quick_ref_controls_row.add_theme_constant_override("h_separation", 10)
+	_quick_ref_controls_row.add_theme_constant_override("v_separation", 6)
+	col.add_child(_quick_ref_controls_row)
+
+	col.add_child(CrystalStyle.make_divider(Color(CrystalStyle.DIVIDER_SLATE, 0.55), 1))
+
+	_quick_ref_rewards_row = HFlowContainer.new()
+	_quick_ref_rewards_row.name = "RewardsQuickRefRow"
+	_quick_ref_rewards_row.add_theme_constant_override("h_separation", 16)
+	_quick_ref_rewards_row.add_theme_constant_override("v_separation", 6)
+	col.add_child(_quick_ref_rewards_row)
+
+	_refresh_quick_ref_footer()
+
+
+func _refresh_quick_ref_footer() -> void:
+	if not is_instance_valid(_quick_ref_controls_row) or not is_instance_valid(_quick_ref_rewards_row):
+		return
+	for child in _quick_ref_controls_row.get_children():
+		_quick_ref_controls_row.remove_child(child)
+		child.queue_free()
+	for child in _quick_ref_rewards_row.get_children():
+		_quick_ref_rewards_row.remove_child(child)
+		child.queue_free()
+
+	var ctrl_tag := CrystalStyle.make_eyebrow("操作速查", CrystalStyle.MUTED_BRONZE, 11)
+	ctrl_tag.custom_minimum_size = Vector2(68, 22)
+	ctrl_tag.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_quick_ref_controls_row.add_child(ctrl_tag)
+
+	for item in OnboardingCatalog.tab_controls_entries():
+		var chip := HBoxContainer.new()
+		chip.add_theme_constant_override("separation", 5)
+		var hl := int(item.get("accent", OnboardingCatalog.Highlight.NONE))
+		var border := CrystalStyle.COLD_SLATE_RIM
+		var label_color := CrystalStyle.TEXT_SECONDARY
+		if hl == OnboardingCatalog.Highlight.SURVIVAL:
+			border = CrystalStyle.MUTED_BRONZE_LIGHT
+			label_color = Color("f0d7a3")
+		elif hl == OnboardingCatalog.Highlight.COMBAT:
+			border = Color("d49a6a")
+			label_color = CrystalStyle.TEXT_PRIMARY
+		elif hl == OnboardingCatalog.Highlight.SKILL:
+			border = CrystalStyle.sin_rim(CrystalStyle.SinKind.SORROW)
+			label_color = CrystalStyle.TEXT_PRIMARY
+
+		var key_pill := PanelContainer.new()
+		var pill_box := CrystalStyle.make_flat_stylebox(CrystalStyle.OBSIDIAN_ELEVATED, border, 1, 6, 1, 2)
+		pill_box.shadow_size = 0
+		key_pill.add_theme_stylebox_override("panel", pill_box)
+		key_pill.add_child(CrystalStyle.make_etched_label(str(item["key"]), 11, CrystalStyle.TEXT_PRIMARY, 800, true, 0))
+		chip.add_child(key_pill)
+		var desc := CrystalStyle.make_etched_label(str(item["label"]), 12, label_color, 700 if hl != OnboardingCatalog.Highlight.NONE else 600, false, 0)
+		desc.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		chip.add_child(desc)
+		_quick_ref_controls_row.add_child(chip)
+
+	var reward_tag := CrystalStyle.make_eyebrow("核心奖励", CrystalStyle.MUTED_BRONZE, 11)
+	reward_tag.custom_minimum_size = Vector2(68, 22)
+	reward_tag.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_quick_ref_rewards_row.add_child(reward_tag)
+
+	for entry in OnboardingCatalog.TAB_REWARD_LEGEND:
+		var r_val := int(entry["reward"])
+		var item_row := HBoxContainer.new()
+		item_row.add_theme_constant_override("separation", 6)
+
+		var icon_rect := TextureRect.new()
+		icon_rect.texture = DoorRewardMarker.icon_for(r_val)
+		icon_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		icon_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		icon_rect.custom_minimum_size = Vector2(18, 18)
+		icon_rect.modulate = DoorRewardMarker.color_for(r_val)
+		item_row.add_child(icon_rect)
+
+		var name_lbl := CrystalStyle.make_etched_label(str(entry["name"]), 12, CrystalStyle.TEXT_PRIMARY, 700, false, 0)
+		name_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		item_row.add_child(name_lbl)
+
+		var sub_lbl := CrystalStyle.make_etched_label("· " + str(entry["subtitle"]), 12, CrystalStyle.TEXT_SECONDARY, 500, false, 0)
+		sub_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		item_row.add_child(sub_lbl)
+		_quick_ref_rewards_row.add_child(item_row)

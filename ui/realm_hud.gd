@@ -53,8 +53,9 @@ var ability_tray: AbilityStatusTray
 const SHOP_COIN_ICON: Texture2D = preload("res://assets/ui/icons/mind_dust.png")
 
 var _exit_hint: Label
-var _exit_hint_style_gate: StyleBoxFlat
-var _exit_hint_style_orb: StyleBoxFlat
+var _exit_hint_slab: ColorRect
+var _exit_hint_style_gate: StyleBox
+var _exit_hint_style_orb: StyleBox
 var _shop_hint_panel: PanelContainer
 var _shop_hint_action: Label
 var _shop_hint_coin: TextureRect
@@ -77,11 +78,14 @@ var _rift_transform_left := 0.0
 var _rift_reject_banner: PanelContainer
 var _rift_reject_label: Label
 var _rift_reject_left := 0.0
-var _exit_hint_style_rift: StyleBoxFlat
-var _exit_hint_style_rift_reject: StyleBoxFlat
+var _exit_hint_style_rift: StyleBox
+var _exit_hint_style_rift_reject: StyleBox
 var hurt_feedback: RealmHurtFeedback
 var room_clear_feedback: RoomClearFeedback
 var combat_feedback: CombatFeedbackLayer
+var controls_checklist: ControlsChecklistHUD
+var crown_hint: CrownHintBanner
+var _onboarding_combat_time := 0.0
 
 
 func _ready() -> void:
@@ -194,6 +198,7 @@ func _ready() -> void:
 	_build_exit_and_death_feedback()
 	_build_panic_banner()
 	_build_lethargy_banner()
+	_build_onboarding_hud()
 	_root.move_child(inspector, _root.get_child_count() - 1)
 	_root.move_child(pause_menu, _root.get_child_count() - 1)
 	stage.wave_spawned.connect(_on_wave_spawned)
@@ -225,6 +230,10 @@ func _ready() -> void:
 		stage.combat_room_cleared.connect(_on_combat_room_cleared)
 	if stage.has_signal("realm_defeated"):
 		stage.realm_defeated.connect(_on_realm_defeated)
+	if stage.has_signal("entry_combat_started"):
+		stage.entry_combat_started.connect(_on_onboarding_combat_started)
+	if not Events.projectile_registered.is_connected(_on_onboarding_projectile_registered):
+		Events.projectile_registered.connect(_on_onboarding_projectile_registered)
 
 
 func _on_combat_room_cleared(_room: RealmStage, payload: Dictionary) -> void:
@@ -499,24 +508,53 @@ func _build_exit_and_death_feedback() -> void:
 	_root.add_child(_wave_notice)
 	_wave_notice.hide()
 
-	_exit_hint_style_gate = CrystalStyle.make_flat_stylebox(CrystalStyle.OBSIDIAN_DEEP, CrystalStyle.MUTED_BRONZE, 1, 18, 10, 2)
-	_exit_hint_style_gate.border_width_left = 4
+	var gate_pad := StyleBoxEmpty.new()
+	gate_pad.content_margin_left = 18
+	gate_pad.content_margin_right = 18
+	gate_pad.content_margin_top = 10
+	gate_pad.content_margin_bottom = 10
+	_exit_hint_style_gate = gate_pad
 
-	_exit_hint_style_orb = CrystalStyle.make_flat_stylebox(CrystalStyle.OBSIDIAN_CARD, CrystalStyle.MUTED_BRONZE_LIGHT, 1, 22, 12, 2)
-	_exit_hint_style_orb.border_width_top = 3
+	var orb_pad := StyleBoxEmpty.new()
+	orb_pad.content_margin_left = 22
+	orb_pad.content_margin_right = 22
+	orb_pad.content_margin_top = 12
+	orb_pad.content_margin_bottom = 12
+	_exit_hint_style_orb = orb_pad
 
 	_exit_hint = CrystalStyle.make_etched_label("", 20, CrystalStyle.TEXT_PRIMARY, 700, false, 1)
 	_exit_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_exit_hint.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_exit_hint.size = Vector2(320, 68)
+	_exit_hint.size = Vector2(360, 94)
 	_exit_hint.add_theme_stylebox_override("normal", _exit_hint_style_gate)
+	_exit_hint_slab = CrystalStyle.attach_crystal_slab(_exit_hint, {
+		"cuts": Vector4(10.0, 4.0, 10.0, 4.0),
+		"bevel_width": 4.2,
+		"shadow_pad": 12.0,
+		"accent": CrystalStyle.MUTED_BRONZE,
+		"use_card_depth": true,
+		"accent_inlay_width": 2.5,
+		"inner_groove_alpha": 0.28,
+	})
 	_root.add_child(_exit_hint)
 	_exit_hint.hide()
 
 	_shop_hint_panel = PanelContainer.new()
 	_shop_hint_panel.name = "ShopPromptPanel"
 	_shop_hint_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_shop_hint_panel.add_theme_stylebox_override("panel", _exit_hint_style_orb)
+	CrystalStyle.attach_crystal_slab(_shop_hint_panel, {
+		"cuts": Vector4(10.0, 4.0, 10.0, 4.0),
+		"bevel_width": 4.2,
+		"shadow_pad": 12.0,
+		"accent": CrystalStyle.MUTED_BRONZE_LIGHT,
+		"use_card_depth": true,
+		"accent_inlay_width": 2.5,
+		"inner_groove_alpha": 0.28,
+		"pad_left": 20.0,
+		"pad_right": 20.0,
+		"pad_top": 10.0,
+		"pad_bottom": 10.0,
+	})
 	var shop_row := HBoxContainer.new()
 	shop_row.name = "ShopPromptRow"
 	shop_row.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -790,6 +828,7 @@ func _update_exit_and_death_feedback() -> void:
 		_exit_hint.size = Vector2(320, 58)
 		_exit_hint.position = Vector2(viewport_size.x * 0.5 - 160.0, viewport_size.y * 0.72)
 		_exit_hint.add_theme_stylebox_override("normal", _exit_hint_style_gate)
+		_set_exit_hint_accent(CrystalStyle.MUTED_BRONZE)
 		_exit_hint.add_theme_font_size_override("font_size", 20)
 		_exit_hint.add_theme_color_override("font_color", CrystalStyle.TEXT_PRIMARY)
 		_exit_hint.text = "[ %s ]  冲刺脱离漩涡" % KeyHint.of("dash")
@@ -800,12 +839,16 @@ func _update_exit_and_death_feedback() -> void:
 	if (focus_kind == InteractFocus.Kind.RIFT_PORTAL or (focus_kind == InteractFocus.Kind.NONE and rift_near)) and is_instance_valid(stage.rift_portal):
 		var portal: RiftPortal = stage.rift_portal
 		var can_enter := portal.can_enter(stage.player)
-		_exit_hint.size = Vector2(540, 84)
-		_exit_hint.position = Vector2(viewport_size.x * 0.5 - 270.0, viewport_size.y * 0.72)
+		var rift_text := portal.prompt_text_for(stage.player)
+		if not portal.consumed and not rift_text.contains("代价"):
+			rift_text += "\n潜意识裂隙 · %s" % OnboardingCatalog.reward_subtitle(DoorRewardMarker.Reward.RIFT)
+		_exit_hint.size = Vector2(560, 96)
+		_exit_hint.position = Vector2(viewport_size.x * 0.5 - 280.0, viewport_size.y * 0.72)
 		_exit_hint.add_theme_stylebox_override("normal", _exit_hint_style_rift if can_enter else _exit_hint_style_rift_reject)
-		_exit_hint.add_theme_font_size_override("font_size", 20)
+		_set_exit_hint_accent(CrystalStyle.RIFT_RIM if can_enter else CrystalStyle.HP_CRIMSON_CORE)
+		_exit_hint.add_theme_font_size_override("font_size", 19)
 		_exit_hint.add_theme_color_override("font_color", Color("f2e6ff") if can_enter else Color("ffd6de"))
-		_exit_hint.text = portal.prompt_text_for(stage.player)
+		_exit_hint.text = rift_text
 		return
 	if stage.shop_room:
 		var pedestal: ShopPedestal = stage.nearest_shop_pedestal() if stage.has_method("nearest_shop_pedestal") else null
@@ -814,7 +857,6 @@ func _update_exit_and_death_feedback() -> void:
 			var affordable := dust >= pedestal.price
 			_exit_hint.hide()
 			if is_instance_valid(_shop_hint_panel):
-				_shop_hint_panel.add_theme_stylebox_override("panel", _exit_hint_style_orb if affordable else _exit_hint_style_gate)
 				var short_detail := "" if pedestal.summary.is_empty() else " · %s" % pedestal.summary
 				if affordable:
 					_shop_hint_action.text = "[ %s ]  %s%s" % [KeyHint.of("interact"), pedestal.title, short_detail]
@@ -853,6 +895,7 @@ func _update_exit_and_death_feedback() -> void:
 			_exit_hint.size = Vector2(540, 92)
 			_exit_hint.position = Vector2(viewport_size.x * 0.5 - 270.0, viewport_size.y * 0.72)
 			_exit_hint.add_theme_stylebox_override("normal", _exit_hint_style_orb)
+			_set_exit_hint_accent(CrystalStyle.MUTED_BRONZE_LIGHT)
 			_exit_hint.add_theme_font_size_override("font_size", 22)
 			_exit_hint.add_theme_color_override("font_color", CrystalStyle.TEXT_PRIMARY)
 			if gain > 0:
@@ -874,78 +917,50 @@ func _update_exit_and_death_feedback() -> void:
 	var focus: Vector3 = orb.global_position + Vector3.UP * 1.85 if orb_pending else door_pos + Vector3.UP * 2.0
 	var target := focus
 	if orb_pending:
-		_exit_hint.size = Vector2(460, 92)
-		_exit_hint.position = Vector2(viewport_size.x * 0.5 - 230.0, viewport_size.y * 0.72)
+		_exit_hint.size = Vector2(500, 100)
+		_exit_hint.position = Vector2(viewport_size.x * 0.5 - 250.0, viewport_size.y * 0.72)
 		_exit_hint.add_theme_stylebox_override("normal", _exit_hint_style_orb)
-		_exit_hint.add_theme_font_size_override("font_size", 24)
+		_set_exit_hint_accent(DoorRewardMarker.color_for(stage.room_reward) if not stage.awaiting_entry_boon and stage.room_reward >= 0 else CrystalStyle.MUTED_BRONZE_LIGHT)
+		_exit_hint.add_theme_font_size_override("font_size", 21)
 		_exit_hint.add_theme_color_override("font_color", CrystalStyle.TEXT_PRIMARY)
 		var orb_distance := stage.player.global_position.distance_to(orb.global_position)
-		if stage.awaiting_entry_boon:
-			if orb_distance <= TalentOrb.INTERACT_RANGE:
-				_exit_hint.text = "[ %s ]  领取初始心智天赋" % KeyHint.of("interact")
-			else:
-				_exit_hint.text = "初始心智天赋  ·  前方 %.0f 米\n上前交互并开启战斗" % orb_distance
-			return
-		var orb_name := "心智天赋"
-		var orb_action := "取回心智天赋"
-		match stage.room_reward:
-			DoorRewardMarker.Reward.RESONANCE:
-				orb_name = "强化果实"
-				orb_action = "开启强化果实"
-			DoorRewardMarker.Reward.VITALITY:
-				orb_name = "意志扩容"
-				orb_action = "汲取意志扩容 (+25 生命)"
-			DoorRewardMarker.Reward.MIND_DUST:
-				orb_name = "思绪尘"
-				orb_action = "收取思绪尘 (+100)"
-			DoorRewardMarker.Reward.PRIDE:
-				orb_name = "皇冠律令"
-				orb_action = "领取皇冠律令"
-			DoorRewardMarker.Reward.RIFT:
-				orb_name = "潜意识裂隙"
-				orb_action = "触碰潜意识裂隙"
-			DoorRewardMarker.Reward.HAMMER:
-				orb_name = "认知重铸锤"
-				orb_action = "领取认知重铸锤"
-		if orb_distance <= TalentOrb.INTERACT_RANGE:
-			_exit_hint.text = "[ %s ]  %s" % [KeyHint.of("interact"), orb_action]
-		else:
-			_exit_hint.text = "%s  ·  前方 %.0f 米\n朝标记方向前进" % [orb_name, orb_distance]
+		_exit_hint.text = OnboardingCatalog.orb_prompt_text(
+			stage.room_reward,
+			stage.awaiting_entry_boon,
+			orb_distance <= TalentOrb.INTERACT_RANGE,
+			orb_distance,
+			KeyHint.of("interact")
+		)
 		return
 
 	var location := camera.unproject_position(target)
 	if camera.is_position_behind(target):
 		var side := 1.0 if camera.global_basis.x.dot(target - camera.global_position) >= 0 else -1.0
 		location = Vector2(viewport_size.x * 0.5 + side * (viewport_size.x * 0.5 - 160), viewport_size.y * 0.5)
-	_exit_hint.size = Vector2(340, 66)
 	_exit_hint.add_theme_stylebox_override("normal", _exit_hint_style_gate)
-	_exit_hint.add_theme_font_size_override("font_size", 20)
+	var door_reward_val := int(door_info.get("reward_type", -1))
+	_set_exit_hint_accent(DoorRewardMarker.color_for(door_reward_val) if door_reward_val >= 0 else CrystalStyle.MUTED_BRONZE)
+	_exit_hint.add_theme_font_size_override("font_size", 19)
 	_exit_hint.add_theme_color_override("font_color", CrystalStyle.TEXT_PRIMARY)
-	_exit_hint.position = Vector2(clampf(location.x - 170, 24, viewport_size.x - 364), clampf(location.y - 72, 96, viewport_size.y - 180))
 	var distance := stage.player.global_position.distance_to(door_pos)
-	var default_name := "首领门扉" if stage.rest_room else "下一关门扉"
-	var gate_name := str(door_info.get("title", default_name))
-	if gate_name.is_empty():
-		gate_name = default_name
 	var door_idx := int(door_info.get("index", -1))
 	var door_focused := focus_kind == InteractFocus.Kind.EXIT_DOOR and int(interact_focus.get("index", -1)) == door_idx
 	var can_reroute: bool = door_idx >= 0 and stage.has_method("can_reroll_exit_door") and stage.can_reroll_exit_door(door_idx)
-	var action_line := ""
-	if door_focused:
-		if can_reroute:
-			action_line = "[ %s ] 进入   ·   [ R ] 改道重掷 (余 %d 枚)" % [KeyHint.of("interact"), stage.door_rerolls_remaining]
-		else:
-			action_line = "[ %s ] 进入" % KeyHint.of("interact")
-	elif distance <= RealmStage.EXIT_INTERACT_RANGE:
-		action_line = "转向门扉按 %s 进入" % KeyHint.of("interact")
-	elif can_reroute:
-		action_line = "靠近按 %s 进入  ·  按 R 改道 (余 %d)" % [KeyHint.of("interact"), stage.door_rerolls_remaining]
-	else:
-		action_line = "朝标记方向前进"
-	var box_w := 430.0 if can_reroute else 340.0
-	_exit_hint.size = Vector2(box_w, 68)
-	_exit_hint.position = Vector2(clampf(location.x - box_w * 0.5, 24, viewport_size.x - box_w - 24), clampf(location.y - 72, 96, viewport_size.y - 180))
-	_exit_hint.text = "%s  ·  %.0f 米\n%s" % [gate_name, distance, action_line]
+	var box_w := 450.0 if can_reroute else 380.0
+	var box_h := 94.0
+	_exit_hint.size = Vector2(box_w, box_h)
+	var min_y := 104.0 if (is_instance_valid(crown_hint) and crown_hint.visible) else 96.0
+	_exit_hint.position = Vector2(clampf(location.x - box_w * 0.5, 24, viewport_size.x - box_w - 24), clampf(location.y - 96, min_y, viewport_size.y - 200))
+	_exit_hint.text = OnboardingCatalog.door_prompt_text(
+		door_info,
+		stage.rest_room,
+		distance,
+		door_focused,
+		distance <= RealmStage.EXIT_INTERACT_RANGE,
+		can_reroute,
+		stage.door_rerolls_remaining,
+		KeyHint.of("interact")
+	)
 
 
 func _label(text_value: String, font_size: int) -> Label:
@@ -988,6 +1003,17 @@ func _process(delta: float) -> void:
 	if is_instance_valid(ability_tray):
 		ability_tray.chrome_allowed = show_chrome
 		ability_tray.sync_visibility()
+	if is_instance_valid(controls_checklist):
+		controls_checklist.set_chrome_allowed(show_chrome and not cinematic_hidden)
+	if is_instance_valid(crown_hint):
+		crown_hint.chrome_allowed = show_chrome and not cinematic_hidden
+		var top_clear := 24.0
+		if (is_instance_valid(_boss_header) and _boss_header.visible) or (is_instance_valid(_rift_curse_bar) and _rift_curse_bar.visible):
+			top_clear = 160.0 if _wave_notice.visible else 116.0
+		elif _wave_notice.visible:
+			top_clear = 160.0
+		crown_hint.set_vertical_clearance(top_clear)
+		crown_hint.advance(delta)
 	if is_instance_valid(_rift_curse_bar):
 		_rift_curse_bar.visible = show_chrome and not _rift_curse_labels.is_empty()
 		var top_y := 112.0 if is_instance_valid(_boss_bar) and _boss_bar.visible else 24.0
@@ -1049,6 +1075,7 @@ func _process(delta: float) -> void:
 		(_stasis.material as ShaderMaterial).set_shader_parameter("amount", _stasis_strength)
 	_update_panic_feedback(delta, player, selecting)
 	_update_lethargy_feedback(player, selecting)
+	_update_onboarding_crown_triggers(delta, player, in_combat_count, selecting)
 	if "unbuffered" in player.health and player.health.get("unbuffered"):
 		vitals.delayed_health = player.health.health
 		vitals._trail.reset(player.health.health)
@@ -1197,6 +1224,11 @@ func _apply_settings() -> void:
 		damage_indicator.reduced_motion = settings.reduced_motion
 	if is_instance_valid(hurt_feedback):
 		hurt_feedback.reduced_motion = settings.reduced_motion
+	if is_instance_valid(controls_checklist):
+		controls_checklist.reduced_motion = settings.reduced_motion
+		controls_checklist.refresh_key_hints()
+	if is_instance_valid(crown_hint):
+		crown_hint.reduced_motion = settings.reduced_motion
 	if is_instance_valid(stage) and is_instance_valid(stage.player):
 		stage.player.reduced_motion = settings.reduced_motion
 
@@ -1223,10 +1255,13 @@ func _refresh_boons() -> void:
 
 
 func _build_rift_hud() -> void:
-	_exit_hint_style_rift = CrystalStyle.make_flat_stylebox(CrystalStyle.OBSIDIAN_DEEP, CrystalStyle.sin_accent(CrystalStyle.SinKind.FEAR), 1, 18, 10, 2)
-	_exit_hint_style_rift.border_width_left = 4
-	_exit_hint_style_rift_reject = CrystalStyle.make_flat_stylebox(CrystalStyle.OBSIDIAN_DEEP, CrystalStyle.HP_CRIMSON_CORE, 1, 18, 10, 2)
-	_exit_hint_style_rift_reject.border_width_left = 4
+	var rift_pad := StyleBoxEmpty.new()
+	rift_pad.content_margin_left = 18
+	rift_pad.content_margin_right = 18
+	rift_pad.content_margin_top = 10
+	rift_pad.content_margin_bottom = 10
+	_exit_hint_style_rift = rift_pad
+	_exit_hint_style_rift_reject = rift_pad
 
 	_rift_curse_bar = VBoxContainer.new()
 	_rift_curse_bar.name = "RiftCurseStatusBar"
@@ -1367,3 +1402,77 @@ func rift_transform_text() -> String:
 
 func rift_reject_text() -> String:
 	return _rift_reject_label.text if is_instance_valid(_rift_reject_label) else ""
+
+
+func _build_onboarding_hud() -> void:
+	OnboardingSession.load_preference()
+	OnboardingSession.sync_run(str(stage.run_seed))
+
+	controls_checklist = ControlsChecklistHUD.new()
+	_root.add_child(controls_checklist)
+	controls_checklist.setup(stage.player, stage, inspector)
+	controls_checklist.set_context_active(OnboardingSession.should_show_in_stage(stage))
+
+	crown_hint = CrownHintBanner.new()
+	_root.add_child(crown_hint)
+
+
+func _on_onboarding_combat_started(_room: RealmStage) -> void:
+	if is_instance_valid(crown_hint):
+		crown_hint.trigger_once("combat_dash", OnboardingCatalog.crown_combat_dash_line())
+
+
+func _on_onboarding_projectile_registered(proj: Node3D) -> void:
+	if not is_instance_valid(stage) or not is_instance_valid(crown_hint) or not is_instance_valid(proj):
+		return
+	if stage.fallen or stage.cleared or stage.awaiting_entry_boon:
+		return
+	var src: Variant = proj.get("source")
+	if src == stage.player:
+		return
+	crown_hint.trigger_once("combat_dash", OnboardingCatalog.crown_combat_dash_line())
+
+
+func _update_onboarding_crown_triggers(delta: float, player: Player, in_combat_count: bool, selecting: bool) -> void:
+	if not is_instance_valid(crown_hint) or not OnboardingSession.tutorial_enabled:
+		return
+	if stage.fallen or stage.transitioning or selecting:
+		return
+
+	var boss_fighting := stage.boss_room and is_instance_valid(stage.boss) and stage.boss.health != null and not stage.boss.health.is_dead()
+	if in_combat_count or boss_fighting:
+		_onboarding_combat_time += delta
+		if _onboarding_combat_time >= 1.2:
+			crown_hint.trigger_once("combat_dash", OnboardingCatalog.crown_combat_dash_line())
+		if OnboardingSession.has_shown_crown_hint("combat_dash") and not OnboardingSession.has_shown_crown_hint("melee_pulse"):
+			var near_enemy := false
+			for enemy: Enemy in stage.enemies:
+				if is_instance_valid(enemy) and enemy.health != null and not enemy.health.is_dead():
+					if player.global_position.distance_to(enemy.global_position) <= 8.0:
+						near_enemy = true
+						break
+			if near_enemy or _onboarding_combat_time >= 6.5:
+				crown_hint.trigger_once("melee_pulse", OnboardingCatalog.crown_melee_pulse_line())
+
+	if is_instance_valid(stage.talent_orb) and stage.orb_pending():
+		if player.global_position.distance_to(stage.talent_orb.global_position) <= 10.5:
+			var hint_key := "reward_entry" if stage.awaiting_entry_boon else ("reward_%d" % stage.room_reward)
+			crown_hint.trigger_once(hint_key, OnboardingCatalog.crown_reward_line(stage.room_reward, stage.awaiting_entry_boon))
+		return
+
+	if stage.exit_ready and stage.has_method("nearest_exit_door_info"):
+		var door_info: Dictionary = stage.nearest_exit_door_info()
+		var reward_val := int(door_info.get("reward_type", -1))
+		var dist := float(door_info.get("distance", INF))
+		if reward_val >= 0 and dist <= 9.5:
+			crown_hint.trigger_once("reward_%d" % reward_val, OnboardingCatalog.crown_reward_line(reward_val, false))
+
+
+func _exit_tree() -> void:
+	if Events.projectile_registered.is_connected(_on_onboarding_projectile_registered):
+		Events.projectile_registered.disconnect(_on_onboarding_projectile_registered)
+
+
+func _set_exit_hint_accent(accent: Color) -> void:
+	if is_instance_valid(_exit_hint_slab):
+		CrystalStyle.update_slab_state(_exit_hint_slab, -1.0, -1.0, accent)

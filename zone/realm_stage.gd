@@ -2825,10 +2825,14 @@ func nearest_exit_door_info() -> Dictionary:
 		var focused_entry := exit_door_entries[focus_door_idx]
 		var focused_node: Node3D = focused_entry.get("node")
 		if is_instance_valid(focused_node) and not bool(focused_entry.get("locked", false)):
+			var focused_data: Dictionary = focused_entry.get("data", {})
 			return {
 				"index": focus_door_idx,
 				"position": focused_node.global_position,
-				"title": _door_display_title(focused_entry.get("data", {})),
+				"title": _door_display_title(focused_data),
+				"reward_type": int(focused_data.get("reward_type", -1)),
+				"room_type": str(focused_data.get("room_type", "combat")),
+				"is_miniboss": bool(focused_data.get("is_miniboss", false)),
 				"distance": player.global_position.distance_to(focused_node.global_position),
 				"focused": true,
 			}
@@ -2849,10 +2853,14 @@ func nearest_exit_door_info() -> Dictionary:
 		best_idx = 0
 	var chosen_entry := exit_door_entries[best_idx]
 	var chosen_node: Node3D = chosen_entry.get("node")
+	var chosen_data: Dictionary = chosen_entry.get("data", {})
 	return {
 		"index": best_idx,
 		"position": chosen_node.global_position if is_instance_valid(chosen_node) else _exit_anchor,
-		"title": _door_display_title(chosen_entry.get("data", {})),
+		"title": _door_display_title(chosen_data),
+		"reward_type": int(chosen_data.get("reward_type", -1)),
+		"room_type": str(chosen_data.get("room_type", "combat")),
+		"is_miniboss": bool(chosen_data.get("is_miniboss", false)),
 		"distance": best_dist,
 		"focused": false,
 	}

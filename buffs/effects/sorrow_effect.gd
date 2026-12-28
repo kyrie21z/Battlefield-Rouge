@@ -203,6 +203,7 @@ func _mount_node() -> Node3D:
 func _ensure_charge_bar() -> void:
 	if is_instance_valid(_charge_bar):
 		return
+	_charge_pips.clear()
 	var mount := _mount_node()
 	if mount == null:
 		return
@@ -237,6 +238,8 @@ func _ensure_charge_bar() -> void:
 
 func _refresh_charge_bar() -> void:
 	for index in _charge_pips.size():
+		if not is_instance_valid(_charge_pips[index]):
+			continue
 		var mat := _charge_pips[index].material_override as StandardMaterial3D
 		if mat != null:
 			var lit := index < _charge

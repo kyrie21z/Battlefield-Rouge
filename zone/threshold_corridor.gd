@@ -121,6 +121,16 @@ func _reconstituted()->void:
 	if is_instance_valid(_end_wall):_end_wall.queue_free()
 	if RunDirector.active:RunDirector.capture_player(player)
 
+## Fast-forwards the corridor walk into the Pride Boss arena for ShowcaseConsole.
+func start_showcase_duel() -> void:
+	reconstituted = true
+	if is_instance_valid(_end_wall):
+		_end_wall.queue_free()
+	if is_instance_valid(player):
+		player.position = Vector3(0.0, 0.1, -39.0)
+	if not duel_started:
+		_start_duel()
+
 func _start_duel()->void:
 	if duel_started:return
 	var path:="res://levels/climax/doppelganger_spawn.gd"

@@ -84,7 +84,7 @@ func setup(owner_manager: BoonManager) -> void:
 
 
 func _active(id: String) -> bool:
-	return manager.has(id) and has_pair(manager, PAIRS[id][0], PAIRS[id][1])
+	return manager.has(id) and (manager.bypass_dual_prereqs or has_pair(manager, PAIRS[id][0], PAIRS[id][1]))
 
 
 func _parameter(id: String, key: String, fallback: float) -> float:

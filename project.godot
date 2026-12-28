@@ -24,6 +24,7 @@ Events="*res://autoload/events.gd"
 RunState="*res://autoload/run_state.gd"
 MetaProgression="*res://autoload/meta_progression.gd"
 RunDirector="*res://autoload/run_director.gd"
+ShowcaseConsole="*res://autoload/showcase_console.gd"
 
 [display]
 

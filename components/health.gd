@@ -69,6 +69,10 @@ var _revival_invulnerable_left := 0.0
 var hurt_invulnerable := false
 var _hurt_grace_left := 0.0
 var parrying := false
+## Runtime showcase overrides (default off; never persisted to formal saves).
+var god_mode := false
+var min_health_floor := 0.0
+var incoming_damage_multiplier := 1.0
 ## Optional component hook: consumes already-scaled damage and returns the rest.
 ## Health retains team filtering, other immunities, hit points and death order.
 var damage_absorber: Callable
@@ -107,6 +111,8 @@ func is_dead() -> bool:
 func apply_damage(amount: float, body_part: Hitbox.BodyPart, source: Node = null, context: Dictionary = {}) -> float:
 	if is_dead():
 		return 0.0
+	if god_mode and not context.get("bypass_god_mode", false):
+		return 0.0
 	if context.get("environmental_fatal", false):
 		return _environmental_fatal(source, context)
 	if context.get("environmental_penalty", false):
@@ -134,6 +140,12 @@ func apply_damage(amount: float, body_part: Hitbox.BodyPart, source: Node = null
 				dealt *= headshot_multiplier
 	elif body_part == Hitbox.BodyPart.LIMB and not context.get("true_damage", false):
 		dealt *= limb_multiplier
+	if not is_equal_approx(incoming_damage_multiplier, 1.0) \
+			and not context.get("bypass_incoming_multiplier", false) \
+			and not context.get("allow_friendly_fire", false):
+		dealt *= maxf(incoming_damage_multiplier, 0.0)
+		if dealt <= 0.0:
+			return 0.0
 
 	var ctx := context.duplicate()
 	ctx.merge({"source": source, "target": get_parent(), "health": self,
@@ -186,11 +198,17 @@ func apply_damage(amount: float, body_part: Hitbox.BodyPart, source: Node = null
 			dealt = clamped_dealt
 			ctx.damage = dealt
 			osp_triggered = true
+	var floor_hp := minf(maxf(min_health_floor, 0.0), max_health)
+	var floor_active: bool = floor_hp > 0.0 and not bool(ctx.get("bypass_min_health_floor", false))
+	if floor_active and dealt > 0.0 and health - dealt < floor_hp:
+		dealt = maxf(health - floor_hp, 0.0)
+		ctx.damage = dealt
+		ctx["min_health_floor_clamped"] = true
 	ctx.dealt = minf(dealt, health)
 	ctx.absorbed = absorbed
 	ctx.resolved_damage = ctx.dealt + absorbed
 	var restored := 0.0
-	if dealt >= health and dealt > 0.0 and lethal_guard.is_valid():
+	if not floor_active and dealt >= health and dealt > 0.0 and lethal_guard.is_valid():
 		restored = clampf(float(lethal_guard.call(ctx)),0.0,max_health)
 		if restored > 0.0:
 			ctx.death_prevented = true
@@ -199,8 +217,8 @@ func apply_damage(amount: float, body_part: Hitbox.BodyPart, source: Node = null
 		_shield_recovery_left = shield_regeneration_delay
 	last_damage_context = ctx
 	# Resolve the overflow before signals can release a counter or reenter Health.
-	if dealt > 0.0:
-		health = maxf(health - dealt, 0.0)
+	if dealt > 0.0 or (floor_active and ctx.get("min_health_floor_clamped", false)):
+		health = maxf(health - dealt, floor_hp if floor_active else 0.0)
 		if restored > 0.0:
 			health = restored
 		elif not is_dead() and not ctx.get("true_damage", false) \
@@ -210,7 +228,7 @@ func apply_damage(amount: float, body_part: Hitbox.BodyPart, source: Node = null
 			if grace > 0.0 and (osp_triggered or (dealt >= HURT_GRACE_MIN_DAMAGE and not HURT_GRACE_EXEMPT_TAGS.has(tag_name))):
 				grant_hurt_grace(grace)
 				ctx["hurt_grace_granted"] = grace
-		damaged.emit(dealt, body_part, source)
+		damaged.emit(maxf(dealt, 0.01) if floor_active and ctx.get("min_health_floor_clamped", false) else dealt, body_part, source)
 		if is_dead():
 			clear_hurt_grace()
 			died.emit(source)
@@ -261,10 +279,15 @@ func heal(amount: float) -> float:
 ## Deals fixed true damage that bypasses shields, absorbers, invulnerability,
 ## and damage multipliers, and can kill the target (e.g. Edict h3 overtime).
 func apply_true_damage(amount: float, source: Node = null, tag: StringName = &"true_damage") -> float:
-	if is_dead() or amount <= 0.0:
+	if is_dead() or amount <= 0.0 or god_mode:
 		return 0.0
-	var dealt := minf(health, maxf(amount, 0.0))
-	if dealt <= 0.0:
+	var scaled_amount := amount * maxf(incoming_damage_multiplier, 0.0) if not is_equal_approx(incoming_damage_multiplier, 1.0) else amount
+	if scaled_amount <= 0.0:
+		return 0.0
+	var floor_hp := minf(maxf(min_health_floor, 0.0), max_health)
+	var max_take := maxf(health - floor_hp, 0.0) if floor_hp > 0.0 else health
+	var dealt := minf(max_take, maxf(scaled_amount, 0.0))
+	if dealt <= 0.0 and floor_hp <= 0.0:
 		return 0.0
 	var ctx := {
 		"source": source,
@@ -300,7 +323,7 @@ func apply_true_damage(amount: float, source: Node = null, tag: StringName = &"t
 ## absorbers, invulnerability, and damage-taken multipliers, while leaving at least
 ## `min_remaining` HP so entry can never kill the player.
 func apply_rift_cost(amount: float, min_remaining: float = 1.0) -> float:
-	if is_dead() or amount <= 0.0:
+	if is_dead() or amount <= 0.0 or god_mode:
 		return 0.0
 	var floor_hp := clampf(min_remaining, 0.0, max_health)
 	var target_hp := maxf(floor_hp, health - amount)
@@ -344,8 +367,13 @@ func _environmental_fatal(source: Node, context: Dictionary) -> float:
 ## A fixed environmental HP cost bypasses combat shields and temporary immunity.
 ## Fatal boundaries still use all remaining HP; recoverable falls use a fixed cost.
 func _environmental_hit(amount: float, source: Node, context: Dictionary) -> float:
-	var dealt := minf(health, maxf(amount, 0.0))
-	if dealt <= 0.0:
+	if god_mode and not context.get("bypass_god_mode", false):
+		return 0.0
+	var floor_hp := minf(maxf(min_health_floor, 0.0), max_health)
+	var floor_active: bool = floor_hp > 0.0 and not bool(context.get("bypass_min_health_floor", false))
+	var max_take := maxf(health - floor_hp, 0.0) if floor_active else health
+	var dealt := minf(max_take, maxf(amount, 0.0))
+	if dealt <= 0.0 and not floor_active:
 		return 0.0
 	var ctx := context.duplicate()
 	var env_tag: StringName = context.get("tag", &"abyss")

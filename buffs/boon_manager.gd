@@ -250,6 +250,7 @@ var _boss_cc: Dictionary = {}
 var _shield_left := 0.0
 var _feedback: Array[Node3D] = []
 var _active := true
+var bypass_dual_prereqs := false
 var rift: RiftManager = RiftManager.new()
 var _mirror_bonuses: Dictionary = {}
 var _keepsake_bonuses: Dictionary = {}

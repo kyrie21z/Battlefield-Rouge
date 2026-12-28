@@ -19,7 +19,9 @@ var _open: bool = false
 var _was_paused: bool = false
 var _prev_mouse_mode: Input.MouseMode = Input.MOUSE_MODE_CAPTURED
 var _teleporting: bool = false
+var _applying_config: bool = false
 var _last_scene_id: int = 0
+var _bound_player: Player
 
 
 func _ready() -> void:
@@ -38,9 +40,11 @@ func _ready() -> void:
 	var tree := get_tree()
 	if tree != null:
 		tree.node_added.connect(_on_tree_node_added)
+	_ensure_top_input_order.call_deferred()
 
 
 func _exit_tree() -> void:
+	_unbind_live_player()
 	var tree := get_tree()
 	if tree != null and tree.node_added.is_connected(_on_tree_node_added):
 		tree.node_added.disconnect(_on_tree_node_added)
@@ -50,7 +54,58 @@ func _exit_tree() -> void:
 			tree.paused = _was_paused
 		Input.mouse_mode = _prev_mouse_mode
 	Engine.time_scale = 1.0
-	MetaProgression.showcase_no_persist = false
+	MetaProgression.set_showcase_sandbox(false)
+
+
+func _ensure_top_input_order() -> void:
+	var tree := get_tree()
+	if tree == null or not is_instance_valid(tree.root):
+		return
+	var root := tree.root
+	if get_parent() == root and get_index() != root.get_child_count() - 1:
+		root.move_child(self, root.get_child_count() - 1)
+
+
+func _bind_live_player(player: Player) -> void:
+	if _bound_player == player:
+		return
+	_unbind_live_player()
+	if not is_instance_valid(player):
+		return
+	_bound_player = player
+	if player.boons != null and not player.boons.changed.is_connected(_on_live_player_build_changed):
+		player.boons.changed.connect(_on_live_player_build_changed)
+	if not player.weapon_equipped.is_connected(_on_live_player_weapon_equipped):
+		player.weapon_equipped.connect(_on_live_player_weapon_equipped)
+	if is_instance_valid(player.weapon) and not player.weapon.hammers_changed.is_connected(_on_live_player_hammers_changed):
+		player.weapon.hammers_changed.connect(_on_live_player_hammers_changed)
+
+
+func _unbind_live_player() -> void:
+	if is_instance_valid(_bound_player):
+		if _bound_player.boons != null and _bound_player.boons.changed.is_connected(_on_live_player_build_changed):
+			_bound_player.boons.changed.disconnect(_on_live_player_build_changed)
+		if _bound_player.weapon_equipped.is_connected(_on_live_player_weapon_equipped):
+			_bound_player.weapon_equipped.disconnect(_on_live_player_weapon_equipped)
+		if is_instance_valid(_bound_player.weapon) and _bound_player.weapon.hammers_changed.is_connected(_on_live_player_hammers_changed):
+			_bound_player.weapon.hammers_changed.disconnect(_on_live_player_hammers_changed)
+	_bound_player = null
+
+
+func _on_live_player_weapon_equipped(_wid: String, _lv: int, _aid: String, _arank: int) -> void:
+	_on_live_player_build_changed()
+
+
+func _on_live_player_hammers_changed(_hammers: Array) -> void:
+	_on_live_player_build_changed()
+
+
+func _on_live_player_build_changed() -> void:
+	if _applying_config or _teleporting or not config.active:
+		return
+	var tree := get_tree()
+	if tree != null:
+		ShowcaseRuntime.sync_from_live(tree, config)
 
 
 func _input(event: InputEvent) -> void:
@@ -70,26 +125,41 @@ func _input(event: InputEvent) -> void:
 		toggle()
 		get_viewport().set_input_as_handled()
 		return
-	if _open and code == KEY_ESCAPE:
-		close()
-		get_viewport().set_input_as_handled()
+	if _open:
+		if code == KEY_ESCAPE:
+			close()
+			get_viewport().set_input_as_handled()
+			return
+		# Block underlying modal hotkeys (Tab/F3/F8/Pause) while ShowcaseConsole is open.
+		if not (_ui != null and _ui.has_text_input_focus()):
+			if event.is_action_pressed("inspect_build") \
+					or event.is_action_pressed("pause") \
+					or event.is_action_pressed("toggle_debug") \
+					or code == KEY_F8:
+				get_viewport().set_input_as_handled()
 
 
 func _process(_delta: float) -> void:
 	var tree := get_tree()
-	if tree == null or not config.active:
+	if tree == null:
 		return
+	var cur := tree.current_scene
+	if is_instance_valid(cur):
+		var cur_id := cur.get_instance_id()
+		if cur_id != _last_scene_id:
+			_last_scene_id = cur_id
+			_ensure_top_input_order()
+			if config.active and not _teleporting:
+				_reapply_after_scene_entry.call_deferred(cur_id)
+	if not config.active:
+		return
+	var live_player := ShowcaseRuntime.find_player(tree)
+	if live_player != null and live_player != _bound_player:
+		_bind_live_player(live_player)
 	if not tree.paused and not _open:
 		ShowcaseRuntime.apply_zero_cooldowns_tick(tree, config)
 		if not HitStop.is_active() and not is_equal_approx(Engine.time_scale, config.time_scale):
 			ShowcaseRuntime.apply_time_scale(config)
-	# Detect external scene changes (e.g. door transitions) and re-apply showcase state.
-	var cur := tree.current_scene
-	if is_instance_valid(cur):
-		var cur_id := cur.get_instance_id()
-		if cur_id != _last_scene_id and not _teleporting:
-			_last_scene_id = cur_id
-			_reapply_after_scene_entry.call_deferred(cur_id)
 
 
 func _on_tree_node_added(node: Node) -> void:
@@ -115,7 +185,11 @@ func _reapply_after_scene_entry(expected_scene_id: int) -> void:
 		return
 	if tree.current_scene.get_instance_id() != expected_scene_id:
 		return
+	_ensure_top_input_order()
+	_applying_config = true
 	ShowcaseRuntime.apply_all(tree, config)
+	_applying_config = false
+	_bind_live_player(ShowcaseRuntime.find_player(tree))
 
 
 func is_open() -> bool:
@@ -135,7 +209,12 @@ func open() -> void:
 	var tree := get_tree()
 	if tree == null:
 		return
-	if not config.active:
+	_ensure_top_input_order()
+	var live_player := ShowcaseRuntime.find_player(tree)
+	if live_player != null:
+		ShowcaseRuntime.sync_from_live(tree, config)
+		_bind_live_player(live_player)
+	elif not config.active:
 		ShowcaseRuntime.sync_from_live(tree, config)
 	_was_paused = tree.paused
 	_prev_mouse_mode = Input.mouse_mode
@@ -182,12 +261,15 @@ func get_ui() -> ShowcaseConsoleUI:
 
 func _activate_and_apply(apply_fn: Callable, toast := "") -> void:
 	config.active = true
-	MetaProgression.showcase_no_persist = true
+	MetaProgression.set_showcase_sandbox(true)
 	var tree := get_tree()
 	if is_instance_valid(tree.current_scene):
 		_last_scene_id = tree.current_scene.get_instance_id()
 	config.sanitize()
+	_applying_config = true
 	apply_fn.call()
+	_applying_config = false
+	_bind_live_player(ShowcaseRuntime.find_player(tree))
 	_refresh_ui(toast)
 	config_changed.emit()
 
@@ -462,7 +544,7 @@ func set_enemies_frozen(frozen: bool) -> void:
 
 func clear_enemies() -> int:
 	config.active = true
-	MetaProgression.showcase_no_persist = true
+	MetaProgression.set_showcase_sandbox(true)
 	var killed := ShowcaseRuntime.clear_living_enemies(get_tree())
 	_refresh_ui("已清空场上 %d 名存活敌人" % killed)
 	return killed
@@ -470,7 +552,7 @@ func clear_enemies() -> int:
 
 func spawn_test_enemy() -> bool:
 	config.active = true
-	MetaProgression.showcase_no_persist = true
+	MetaProgression.set_showcase_sandbox(true)
 	var ok := ShowcaseRuntime.spawn_test_enemy(get_tree(), config)
 	_refresh_ui("已刷出 1 名测试敌" if ok else "当前场景不支持刷怪")
 	return ok
@@ -478,7 +560,7 @@ func spawn_test_enemy() -> bool:
 
 func spawn_extra_wave() -> int:
 	config.active = true
-	MetaProgression.showcase_no_persist = true
+	MetaProgression.set_showcase_sandbox(true)
 	var n := ShowcaseRuntime.spawn_extra_wave(get_tree(), config)
 	_refresh_ui("已补刷 1 波（共 %d 名敌人）" % n if n > 0 else "当前场景不支持补刷波次")
 	return n
@@ -569,12 +651,12 @@ func refill_ammo_and_charges() -> bool:
 # Tab 5: Cross-Stage Teleport (Full Loadout & Tuning Preservation)
 # ---------------------------------------------------------------------------
 func teleport_to_stage(scene_path: String, is_pride_boss := false) -> void:
-	if scene_path.is_empty() or not ResourceLoader.exists(scene_path):
-		_refresh_ui("目标关卡不存在：" + scene_path)
+	if not ShowcaseConfig.is_known_stage_path(scene_path) or not ResourceLoader.exists(scene_path):
+		_refresh_ui("目标关卡不在白名单或不存在：" + scene_path)
 		return
 	config.active = true
 	config.stage_path = scene_path
-	MetaProgression.showcase_no_persist = true
+	MetaProgression.set_showcase_sandbox(true)
 	_teleporting = true
 	if _open:
 		close(true)
@@ -597,13 +679,17 @@ func _do_teleport(scene_path: String, is_pride_boss: bool) -> void:
 	# Wait for the new scene's _ready() and initial spawns to settle.
 	await tree.process_frame
 	await tree.process_frame
+	_ensure_top_input_order()
 	var cur := tree.current_scene
 	if is_instance_valid(cur):
 		_last_scene_id = cur.get_instance_id()
 		if is_pride_boss and cur.has_method("start_showcase_duel"):
 			cur.call("start_showcase_duel")
 			await tree.process_frame
+	_applying_config = true
 	ShowcaseRuntime.apply_all(tree, config)
+	_applying_config = false
+	_bind_live_player(ShowcaseRuntime.find_player(tree))
 	if DisplayServer.get_name() != "headless":
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	_teleporting = false
@@ -645,12 +731,15 @@ func load_named_preset(preset_name: String, enter_stage := false) -> bool:
 		return false
 	config = loaded
 	config.active = true
-	MetaProgression.showcase_no_persist = true
+	MetaProgression.set_showcase_sandbox(true)
 	if enter_stage and not config.stage_path.is_empty():
 		var entry := ShowcaseConfig.stage_entry_for_path(config.stage_path)
 		teleport_to_stage(config.stage_path, bool(entry.get("is_pride_boss", false)))
 		return true
+	_applying_config = true
 	ShowcaseRuntime.apply_all(get_tree(), config)
+	_applying_config = false
+	_bind_live_player(ShowcaseRuntime.find_player(get_tree()))
 	_refresh_ui("已套用方案「%s」全部配装与调参" % preset_name)
 	config_changed.emit()
 	return true
@@ -676,12 +765,15 @@ func import_config_json(json_text: String, enter_stage := false) -> Dictionary:
 		return res
 	config = res["config"] as ShowcaseConfig
 	config.active = true
-	MetaProgression.showcase_no_persist = true
+	MetaProgression.set_showcase_sandbox(true)
 	if enter_stage and not config.stage_path.is_empty():
 		var entry := ShowcaseConfig.stage_entry_for_path(config.stage_path)
 		teleport_to_stage(config.stage_path, bool(entry.get("is_pride_boss", false)))
 	else:
+		_applying_config = true
 		ShowcaseRuntime.apply_all(get_tree(), config)
+		_applying_config = false
+		_bind_live_player(ShowcaseRuntime.find_player(get_tree()))
 		_refresh_ui("已导入 JSON 方案并实时套用")
 	config_changed.emit()
 	return res
@@ -700,10 +792,11 @@ func import_config_from_clipboard(enter_stage := false) -> Dictionary:
 
 
 func reset_all_overrides() -> void:
+	_unbind_live_player()
 	config = ShowcaseConfig.new()
 	config.active = false
 	Engine.time_scale = 1.0
-	MetaProgression.showcase_no_persist = false
+	MetaProgression.set_showcase_sandbox(false)
 	var tree := get_tree()
 	if tree != null:
 		ShowcaseRuntime.apply_enemies(tree, config)

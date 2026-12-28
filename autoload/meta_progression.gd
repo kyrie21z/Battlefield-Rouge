@@ -212,6 +212,24 @@ var _bound_player: WeakRef
 var _read_only := false
 ## When true (e.g. ShowcaseConsole active), formal 3-slot saves never write to disk.
 var showcase_no_persist := false
+var _showcase_snapshot: Dictionary = {}
+var _showcase_active_slot: int = MetaSaveSlots.DEFAULT_SLOT
+
+
+func set_showcase_sandbox(enabled: bool) -> void:
+	if enabled == showcase_no_persist:
+		return
+	if enabled:
+		_showcase_snapshot = _payload().duplicate(true)
+		_showcase_active_slot = active_slot
+		showcase_no_persist = true
+	else:
+		active_slot = _showcase_active_slot
+		if not _showcase_snapshot.is_empty():
+			_restore(_showcase_snapshot)
+			_showcase_snapshot = {}
+		showcase_no_persist = false
+		changed.emit()
 var history := {"run_count":0,"last_depth":0,"death_cause":""}
 var discovered_boons: Array[String] = []
 var visited_realms: Array[int] = []
@@ -2495,6 +2513,8 @@ func load_save() -> bool:
 	return true
 
 func _write_payload_to_path(path: String, payload: Dictionary) -> bool:
+	if showcase_no_persist:
+		return true
 	var absolute := ProjectSettings.globalize_path(path)
 	if DirAccess.make_dir_recursive_absolute(absolute.get_base_dir())!=OK:
 		last_error = "无法创建存档目录"

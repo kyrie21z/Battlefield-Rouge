@@ -246,7 +246,29 @@ static func is_known_stage_path(path: String) -> bool:
 	for entry in STAGE_ENTRIES:
 		if str(entry.get("path", "")) == path:
 			return true
-	return ResourceLoader.exists(path)
+	return false
+
+
+static func _as_int(val: Variant, fallback: int) -> int:
+	if val is int:
+		return int(val)
+	if val is float and is_finite(float(val)):
+		return int(roundf(float(val)))
+	return fallback
+
+
+static func _as_float(val: Variant, fallback: float) -> float:
+	if (val is int or val is float) and is_finite(float(val)):
+		return float(val)
+	return fallback
+
+
+static func _as_bool(val: Variant, fallback: bool) -> bool:
+	return bool(val) if val is bool else fallback
+
+
+static func _as_str(val: Variant, fallback: String) -> String:
+	return str(val) if val is String else fallback
 
 
 static func boon_by_id(boon_id: String) -> BoonData:
@@ -408,14 +430,14 @@ func sanitize() -> void:
 		if not (raw is Dictionary):
 			continue
 		var entry := raw as Dictionary
-		var bid := str(entry.get("id", "")).strip_edges()
+		var bid := _as_str(entry.get("id", ""), "").strip_edges()
 		if bid.is_empty() or seen_ids.has(bid):
 			continue
 		var card := boon_by_id(bid)
 		if card == null:
 			continue
-		var lv := clampi(int(entry.get("level", 1)), 1, 5)
-		var rarity := clamped_rarity_for_card(card, int(entry.get("rarity", int(card.rarity))))
+		var lv := clampi(_as_int(entry.get("level", 1), 1), 1, 5)
+		var rarity := clamped_rarity_for_card(card, _as_int(entry.get("rarity", int(card.rarity)), int(card.rarity)))
 		if card.core and BoonData.CORE_SLOTS.has(card.slot):
 			if core_slot_owner.has(card.slot):
 				var prev_idx: int = int(core_slot_owner[card.slot])
@@ -544,29 +566,30 @@ static func from_dict(raw: Variant) -> ShowcaseConfig:
 		return cfg
 	var d := raw as Dictionary
 	if d.has("stage_path"):
-		cfg.stage_path = str(d.get("stage_path", cfg.stage_path))
+		cfg.stage_path = _as_str(d.get("stage_path"), cfg.stage_path)
 	if d.has("weapon_id"):
-		cfg.weapon_id = normalize_weapon_id(str(d.get("weapon_id", cfg.weapon_id)))
+		cfg.weapon_id = normalize_weapon_id(_as_str(d.get("weapon_id"), cfg.weapon_id))
 	if d.has("weapon_level"):
-		cfg.weapon_level = int(d.get("weapon_level", cfg.weapon_level))
+		cfg.weapon_level = _as_int(d.get("weapon_level"), cfg.weapon_level)
 	if d.has("aspect_id"):
-		cfg.aspect_id = str(d.get("aspect_id", cfg.aspect_id))
+		cfg.aspect_id = _as_str(d.get("aspect_id"), cfg.aspect_id)
 	if d.has("aspect_rank"):
-		cfg.aspect_rank = int(d.get("aspect_rank", cfg.aspect_rank))
+		cfg.aspect_rank = _as_int(d.get("aspect_rank"), cfg.aspect_rank)
 	if d.has("unrestricted_hammers"):
-		cfg.unrestricted_hammers = bool(d.get("unrestricted_hammers", false))
+		cfg.unrestricted_hammers = _as_bool(d.get("unrestricted_hammers"), false)
 	var raw_hammers: Variant = d.get("hammers", [])
 	if raw_hammers is Array:
 		var h_list: Array[String] = []
 		for item in raw_hammers:
-			h_list.append(str(item))
+			if item is String:
+				h_list.append(str(item))
 		cfg.hammers = h_list
 	if d.has("melee_id"):
-		cfg.melee_id = str(d.get("melee_id", cfg.melee_id))
+		cfg.melee_id = _as_str(d.get("melee_id"), cfg.melee_id)
 	if d.has("keepsake_id"):
-		cfg.keepsake_id = str(d.get("keepsake_id", cfg.keepsake_id))
+		cfg.keepsake_id = _as_str(d.get("keepsake_id"), cfg.keepsake_id)
 	if d.has("keepsake_rank"):
-		cfg.keepsake_rank = int(d.get("keepsake_rank", cfg.keepsake_rank))
+		cfg.keepsake_rank = _as_int(d.get("keepsake_rank"), cfg.keepsake_rank)
 	var raw_boons: Variant = d.get("boons", [])
 	if raw_boons is Array:
 		var b_list: Array[Dictionary] = []
@@ -575,27 +598,27 @@ static func from_dict(raw: Variant) -> ShowcaseConfig:
 				b_list.append((item as Dictionary).duplicate())
 		cfg.boons = b_list
 	if d.has("enemy_hp_mult"):
-		cfg.enemy_hp_mult = float(d.get("enemy_hp_mult", 1.0))
+		cfg.enemy_hp_mult = _as_float(d.get("enemy_hp_mult"), 1.0)
 	if d.has("enemy_damage_mult"):
-		cfg.enemy_damage_mult = float(d.get("enemy_damage_mult", 1.0))
+		cfg.enemy_damage_mult = _as_float(d.get("enemy_damage_mult"), 1.0)
 	if d.has("enemy_speed_mult"):
-		cfg.enemy_speed_mult = float(d.get("enemy_speed_mult", 1.0))
+		cfg.enemy_speed_mult = _as_float(d.get("enemy_speed_mult"), 1.0)
 	if d.has("enemies_frozen"):
-		cfg.enemies_frozen = bool(d.get("enemies_frozen", false))
+		cfg.enemies_frozen = _as_bool(d.get("enemies_frozen"), false)
 	if d.has("god_mode"):
-		cfg.god_mode = bool(d.get("god_mode", false))
+		cfg.god_mode = _as_bool(d.get("god_mode"), false)
 	if d.has("lock_one_hp"):
-		cfg.lock_one_hp = bool(d.get("lock_one_hp", false))
+		cfg.lock_one_hp = _as_bool(d.get("lock_one_hp"), false)
 	if d.has("infinite_ammo_zero_heat"):
-		cfg.infinite_ammo_zero_heat = bool(d.get("infinite_ammo_zero_heat", false))
+		cfg.infinite_ammo_zero_heat = _as_bool(d.get("infinite_ammo_zero_heat"), false)
 	if d.has("zero_cooldowns"):
-		cfg.zero_cooldowns = bool(d.get("zero_cooldowns", false))
+		cfg.zero_cooldowns = _as_bool(d.get("zero_cooldowns"), false)
 	if d.has("hide_hud"):
-		cfg.hide_hud = bool(d.get("hide_hud", false))
+		cfg.hide_hud = _as_bool(d.get("hide_hud"), false)
 	if d.has("player_damage_mult"):
-		cfg.player_damage_mult = float(d.get("player_damage_mult", 1.0))
+		cfg.player_damage_mult = _as_float(d.get("player_damage_mult"), 1.0)
 	if d.has("time_scale"):
-		cfg.time_scale = float(d.get("time_scale", 1.0))
+		cfg.time_scale = _as_float(d.get("time_scale"), 1.0)
 	cfg.sanitize()
 	return cfg
 

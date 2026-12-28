@@ -41,12 +41,15 @@ func _run() -> void:
 	MetaProgression.slot_root_dir = _test_meta_root
 	MetaProgression.active_slot = MetaSaveSlots.SLOT_FRESH
 	MetaProgression.load_save()
+	MetaProgression.save()
 	var meta_before := _snapshot_meta_state()
 
 	_test_keybindings_and_ui_layout()
 	await _test_open_close_pause_and_mouse()
+	await _test_modal_stack_input_and_no_softlock()
 	await _test_weapons_aspects_hammers_keepsakes()
 	await _test_boons_and_builtin_presets()
+	await _test_live_inrun_boon_not_wiped_by_assist()
 	await _test_enemy_scaling_and_player_assists()
 	await _test_cross_stage_teleport_preservation()
 	_test_preset_persistence_and_json_roundtrip()
@@ -156,6 +159,51 @@ func _test_open_close_pause_and_mouse() -> void:
 	get_tree().paused = false
 
 
+func _test_modal_stack_input_and_no_softlock() -> void:
+	print("== 2b. Real Viewport.push_input over PauseMenu & BuildInspector (P1-1 regression)")
+	var stage := ShowcaseRuntime.find_realm_stage(get_tree())
+	_check("RealmStage HUD available for modal stack test", stage != null and is_instance_valid(stage.hud))
+	if stage == null or not is_instance_valid(stage.hud):
+		return
+
+	# Path A: PauseMenu open -> F10 opens ShowcaseConsole, ESC closes ShowcaseConsole only.
+	var pause_menu: PauseMenu = stage.hud.get("pause_menu") as PauseMenu
+	if pause_menu != null:
+		PauseMenu.allow_headless = true
+		var opened_pause := pause_menu.try_open()
+		await _frames(1)
+		_check("PauseMenu opened for overlap check", opened_pause and pause_menu.is_open())
+		get_tree().root.push_input(_key_event(KEY_F10))
+		await _frames(1)
+		_check("F10 opens ShowcaseConsole while PauseMenu is open", ShowcaseConsole.is_open())
+		get_tree().root.push_input(_key_event(KEY_ESCAPE))
+		await _frames(1)
+		_check("ESC closes ShowcaseConsole without closing PauseMenu",
+			not ShowcaseConsole.is_open() and pause_menu.is_open() and get_tree().paused)
+		pause_menu.close(true)
+		await _frames(1)
+		PauseMenu.allow_headless = false
+		_check("closing PauseMenu unpauses cleanly", not get_tree().paused)
+
+	# Path B: BuildInspector open -> F10 opens ShowcaseConsole, ESC closes ShowcaseConsole only (no soft-lock).
+	var inspector: BuildInspector = stage.hud.get("inspector") as BuildInspector
+	if inspector != null:
+		inspector.try_open()
+		await _frames(1)
+		_check("BuildInspector opened for overlap check", inspector.opened and get_tree().paused)
+		get_tree().root.push_input(_key_event(KEY_F10))
+		await _frames(1)
+		_check("F10 opens ShowcaseConsole over BuildInspector", ShowcaseConsole.is_open())
+		get_tree().root.push_input(_key_event(KEY_ESCAPE))
+		await _frames(1)
+		_check("ESC closes ShowcaseConsole without closing underlying BuildInspector",
+			not ShowcaseConsole.is_open() and inspector.opened and get_tree().paused)
+		inspector.close(true)
+		await _frames(1)
+		_check("closing BuildInspector leaves tree unpaused (no soft-lock)",
+			not inspector.opened and not get_tree().paused)
+
+
 func _test_weapons_aspects_hammers_keepsakes() -> void:
 	print("== 3. Live hot-swap: 5 weapons, Lv1-5, aspects, hammers & keepsakes")
 	var player := ShowcaseRuntime.find_player(get_tree())
@@ -201,10 +249,22 @@ func _test_weapons_aspects_hammers_keepsakes() -> void:
 		and player.get_active_hammers().size() == 4)
 	ShowcaseConsole.set_unrestricted_hammers(false)
 
-	# Keepsake live swap (memory only)
+	# Keepsake live swap (memory only) + rank & flawless_pebble bonus keys (P1-3 regression)
+	var stage := ShowcaseRuntime.find_realm_stage(get_tree())
 	ShowcaseConsole.set_keepsake("fear_monocle")
 	ShowcaseConsole.set_keepsake_rank(3)
 	_check("keepsake switched in memory to fear_monocle", RunDirector.run_keepsake_id == "fear_monocle")
+	_check("fear_monocle 3★ updates stage.keepsake_sin_rare_bonus[FEAR] to 0.20",
+		stage != null and is_equal_approx(float(stage.keepsake_sin_rare_bonus.get(BoonData.Sin.FEAR, 0.0)),
+			KeepsakeCatalog.rare_epic_bonus("fear_monocle", 3)))
+	var prev_stacks := RunDirector.flawless_pebble_stacks
+	RunDirector.flawless_pebble_stacks = 2
+	ShowcaseConsole.set_keepsake("flawless_pebble")
+	ShowcaseConsole.set_keepsake_rank(3)
+	var kb := player.boons.keepsake_bonuses()
+	_check("flawless_pebble sets BoonManager flawless_damage_bonus & flawless_speed_bonus keys",
+		float(kb.get("flawless_damage_bonus", 0.0)) > 0.0 and float(kb.get("flawless_speed_bonus", 0.0)) > 0.0)
+	RunDirector.flawless_pebble_stacks = prev_stacks
 
 
 func _test_boons_and_builtin_presets() -> void:
@@ -258,6 +318,25 @@ func _test_boons_and_builtin_presets() -> void:
 		and player.boons.has("dual_frozen_paranoia")
 		and player.boons.has("pride_gun_pulse")
 		and player.boons.has("pride_gun_blade"))
+
+
+func _test_live_inrun_boon_not_wiped_by_assist() -> void:
+	print("== 4b. Single assist toggle preserves in-run acquired boons (P1-2 regression)")
+	var player := ShowcaseRuntime.find_player(get_tree())
+	if player == null:
+		return
+	ShowcaseConsole.clear_boons()
+	ShowcaseConsole.set_god_mode(true)
+	# Simulate player picking up a boon from a normal room pedestal after enabling God Mode.
+	var wrath_card := ShowcaseConfig.boon_by_id("wrath_gun_cannon")
+	player.boons.equip(wrath_card)
+	await _frames(1)
+	ShowcaseConsole.open()
+	ShowcaseConsole.toggle_boon("sorrow_blade_tide")
+	ShowcaseConsole.close()
+	_check("in-run acquired boon survives reopening console & toggling another boon",
+		player.boons.has("wrath_gun_cannon") and player.boons.has("sorrow_blade_tide"))
+	ShowcaseConsole.set_god_mode(false)
 
 
 func _test_enemy_scaling_and_player_assists() -> void:
@@ -458,6 +537,23 @@ func _test_preset_persistence_and_json_roundtrip() -> void:
 	var bad_res := ShowcaseConfig.from_json("{not valid json")
 	_check("invalid JSON rejected gracefully", not bool(bad_res.get("ok", true)))
 
+	# Null / non-scalar JSON fields & arbitrary stage_path boundary safety (P0-2 regression)
+	var null_res := ShowcaseConfig.from_json('{"weapon_id":"rifle","weapon_level":null,"enemy_hp_mult":{},"boons":[{"id":"wrath_gun_cannon","level":null,"rarity":[]}]}')
+	_check("null/non-scalar JSON fields deserialize safely without crash",
+		bool(null_res.get("ok", false))
+		and null_res["config"] is ShowcaseConfig
+		and (null_res["config"] as ShowcaseConfig).weapon_id == "rifle"
+		and (null_res["config"] as ShowcaseConfig).weapon_level == 1
+		and is_equal_approx((null_res["config"] as ShowcaseConfig).enemy_hp_mult, 1.0))
+	_check("non-stage test scene rejected by stage allowlist",
+		not ShowcaseConfig.is_known_stage_path("res://tests/showcase_console_test.tscn"))
+	_check("non-scene .tres resource rejected by stage allowlist",
+		not ShowcaseConfig.is_known_stage_path("res://weapons/obsidian_pistol/obsidian_pistol.tres"))
+	var bad_stage_res := ShowcaseConfig.from_json('{"weapon_id":"rifle","stage_path":"res://tests/showcase_console_test.tscn"}')
+	_check("disallowed stage_path falls back to default safe stage",
+		bool(bad_stage_res.get("ok", false))
+		and (bad_stage_res["config"] as ShowcaseConfig).stage_path == "res://maps/realms/wrath_1.tscn")
+
 	# Load named preset back from disk and delete it
 	ShowcaseConsole.apply_builtin_preset("wrath_gatling")
 	var loaded_ok := ShowcaseConsole.load_named_preset("恐惧喷子路演方案", false)
@@ -468,11 +564,27 @@ func _test_preset_persistence_and_json_roundtrip() -> void:
 
 
 func _test_formal_save_slots_untouched(before: Dictionary) -> void:
-	print("== 8. Formal 3-slot MetaSaveSlots isolation verification")
+	print("== 8. Formal 3-slot MetaSaveSlots isolation & rollback verification (P0-1 regression)")
+	# Attempt direct slot switch, reset, and memory mutation while sandbox is active,
+	# then exit sandbox and call save() — formal slots must remain untouched.
+	var before_shards := MetaProgression.will_shards
+	ShowcaseConsole.set_god_mode(true)
+	MetaProgression.select_slot(MetaSaveSlots.SLOT_MID)
+	MetaProgression.reset_slot_to_preset(MetaSaveSlots.SLOT_FRESH)
+	MetaProgression.will_shards += 99999
+	MetaProgression.equip_weapon("laser")
+	var mid_files: Dictionary = _snapshot_meta_state()["files"] as Dictionary
+	_check("select_slot & reset_slot_to_preset write zero disk files during showcase sandbox",
+		JSON.stringify(mid_files) == JSON.stringify(before["files"]))
+
+	ShowcaseConsole.reset_all_overrides()
+	_check("MetaProgression will_shards rolled back cleanly", MetaProgression.will_shards == before_shards)
+	MetaProgression.save()
 	var after := _snapshot_meta_state()
-	_check("MetaProgression formal slot files unchanged byte-for-byte",
+	_check("MetaProgression formal slot files unchanged byte-for-byte after rollback",
 		JSON.stringify(after["files"]) == JSON.stringify(before["files"]))
-	_check("MetaProgression equipped_weapon unchanged", after["equipped_weapon"] == before["equipped_weapon"])
+	_check("MetaProgression active_slot rolled back cleanly", MetaProgression.active_slot == MetaSaveSlots.SLOT_FRESH)
+	_check("MetaProgression equipped_weapon rolled back cleanly", after["equipped_weapon"] == before["equipped_weapon"])
 	_check("MetaProgression weapon_levels unchanged", JSON.stringify(after["weapon_levels"]) == JSON.stringify(before["weapon_levels"]))
 	_check("MetaProgression equipped_aspects unchanged", JSON.stringify(after["equipped_aspects"]) == JSON.stringify(before["equipped_aspects"]))
 	_check("MetaProgression equipped_keepsake unchanged", after["equipped_keepsake"] == before["equipped_keepsake"])

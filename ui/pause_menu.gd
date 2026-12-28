@@ -226,7 +226,9 @@ func _input(event: InputEvent) -> void:
 			_capture_binding(event)
 			get_viewport().set_input_as_handled()
 		return
-	if event is InputEventKey and event.is_pressed() and not event.is_action_pressed("pause"):
+	if event is InputEventKey and event.is_pressed() \
+			and not event.is_action_pressed("pause") \
+			and not event.is_action_pressed("toggle_showcase_console"):
 		get_viewport().set_input_as_handled()
 
 

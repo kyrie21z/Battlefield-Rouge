@@ -129,7 +129,7 @@ static func apply_all(tree: SceneTree, config: ShowcaseConfig) -> void:
 		return
 	config.sanitize()
 	if config.active:
-		MetaProgression.showcase_no_persist = true
+		MetaProgression.set_showcase_sandbox(true)
 	apply_loadout(tree, config)
 	apply_boons(tree, config)
 	apply_enemies(tree, config)
@@ -153,15 +153,28 @@ static func apply_loadout(tree: SceneTree, config: ShowcaseConfig) -> void:
 	RunDirector.run_keepsake_id = config.keepsake_id
 	if player.boons != null:
 		var bonuses := {}
-		if config.keepsake_id == "flawless_pebble" and RunDirector.flawless_pebble_stacks > 0:
-			bonuses = {
-				"damage_mul": 1.0 + KeepsakeCatalog.flawless_damage_per_clear(config.keepsake_id, config.keepsake_rank) * float(RunDirector.flawless_pebble_stacks),
-				"move_mul": 1.0 + KeepsakeCatalog.flawless_speed_per_clear(config.keepsake_id, config.keepsake_rank) * float(RunDirector.flawless_pebble_stacks),
-			}
+		if config.keepsake_id == "flawless_pebble":
+			var stacks := maxi(RunDirector.flawless_pebble_stacks, 0)
+			if stacks > 0:
+				bonuses = {
+					"stacks": stacks,
+					"flawless_damage_bonus": KeepsakeCatalog.flawless_damage_per_clear(config.keepsake_id, config.keepsake_rank) * float(stacks),
+					"flawless_speed_bonus": KeepsakeCatalog.flawless_speed_per_clear(config.keepsake_id, config.keepsake_rank) * float(stacks),
+				}
 		player.boons.set_keepsake_bonuses(bonuses)
 	var stage := find_realm_stage(tree)
-	if stage != null and RunDirector.has_method("_sync_stage_keepsake_props"):
-		RunDirector.call("_sync_stage_keepsake_props", stage)
+	if stage != null:
+		stage.active_keepsake_id = config.keepsake_id
+		stage.keepsake_free_rift = KeepsakeCatalog.grants_free_rift_entry(config.keepsake_id)
+		stage.keepsake_rift_rarity_bonus = KeepsakeCatalog.rift_rarity_bonus(config.keepsake_id, config.keepsake_rank)
+		var sin_bonus: Dictionary = {}
+		if KeepsakeCatalog.is_sin_guarantee_keepsake(config.keepsake_id):
+			var g_sin := KeepsakeCatalog.guaranteed_sin(config.keepsake_id)
+			if g_sin >= 0:
+				sin_bonus[g_sin] = KeepsakeCatalog.rare_epic_bonus(config.keepsake_id, config.keepsake_rank)
+		stage.keepsake_sin_rare_bonus = sin_bonus
+		if stage.has_method("refresh_keepsake_runtime"):
+			stage.call("refresh_keepsake_runtime")
 	if is_instance_valid(player.weapon):
 		player.weapon.infinite_ammo = config.infinite_ammo_zero_heat
 		player.weapon.zero_overheat = config.infinite_ammo_zero_heat

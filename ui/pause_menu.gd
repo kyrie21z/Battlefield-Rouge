@@ -628,7 +628,7 @@ func _capture_binding(event: InputEvent) -> void:
 		_set_status("已取消", CrystalStyle.TEXT_SECONDARY)
 		return
 	if not KeyBindings.can_bind(event):
-		_set_status("该按键被保留（Esc / F3 / 滚轮），请换一个", CrystalStyle.WARNING_CRIMSON)
+		_set_status("该按键被保留（Esc / F3 / ` / F10 / 滚轮），请换一个", CrystalStyle.WARNING_CRIMSON)
 		return
 	var action := _awaiting_action
 	var swapped := KeyBindings.assign(_settings.bindings, action, event)

@@ -755,6 +755,71 @@ func _spawn_wave(wave_index: int) -> void:
 	_waves_spawned = wave_index + 1
 	wave_spawned.emit(self,_waves_spawned,total_waves())
 
+
+## Spawns a single realm enemy for ShowcaseConsole dummy/damage testing.
+func spawn_showcase_dummy() -> Enemy:
+	if not is_instance_valid(player):
+		return null
+	var slot := {"type": &"realm", "variant": 0, "elite": false}
+	var actor := _instantiate_slot(slot)
+	if actor == null:
+		return null
+	var spawn_pos := _pick_showcase_spawn_point(1)
+	actor.position = spawn_pos[0] if not spawn_pos.is_empty() else (player.position + Vector3(0.0, 0.0, -9.0))
+	if "opening_delay" in actor:
+		actor.set("opening_delay", 0.35)
+	if "arena" in actor:
+		actor.set("arena", geometry)
+	add_child(actor)
+	_register_actor(actor)
+	CrystalBurst.spawn(self, actor.position + Vector3.UP * 1.1, realm, &"spawn")
+	return actor
+
+
+## Spawns one extra wave of realm enemies on demand for ShowcaseConsole.
+func spawn_showcase_wave() -> int:
+	if not is_instance_valid(player):
+		return 0
+	var slots: Array = []
+	if _encounter != null and _encounter.wave_count() > 0:
+		slots = _encounter.wave_slots(0)
+	else:
+		slots = [
+			{"type": &"realm", "variant": 0, "elite": false},
+			{"type": &"realm", "variant": 1, "elite": false},
+			{"type": &"realm", "variant": 2, "elite": false},
+		]
+	var points := _pick_showcase_spawn_point(slots.size())
+	var spawned := 0
+	for i in slots.size():
+		var actor := _instantiate_slot(slots[i])
+		if actor == null:
+			continue
+		var fallback := player.position + Vector3(float(i - 1) * 3.5, 0.0, -10.0)
+		actor.position = points[i] if i < points.size() else fallback
+		if "opening_delay" in actor:
+			actor.set("opening_delay", 0.45 + float(i) * 0.15)
+		if "arena" in actor:
+			actor.set("arena", geometry)
+		add_child(actor)
+		_register_actor(actor)
+		CrystalBurst.spawn(self, actor.position + Vector3.UP * 1.1, realm, &"spawn")
+		spawned += 1
+	return spawned
+
+
+func _pick_showcase_spawn_point(count: int) -> Array[Vector3]:
+	var pool := _wave_pool() if is_instance_valid(geometry) else ([] as Array[Vector3])
+	if not pool.is_empty():
+		var out: Array[Vector3] = []
+		for i in count:
+			out.append(pool[i % pool.size()])
+		return out
+	var fallback: Array[Vector3] = []
+	for i in count:
+		fallback.append(to_local(player.global_position) + Vector3(float(i - count / 2) * 3.0, 0.0, -9.0))
+	return fallback
+
 func _instantiate_slot(slot: Dictionary) -> Enemy:
 	match slot.type:
 		&"fear_reaper":

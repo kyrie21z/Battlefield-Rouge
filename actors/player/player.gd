@@ -64,6 +64,7 @@ var equipped_weapon_level: int = WeaponCatalog.MIN_LEVEL
 var equipped_aspect_id: String = ""
 var equipped_aspect_rank: int = WeaponAspectCatalog.MIN_RANK
 var active_hammers: Array[String] = []
+var unrestricted_hammers := false
 var equipped_weapon_multipliers: Dictionary = {}
 var _base_weapon_data: WeaponData
 var _weapon_initialized := false
@@ -382,8 +383,9 @@ func equip_weapon(weapon_id: String, weapon_level: int = -1, aspect_id: String =
 	return true
 
 
-func set_active_hammers(ids: Array[String]) -> void:
-	var clean := WeaponHammerCatalog.sanitize_for_weapon(equipped_weapon_id, ids)
+func set_active_hammers(ids: Array[String], bypass_limits := false) -> void:
+	unrestricted_hammers = bypass_limits
+	var clean := _filter_hammers_for_weapon(ids, bypass_limits)
 	active_hammers.assign(clean)
 	_sync_weapon_hammers()
 
@@ -401,10 +403,22 @@ func has_hammer(id: String) -> bool:
 
 
 func _sync_weapon_hammers() -> void:
-	var clean := WeaponHammerCatalog.sanitize_for_weapon(equipped_weapon_id, active_hammers)
+	var clean := _filter_hammers_for_weapon(active_hammers, unrestricted_hammers)
 	active_hammers.assign(clean)
 	if is_instance_valid(weapon):
-		weapon.set_active_hammers(clean)
+		weapon.set_active_hammers(clean, unrestricted_hammers)
+
+
+func _filter_hammers_for_weapon(ids: Array[String], bypass_limits: bool) -> Array[String]:
+	if not bypass_limits:
+		return WeaponHammerCatalog.sanitize_for_weapon(equipped_weapon_id, ids)
+	var clean: Array[String] = []
+	for hid in ids:
+		if WeaponHammerCatalog.is_valid(hid) \
+				and WeaponHammerCatalog.weapon_of(hid) == equipped_weapon_id \
+				and not clean.has(hid):
+			clean.append(hid)
+	return clean
 
 
 func _apply_weapon_level_to_data(base_data: WeaponData, mults: Dictionary) -> WeaponData:

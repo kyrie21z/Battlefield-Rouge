@@ -252,6 +252,10 @@ var boon_attack_scale := 1.0
 ## purpose: refreshing or clearing a boon status must never wipe it.
 var realm_hp_scale := 1.0
 var realm_tempo_scale := 1.0
+var showcase_hp_scale := 1.0
+var showcase_tempo_scale := 1.0
+var showcase_ai_frozen := false
+var _pre_freeze_physics := true
 ## Lazy base snapshots taken on the first realm call. Every later call
 ## recomputes from these, which keeps repeated scaling idempotent.
 var _base_run_speed := -1.0
@@ -1320,12 +1324,12 @@ func set_boon_animation_scale(value: float) -> void:
 ## Combined attack cadence: boon status, realm depth tempo, additive
 ## elite/boss-phase layers, and M5-1 Edict h4 haste multiply orthogonally.
 func effective_attack_scale() -> float:
-	return boon_attack_scale * realm_tempo_scale * elite_tempo_scale * boss_phase_tempo_scale * edict_haste_scale
+	return boon_attack_scale * realm_tempo_scale * elite_tempo_scale * boss_phase_tempo_scale * edict_haste_scale * showcase_tempo_scale
 
 ## Combined windup: boon extends it, every tempo layer shortens it. One
 ## division, so a hastened room never compresses a windup twice.
 func effective_windup_scale() -> float:
-	return boon_windup_scale / (realm_tempo_scale * elite_tempo_scale * boss_phase_tempo_scale * edict_haste_scale)
+	return boon_windup_scale / (realm_tempo_scale * elite_tempo_scale * boss_phase_tempo_scale * edict_haste_scale * showcase_tempo_scale)
 
 
 ## Multiplier consumed by Projectile.spawn for Edict h4 projectile speed boost.
@@ -1493,14 +1497,45 @@ func apply_realm_scaling(hp_scale: float, damage_scale: float, tempo_scale: floa
 	_snapshot_max_health()
 	realm_hp_scale = maxf(hp_scale,0.01)
 	if health != null and _base_max_health > 0.0:
-		var ratio := clampf(health.health / health.max_health,0.0,1.0)
-		health.max_health = _base_max_health * realm_hp_scale
+		var ratio := clampf(health.health / maxf(health.max_health, 0.001),0.0,1.0)
+		health.max_health = _base_max_health * realm_hp_scale * showcase_hp_scale
 		health.health = clampf(health.max_health * ratio,0.0,health.max_health)
 		if is_elite:
 			_sync_elite_shield(health, health.shield_points / maxf(health.max_shield,0.001))
 	if "realm_damage_scale" in self:
 		set("realm_damage_scale",maxf(damage_scale,0.0))
 	set_realm_tempo(tempo_scale)
+
+
+## Orthogonal idempotent scaling hook for ShowcaseConsole (HP & move/attack speed).
+func apply_showcase_scaling(hp_mult: float, tempo_mult: float) -> void:
+	_snapshot_max_health()
+	showcase_hp_scale = clampf(hp_mult, 0.1, 5.0)
+	showcase_tempo_scale = clampf(tempo_mult, 0.25, 2.0)
+	if health != null and _base_max_health > 0.0:
+		var alive := not health.is_dead()
+		var ratio := clampf(health.health / maxf(health.max_health, 0.001), 0.0, 1.0)
+		health.max_health = _base_max_health * realm_hp_scale * showcase_hp_scale
+		if alive:
+			health.health = clampf(health.max_health * ratio, 1.0, health.max_health)
+		if is_elite:
+			_sync_elite_shield(health, health.shield_points / maxf(health.max_shield, 0.001))
+	if is_node_ready():
+		_refresh_tempo_speed()
+
+
+## Freezes/unfreezes enemy AI cleanly for dummy testing while keeping Health & hitboxes live.
+func set_showcase_ai_frozen(frozen: bool) -> void:
+	if showcase_ai_frozen == frozen:
+		return
+	showcase_ai_frozen = frozen
+	if frozen:
+		_pre_freeze_physics = is_physics_processing()
+		velocity = Vector3.ZERO
+		set_physics_process(false)
+	else:
+		if health == null or not health.is_dead():
+			set_physics_process(_pre_freeze_physics)
 
 ## Reinforced shielded elite for M2-2 miniboss trial rooms: 1.6x HP & shield
 ## relative to ordinary shielded elites (2.0x base HP, 0.65 shield ratio),
@@ -1553,7 +1588,7 @@ func _finalize_elite() -> void:
 	if _base_max_health < 0.0:
 		_base_max_health = hp.max_health
 	_base_max_health *= _elite_hp_bonus
-	hp.max_health = _base_max_health * realm_hp_scale
+	hp.max_health = _base_max_health * realm_hp_scale * showcase_hp_scale
 	hp.health = clampf(hp.max_health * ratio,0.0,hp.max_health)
 	_sync_elite_shield(hp, 1.0)
 	_refresh_tempo_speed()
@@ -1579,7 +1614,7 @@ func _refresh_tempo_speed() -> void:
 		run_speed = 0.0
 	else:
 		var tempo := realm_tempo_scale * elite_tempo_scale
-		run_speed = _base_run_speed * (1.0 + (tempo - 1.0) * 0.5) * edict_haste_scale
+		run_speed = _base_run_speed * (1.0 + (tempo - 1.0) * 0.5) * edict_haste_scale * showcase_tempo_scale
 
 func _ensure_elite_halo() -> void:
 	if is_instance_valid(_elite_halo):

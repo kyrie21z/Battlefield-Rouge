@@ -20,6 +20,7 @@ var _bindings := {
 	"reconcile": [_key(KEY_E)],
 	"interact": [_key(KEY_F)],
 	"toggle_debug": [_key(KEY_F3)],
+	"toggle_showcase_console": [_key(KEY_QUOTELEFT), _key(KEY_F10)],
 	"pause": [_key(KEY_ESCAPE)],
 	"inspect_build": [_key(KEY_TAB), _joy(JOY_BUTTON_BACK)],
 }

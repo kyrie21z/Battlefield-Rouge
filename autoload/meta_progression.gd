@@ -210,6 +210,8 @@ var _current_room_key := ""
 var active_run_id := ""
 var _bound_player: WeakRef
 var _read_only := false
+## When true (e.g. ShowcaseConsole active), formal 3-slot saves never write to disk.
+var showcase_no_persist := false
 var history := {"run_count":0,"last_depth":0,"death_cause":""}
 var discovered_boons: Array[String] = []
 var visited_realms: Array[int] = []
@@ -355,6 +357,8 @@ func _load_active_slot_index() -> int:
 	return slot_id if MetaSaveSlots.is_valid_slot(slot_id) else MetaSaveSlots.DEFAULT_SLOT
 
 func _save_active_slot_index(slot_index: int) -> bool:
+	if showcase_no_persist:
+		return true
 	var path := slot_index_path()
 	var absolute := ProjectSettings.globalize_path(path)
 	if DirAccess.make_dir_recursive_absolute(absolute.get_base_dir()) != OK:
@@ -2516,6 +2520,8 @@ func _write_payload_to_path(path: String, payload: Dictionary) -> bool:
 	return true
 
 func save() -> bool:
+	if showcase_no_persist:
+		return true
 	if _read_only:
 		return false
 	if not _write_payload_to_path(save_path(), _payload()):
@@ -2527,6 +2533,8 @@ func save() -> bool:
 ## Discovery is durable across runs; failed writes keep new knowledge in memory
 ## and any later successful save includes it without replaying rewards.
 func record_discoveries(cards: Array) -> bool:
+	if showcase_no_persist:
+		return true
 	var known := {}
 	for authored in BoonCatalog.all():
 		known[authored.id] = true

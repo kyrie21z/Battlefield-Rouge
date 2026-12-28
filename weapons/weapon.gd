@@ -96,6 +96,8 @@ var spin_progress := 0.0
 var overheat_heat := 0.0
 var beam_heat := 0.0
 var beam_overheat_pressure := 0.0
+var infinite_ammo := false
+var zero_overheat := false
 var boon_hook: Callable
 ## Runtime Cognitive Reforge Hammer state (orthogonal to WeaponCatalog Lv1-5).
 ## Strategy hook signature: `(event: StringName, context: Dictionary) -> void`.
@@ -383,10 +385,16 @@ func set_runtime_special_multipliers(overrides: Dictionary) -> void:
 
 ## Installs active Cognitive Reforge Hammers for this weapon, filtering out
 ## invalid, duplicate, mutually exclusive, or cross-weapon IDs.
-func set_active_hammers(ids: Array[String]) -> void:
+func set_active_hammers(ids: Array[String], bypass_limits := false) -> void:
 	var weapon_id := data.weapon_id if data != null else ""
 	var clean: Array[String] = []
-	if not weapon_id.is_empty():
+	if bypass_limits:
+		for hid in ids:
+			if WeaponHammerCatalog.is_valid(hid) \
+					and (weapon_id.is_empty() or WeaponHammerCatalog.weapon_of(hid) == weapon_id) \
+					and not clean.has(hid):
+				clean.append(hid)
+	elif not weapon_id.is_empty():
 		clean = WeaponHammerCatalog.sanitize_for_weapon(weapon_id, ids)
 	else:
 		for hid in ids:
@@ -652,6 +660,10 @@ func get_beam_heat() -> float:
 
 func get_beam_overheat_pressure() -> float:
 	return beam_overheat_pressure
+
+
+func get_gatling_heat() -> float:
+	return clampf(overheat_heat, 0.0, 1.0)
 
 
 func get_beam_damage_scale() -> float:
@@ -1120,7 +1132,7 @@ func try_fire() -> bool:
 	_boon(&"shoot_before", _shot_context)
 	_hammer(&"fire_before", _shot_context)
 	_aspect(&"fire_before", _shot_context)
-	var ammo_cost := maxi(int(_shot_context.get("ammo_cost", 1)), 0)
+	var ammo_cost := 0 if infinite_ammo else maxi(int(_shot_context.get("ammo_cost", 1)), 0)
 	ammo = maxi(ammo - ammo_cost, 0)
 	var cd_override := float(_shot_context.get("cooldown_override", -1.0))
 	_cooldown = cd_override if cd_override >= 0.0 else data.fire_interval / _effective_fire_rate()
@@ -1175,12 +1187,16 @@ func try_fire() -> bool:
 	Events.gunshot.emit(global_position)
 	ammo_changed.emit(ammo, reserve)
 	if data.overheat_per_shot > 0.0:
-		overheat_heat = minf(overheat_heat + data.overheat_per_shot, 1.0)
-		if hammer_hook.is_valid() and not active_hammers.is_empty():
-			_hammer(&"overheat_changed", {"weapon": self, "heat": overheat_heat, "overheated": overheat_heat >= 1.0 - 0.0001})
-		if overheat_heat >= 1.0 - 0.0001 and not (_energy_hammers != null and _energy_hammers.blocks_overheat_lockout()):
-			_state = ActionState.OVERHEATED
-			_overheat_left = data.overheat_cooldown_time
+		if zero_overheat:
+			overheat_heat = 0.0
+			_overheat_left = 0.0
+		else:
+			overheat_heat = minf(overheat_heat + data.overheat_per_shot, 1.0)
+			if hammer_hook.is_valid() and not active_hammers.is_empty():
+				_hammer(&"overheat_changed", {"weapon": self, "heat": overheat_heat, "overheated": overheat_heat >= 1.0 - 0.0001})
+			if overheat_heat >= 1.0 - 0.0001 and not (_energy_hammers != null and _energy_hammers.blocks_overheat_lockout()):
+				_state = ActionState.OVERHEATED
+				_overheat_left = data.overheat_cooldown_time
 	if ammo == 0 and reserve != 0 and not is_overheated():
 		try_reload(true)
 	return true
@@ -1226,7 +1242,8 @@ func _fire_fan_shot() -> void:
 	_boon(&"shoot_before", _shot_context)
 	_hammer(&"fan_shot_before", _shot_context)
 	_aspect(&"fan_shot_before", _shot_context)
-	ammo -= 1
+	if not infinite_ammo:
+		ammo -= 1
 	var cd_override := float(_shot_context.get("cooldown_override", -1.0))
 	var interval := cd_override if cd_override > 0.0 else maxf(data.fan_fire_interval / _effective_fire_rate(), 0.01)
 	_cooldown = (_cooldown + interval) if _fan_shots_fired > 0 else interval
@@ -1431,7 +1448,7 @@ func _step_beam(delta: float) -> void:
 	beam_heat = minf(beam_heat + heat_rate * delta, 1.0)
 	var mid_heat := (heat_before + beam_heat) * 0.5
 	var ramp_scale := lerpf(1.0, maxf(data.beam_max_damage_scale, 1.0), mid_heat)
-	var lockout_blocked := _energy_hammers != null and _energy_hammers.blocks_beam_overheat_lockout()
+	var lockout_blocked := zero_overheat or (_energy_hammers != null and _energy_hammers.blocks_beam_overheat_lockout())
 	if data.beam_overheat_dwell > 0.0 and beam_heat >= 1.0 - 0.0001:
 		if lockout_blocked:
 			beam_overheat_pressure = 0.0
@@ -1579,9 +1596,9 @@ func _step_beam(delta: float) -> void:
 			"ramp_scale": ramp_scale,
 		})
 
-	var will_overheat := data.beam_overheat_dwell > 0.0 \
+	var will_overheat := not zero_overheat and data.beam_overheat_dwell > 0.0 \
 		and beam_overheat_pressure >= 1.0 - 0.0001 and not lockout_blocked
-	if data.magazine_size > 0:
+	if data.magazine_size > 0 and not infinite_ammo:
 		_beam_ammo_accum += delta / tick_interval * _level_special_mul("beam_heat_mul")
 		var spend := int(_beam_ammo_accum + COOLDOWN_EPSILON)
 		if spend > 0:

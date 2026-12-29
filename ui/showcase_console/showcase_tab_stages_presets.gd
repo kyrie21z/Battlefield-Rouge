@@ -15,6 +15,9 @@ static func build_stages(console: Node, parent: Control) -> Dictionary:
 	root.add_theme_constant_override("separation", 14)
 	scroll.add_child(root)
 
+	# Pinned Top Zone: 2-Stage Roadshow Demo Mode (Restrained Matte Obsidian Crystal)
+	var roadshow_refs := _build_roadshow_pinned_zone(console, root)
+
 	# Guarantee banner
 	var banner := PanelContainer.new()
 	banner.add_theme_stylebox_override("panel", CrystalStyle.make_recessed_stylebox(CrystalStyle.POSITIVE_SAGE, 14, 10, 2))
@@ -83,10 +86,125 @@ static func build_stages(console: Node, parent: Control) -> Dictionary:
 		boss_grid.add_child(btn)
 		stage_btns.append({"btn": btn, "entry": entry})
 
-	return {"stage_btns": stage_btns}
+	return {
+		"stage_btns": stage_btns,
+		"roadshow_status_lbl": roadshow_refs["status_lbl"],
+		"roadshow_start_btn": roadshow_refs["start_btn"],
+		"roadshow_stage1_btn": roadshow_refs["stage1_btn"],
+		"roadshow_stage2_btn": roadshow_refs["stage2_btn"],
+		"roadshow_exit_btn": roadshow_refs["exit_btn"],
+	}
 
 
-static func refresh_stages(refs: Dictionary, current_path: String) -> void:
+static func _build_roadshow_pinned_zone(console: Node, parent: Control) -> Dictionary:
+	var panel := PanelContainer.new()
+	panel.name = "RoadshowDemoPinnedZone"
+	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var box := CrystalStyle.make_flat_stylebox(
+		Color(0.036, 0.042, 0.056, 0.96), CrystalStyle.MUTED_BRONZE, 1, 16, 14, 2
+	)
+	box.border_width_left = 3
+	box.shadow_size = 0
+	panel.add_theme_stylebox_override("panel", box)
+	parent.add_child(panel)
+
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 10)
+	panel.add_child(vbox)
+
+	var hdr_row := HBoxContainer.new()
+	hdr_row.add_theme_constant_override("separation", 10)
+	vbox.add_child(hdr_row)
+
+	var title_lbl := CrystalStyle.make_etched_label("路演演示（2关连打）", 17, CrystalStyle.TEXT_PRIMARY, 800)
+	hdr_row.add_child(title_lbl)
+
+	var status_lbl := CrystalStyle.make_etched_label(
+		"热键：F9 一键关 1 连打 · Ctrl+F9 直达关 2 Boss",
+		13, CrystalStyle.MUTED_BRONZE_LIGHT, 600
+	)
+	status_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	status_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	hdr_row.add_child(status_lbl)
+
+	var exit_btn := Button.new()
+	exit_btn.name = "RoadshowExitBtn"
+	exit_btn.text = "退出路演模式"
+	exit_btn.custom_minimum_size = Vector2(124.0, 32.0)
+	exit_btn.visible = false
+	CrystalStyle.style_button(exit_btn, false, CrystalStyle.MUTED_SLATE_LIP, 13)
+	exit_btn.pressed.connect(func(): console.call("exit_roadshow_mode", false))
+	hdr_row.add_child(exit_btn)
+
+	var desc_lbl := CrystalStyle.make_etched_label(
+		"内置固化两套配装（不依赖本机 JSON · 零污染正式存档）：清完关 1 跳过选卡直开悬晶传送门，穿门自动满血切装进入关 2 恐惧首领；阵亡按 R 原地重开当前演示关。",
+		13, CrystalStyle.TEXT_SECONDARY, 500
+	)
+	desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	vbox.add_child(desc_lbl)
+
+	var start_btn := Button.new()
+	start_btn.name = "RoadshowStartChainBtn"
+	start_btn.text = "▶ 启动路演演示（愤怒喷子 → 恐惧Boss手枪）"
+	start_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	start_btn.custom_minimum_size = Vector2(0.0, 50.0)
+	CrystalStyle.style_button(start_btn, true, CrystalStyle.MUTED_BRONZE, 16)
+	start_btn.pressed.connect(func(): console.call("start_roadshow_demo"))
+	vbox.add_child(start_btn)
+
+	var quick_row := HBoxContainer.new()
+	quick_row.add_theme_constant_override("separation", 10)
+	vbox.add_child(quick_row)
+
+	var stage1_btn := Button.new()
+	stage1_btn.name = "RoadshowStage1Btn"
+	stage1_btn.text = "关 1 · 愤怒喷子\nwrath_1 · 8 赐福 · 敌血 1.4x"
+	stage1_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	stage1_btn.custom_minimum_size = Vector2(0.0, 58.0)
+	stage1_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	CrystalStyle.style_button(stage1_btn, false, CrystalStyle.SIN_PALETTES[2]["core"], 14)
+	stage1_btn.pressed.connect(func(): console.call("start_roadshow_stage", 1))
+	quick_row.add_child(stage1_btn)
+
+	var stage2_btn := Button.new()
+	stage2_btn.name = "RoadshowStage2Btn"
+	stage2_btn.text = "关 2 · 恐惧Boss手枪\nfear_boss · 9 赐福 · 敌血 1.0x"
+	stage2_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	stage2_btn.custom_minimum_size = Vector2(0.0, 58.0)
+	stage2_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	CrystalStyle.style_button(stage2_btn, false, CrystalStyle.SIN_PALETTES[1]["core"], 14)
+	stage2_btn.pressed.connect(func(): console.call("start_roadshow_stage", 2))
+	quick_row.add_child(stage2_btn)
+
+	return {
+		"status_lbl": status_lbl,
+		"start_btn": start_btn,
+		"stage1_btn": stage1_btn,
+		"stage2_btn": stage2_btn,
+		"exit_btn": exit_btn,
+	}
+
+
+static func refresh_stages(refs: Dictionary, current_path: String, telemetry: Dictionary = {}) -> void:
+	var roadshow_active := bool(telemetry.get("roadshow_active", false))
+	var roadshow_stage := int(telemetry.get("roadshow_stage", 0))
+	var status_lbl := refs.get("roadshow_status_lbl") as Label
+	if is_instance_valid(status_lbl):
+		status_lbl.text = str(telemetry.get("roadshow_status", "热键：F9 一键关 1 连打 · Ctrl+F9 直达关 2 Boss"))
+	var exit_btn := refs.get("roadshow_exit_btn") as Button
+	if is_instance_valid(exit_btn):
+		exit_btn.visible = roadshow_active
+	var stage1_btn := refs.get("roadshow_stage1_btn") as Button
+	if is_instance_valid(stage1_btn):
+		var s1_cur := roadshow_active and roadshow_stage == 1
+		stage1_btn.text = "关 1 · 愤怒喷子%s\nwrath_1 · 8 赐福 · 敌血 1.4x" % ("  [进行中]" if s1_cur else "")
+		CrystalStyle.style_button(stage1_btn, s1_cur, CrystalStyle.SIN_PALETTES[2]["core"], 14)
+	var stage2_btn := refs.get("roadshow_stage2_btn") as Button
+	if is_instance_valid(stage2_btn):
+		var s2_cur := roadshow_active and roadshow_stage == 2
+		stage2_btn.text = "关 2 · 恐惧Boss手枪%s\nfear_boss · 9 赐福 · 敌血 1.0x" % ("  [进行中]" if s2_cur else "")
+		CrystalStyle.style_button(stage2_btn, s2_cur, CrystalStyle.SIN_PALETTES[1]["core"], 14)
+
 	var list: Array = refs.get("stage_btns", [])
 	for item in list:
 		var btn := item["btn"] as Button
@@ -108,6 +226,34 @@ static func build_presets(console: Node, parent: Control) -> Dictionary:
 	root.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	root.add_theme_constant_override("separation", 12)
 	parent.add_child(root)
+
+	# Built-in roadshow demo quick launcher strip (also accessible from Tab 5 & F9/Ctrl+F9)
+	var builtin_box := _make_section(root, "路演演示内置固化方案（随包内置 · F9 连打 / Ctrl+F9 关2）", CrystalStyle.MUTED_BRONZE)
+	var builtin_row := HBoxContainer.new()
+	builtin_row.add_theme_constant_override("separation", 10)
+	builtin_box.add_child(builtin_row)
+
+	var chain_btn := Button.new()
+	chain_btn.text = "▶ 启动路演演示（愤怒喷子 → 恐惧Boss手枪）"
+	chain_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	chain_btn.custom_minimum_size = Vector2(0.0, 42.0)
+	CrystalStyle.style_button(chain_btn, true, CrystalStyle.MUTED_BRONZE, 15)
+	chain_btn.pressed.connect(func(): console.call("start_roadshow_demo"))
+	builtin_row.add_child(chain_btn)
+
+	var rs1_btn := Button.new()
+	rs1_btn.text = "关 1 · 愤怒喷子"
+	rs1_btn.custom_minimum_size = Vector2(152.0, 42.0)
+	CrystalStyle.style_button(rs1_btn, false, CrystalStyle.SIN_PALETTES[2]["core"], 14)
+	rs1_btn.pressed.connect(func(): console.call("start_roadshow_stage", 1))
+	builtin_row.add_child(rs1_btn)
+
+	var rs2_btn := Button.new()
+	rs2_btn.text = "关 2 · 恐惧Boss手枪"
+	rs2_btn.custom_minimum_size = Vector2(174.0, 42.0)
+	CrystalStyle.style_button(rs2_btn, false, CrystalStyle.SIN_PALETTES[1]["core"], 14)
+	rs2_btn.pressed.connect(func(): console.call("start_roadshow_stage", 2))
+	builtin_row.add_child(rs2_btn)
 
 	# Save current configuration bar
 	var save_box := _make_section(root, "保存当前完整搭配到独立方案文件（user://showcase_presets.json · 与正式存档物理隔离）", CrystalStyle.MUTED_BRONZE)

@@ -344,6 +344,109 @@ static func faction_key(card: BoonData) -> String:
 			return "sloth"
 
 
+const ROADSHOW_STAGE1_PRESET_KEY := "roadshow_wrath_shotgun"
+const ROADSHOW_STAGE2_PRESET_KEY := "roadshow_fear_boss_pistol"
+const ROADSHOW_STAGE1_PORTAL_LABEL := "穿门进入关 2 · 恐惧首领（残响手枪）"
+
+const ROADSHOW_STAGE_DEFS: Array[Dictionary] = [
+	{
+		"stage": 1,
+		"key": ROADSHOW_STAGE1_PRESET_KEY,
+		"title": "关 1 · 愤怒喷子",
+		"subtitle": "愤怒境 1 · 霰弹枪（8 赐福 · HP×1.4）",
+		"stage_path": "res://maps/realms/wrath_1.tscn",
+	},
+	{
+		"stage": 2,
+		"key": ROADSHOW_STAGE2_PRESET_KEY,
+		"title": "关 2 · 恐惧Boss手枪",
+		"subtitle": "恐惧首领「审判之瞳」 · 裂瞳手枪（9 赐福 · HP×1.0）",
+		"stage_path": "res://maps/realms/fear_boss.tscn",
+	},
+]
+
+
+static func preset_roadshow_wrath_shotgun() -> ShowcaseConfig:
+	var cfg := ShowcaseConfig.new()
+	cfg.active = true
+	cfg.stage_path = "res://maps/realms/wrath_1.tscn"
+	cfg.weapon_id = "shotgun"
+	cfg.weapon_level = 1
+	cfg.aspect_id = "shotgun_original"
+	cfg.aspect_rank = 1
+	cfg.melee_id = "mind_blade"
+	cfg.hammers = ["shotgun_wide_fan"]
+	cfg.unrestricted_hammers = false
+	cfg.keepsake_id = "pride_emblem"
+	cfg.keepsake_rank = 3
+	cfg.boons = [
+		{"id": "sorrow_gun_needles", "level": 1, "rarity": 0},
+		{"id": "wrath_blade_sweep", "level": 1, "rarity": 0},
+		{"id": "sloth_dash_ripple", "level": 1, "rarity": 0},
+		{"id": "wrath_pulse_shrapnel", "level": 1, "rarity": 1},
+		{"id": "sorrow_flood", "level": 1, "rarity": 2},
+		{"id": "sorrow_echo", "level": 1, "rarity": 0},
+		{"id": "sorrow_buffer", "level": 1, "rarity": 0},
+		{"id": "wrath_desperation", "level": 1, "rarity": 1},
+	]
+	cfg.enemy_hp_mult = 1.4
+	cfg.enemy_damage_mult = 1.0
+	cfg.enemy_speed_mult = 1.0
+	cfg.enemies_frozen = false
+	cfg.player_damage_mult = 1.0
+	cfg.time_scale = 1.0
+	cfg.god_mode = false
+	cfg.infinite_ammo_zero_heat = false
+	cfg.zero_cooldowns = false
+	cfg.lock_one_hp = false
+	cfg.hide_hud = false
+	cfg.sanitize()
+	return cfg
+
+
+static func preset_roadshow_fear_boss_pistol() -> ShowcaseConfig:
+	var cfg := ShowcaseConfig.new()
+	cfg.active = true
+	cfg.stage_path = "res://maps/realms/fear_boss.tscn"
+	cfg.weapon_id = "obsidian_pistol"
+	cfg.weapon_level = 1
+	cfg.aspect_id = "pistol_split_eye"
+	cfg.aspect_rank = 1
+	cfg.melee_id = "mind_blade"
+	cfg.hammers = ["pistol_exec_refund"]
+	cfg.unrestricted_hammers = false
+	cfg.keepsake_id = "pride_emblem"
+	cfg.keepsake_rank = 3
+	cfg.boons = [
+		{"id": "sloth_dash_ripple", "level": 1, "rarity": 0},
+		{"id": "wrath_pulse_shrapnel", "level": 1, "rarity": 1},
+		{"id": "sorrow_flood", "level": 1, "rarity": 2},
+		{"id": "sorrow_echo", "level": 1, "rarity": 0},
+		{"id": "wrath_desperation", "level": 1, "rarity": 1},
+		{"id": "sorrow_buffer", "level": 1, "rarity": 0},
+		{"id": "sorrow_blade_tide", "level": 1, "rarity": 0},
+		{"id": "fear_gaze_pierce", "level": 1, "rarity": 0},
+		{"id": "pride_gun_blade", "level": 1, "rarity": 0},
+	]
+	cfg.enemy_hp_mult = 1.0
+	cfg.enemy_damage_mult = 1.0
+	cfg.enemy_speed_mult = 1.0
+	cfg.enemies_frozen = false
+	cfg.player_damage_mult = 1.0
+	cfg.time_scale = 1.0
+	cfg.god_mode = false
+	cfg.infinite_ammo_zero_heat = false
+	cfg.zero_cooldowns = false
+	cfg.lock_one_hp = false
+	cfg.hide_hud = false
+	cfg.sanitize()
+	return cfg
+
+
+static func roadshow_preset_for_stage(stage_number: int) -> ShowcaseConfig:
+	return preset_roadshow_fear_boss_pistol() if stage_number == 2 else preset_roadshow_wrath_shotgun()
+
+
 static func preset_wrath_gatling() -> ShowcaseConfig:
 	var cfg := ShowcaseConfig.new()
 	cfg.active = true

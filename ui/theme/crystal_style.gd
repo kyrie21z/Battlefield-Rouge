@@ -213,19 +213,242 @@ static func tokens() -> Dictionary:
 
 ## Ensure a single viewport BackBufferCopy sits behind crystal panels in a HUD CanvasLayer.
 ## Skipped in headless mode (dummy renderer has no screen backbuffer to copy).
-static func ensure_back_buffer_copy(layer: Node, insert_at := 0) -> BackBufferCopy:
+static func ensure_back_buffer_copy(layer: Node, insert_at := 0, start_enabled := true) -> BackBufferCopy:
 	if layer == null or is_headless():
 		return null
 	var existing := layer.get_node_or_null("CrystalBackBufferCopy") as BackBufferCopy
 	if is_instance_valid(existing):
+		set_back_buffer_copy_enabled(existing, start_enabled)
 		return existing
 	var bbc := BackBufferCopy.new()
 	bbc.name = "CrystalBackBufferCopy"
-	bbc.copy_mode = BackBufferCopy.COPY_MODE_VIEWPORT
+	bbc.copy_mode = BackBufferCopy.COPY_MODE_VIEWPORT if start_enabled else BackBufferCopy.COPY_MODE_DISABLED
+	bbc.visible = start_enabled
 	layer.add_child(bbc)
 	var target_idx := clampi(insert_at, 0, maxi(layer.get_child_count() - 1, 0))
 	layer.move_child(bbc, target_idx)
 	return bbc
+
+
+## Toggle a BackBufferCopy on demand so combat HUDs do not pay a full-screen viewport
+## copy + mipmap pass when no screen-reading effect or modal is visible.
+static func set_back_buffer_copy_enabled(bbc: BackBufferCopy, enabled: bool) -> void:
+	if not is_instance_valid(bbc):
+		return
+	var target_mode := BackBufferCopy.COPY_MODE_VIEWPORT if enabled else BackBufferCopy.COPY_MODE_DISABLED
+	if bbc.copy_mode != target_mode:
+		bbc.copy_mode = target_mode
+	if bbc.visible != enabled:
+		bbc.visible = enabled
+
+
+static var _hud_slab_shader: Shader
+
+const _HUD_SLAB_SHADER_CODE := """shader_type canvas_item;
+
+// Combat-HUD honed matte obsidian carved crystal slab (no hint_screen_texture / no BackBufferCopy).
+// Preserves V3 chamfer SDF, 8-plane bevel normals, cool mineral specular, miter crease,
+// inner ridge, outer catchlight, engraved hairline V-groove, Sin inlay, and grounded shadow.
+uniform vec2 panel_size = vec2(320.0, 100.0);
+uniform float shadow_pad = 18.0;
+uniform vec4 corner_cuts = vec4(12.0, 4.0, 12.0, 4.0);
+uniform float bevel_width : hint_range(2.5, 10.0) = 5.0;
+
+uniform vec4 obsidian_deep : source_color = vec4(0.036, 0.041, 0.052, 0.91);
+uniform vec4 obsidian_bevel : source_color = vec4(0.095, 0.106, 0.128, 0.78);
+uniform vec4 key_light_color : source_color = vec4(0.64, 0.69, 0.78, 1.0);
+uniform vec4 rim_light_color : source_color = vec4(0.28, 0.34, 0.44, 1.0);
+uniform vec4 accent_color : source_color = vec4(0.56, 0.45, 0.28, 1.0);
+uniform vec4 edge_stone_color : source_color = vec4(0.42, 0.46, 0.54, 1.0);
+
+uniform float inclusion_strength : hint_range(0.0, 0.3) = 0.11;
+uniform float crack_seed = 3.7;
+uniform float inner_groove_alpha : hint_range(0.0, 1.0) = 0.38;
+uniform float highlight_boost : hint_range(0.0, 1.0) = 0.0;
+uniform float accent_inlay_width : hint_range(0.0, 6.0) = 0.0;
+uniform float shadow_strength : hint_range(0.0, 1.0) = 0.78;
+uniform float disabled_dim : hint_range(0.0, 1.0) = 0.0;
+
+float hash21(vec2 p) {
+	p = fract(p * vec2(123.34, 456.21));
+	p += dot(p, p + 45.32);
+	return fract(p.x * p.y);
+}
+
+float value_noise(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	float a = hash21(i);
+	float b = hash21(i + vec2(1.0, 0.0));
+	float c = hash21(i + vec2(0.0, 1.0));
+	float d = hash21(i + vec2(1.0, 1.0));
+	return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+
+float chamfer_sdf(vec2 p, vec2 sz, vec4 cuts) {
+	float d_box = max(max(-p.x, p.x - sz.x), max(-p.y, p.y - sz.y));
+	float inv_s2 = 0.70710678;
+	float d_tl = (cuts.x - (p.x + p.y)) * inv_s2;
+	float d_tr = (cuts.y - ((sz.x - p.x) + p.y)) * inv_s2;
+	float d_br = (cuts.z - ((sz.x - p.x) + (sz.y - p.y))) * inv_s2;
+	float d_bl = (cuts.w - (p.x + (sz.y - p.y))) * inv_s2;
+	return max(d_box, max(max(d_tl, d_tr), max(d_br, d_bl)));
+}
+
+void eval_chamfer_planes(vec2 p, vec2 sz, vec4 cuts, out float m1, out float m2, out vec2 n1, out vec2 n2) {
+	float inv_s2 = 0.70710678;
+	float ds[8];
+	vec2 ns[8];
+	ds[0] = -p.x;                                             ns[0] = vec2(-1.0, 0.0);
+	ds[1] = p.x - sz.x;                                       ns[1] = vec2(1.0, 0.0);
+	ds[2] = -p.y;                                             ns[2] = vec2(0.0, -1.0);
+	ds[3] = p.y - sz.y;                                       ns[3] = vec2(0.0, 1.0);
+	ds[4] = (cuts.x - (p.x + p.y)) * inv_s2;                  ns[4] = vec2(-inv_s2, -inv_s2);
+	ds[5] = (cuts.y - ((sz.x - p.x) + p.y)) * inv_s2;         ns[5] = vec2(inv_s2, -inv_s2);
+	ds[6] = (cuts.z - ((sz.x - p.x) + (sz.y - p.y))) * inv_s2; ns[6] = vec2(inv_s2, inv_s2);
+	ds[7] = (cuts.w - (p.x + (sz.y - p.y))) * inv_s2;         ns[7] = vec2(-inv_s2, inv_s2);
+	m1 = -1e6;
+	m2 = -1e6;
+	n1 = vec2(0.0, -1.0);
+	n2 = vec2(-1.0, 0.0);
+	for (int i = 0; i < 8; i++) {
+		if (ds[i] > m1) {
+			m2 = m1; n2 = n1;
+			m1 = ds[i]; n1 = ns[i];
+		} else if (ds[i] > m2) {
+			m2 = ds[i]; n2 = ns[i];
+		}
+	}
+}
+
+void fragment() {
+	vec2 sz = max(panel_size, vec2(12.0, 12.0));
+	vec2 total_sz = sz + vec2(shadow_pad * 2.0);
+	vec2 p = UV * total_sz - vec2(shadow_pad);
+	vec2 local_uv = clamp(p / sz, vec2(0.0), vec2(1.0));
+
+	float sdf; float sdf2; vec2 n1; vec2 n2;
+	eval_chamfer_planes(p, sz, corner_cuts, sdf, sdf2, n1, n2);
+
+	float drop_sdf = chamfer_sdf(p - vec2(4.5, 7.5), sz, corner_cuts);
+	float drop_shadow = (1.0 - smoothstep(-1.0, max(shadow_pad * 0.78, 5.0), drop_sdf)) * 0.48;
+	float contact_ao = (1.0 - smoothstep(0.0, 4.2, sdf)) * 0.50;
+	float out_shadow_a = clamp(drop_shadow + contact_ao * (1.0 - drop_shadow * 0.45), 0.0, 0.72) * shadow_strength;
+
+	float body_mask = 1.0 - smoothstep(-0.65, 0.55, sdf);
+	if (body_mask <= 0.001 && out_shadow_a <= 0.002) {
+		discard;
+	}
+	vec4 shadow_out = vec4(0.010, 0.012, 0.018, out_shadow_a);
+	if (body_mask <= 0.001) {
+		COLOR = shadow_out;
+	} else {
+		float depth = max(-sdf, 0.0);
+		float bw = min(bevel_width, min(sz.x, sz.y) * 0.30);
+		float miter_gap = max(sdf - sdf2, 0.0);
+		float miter_blend = smoothstep(0.0, 0.85, miter_gap);
+		vec2 n_sum = n1 + n2;
+		vec2 n_mid = (dot(n_sum, n_sum) > 0.01) ? normalize(n_sum) : n1;
+		vec2 bevel_n2 = normalize(mix(n_mid, n1, miter_blend));
+		float miter_crease = (1.0 - smoothstep(0.0, 1.25, miter_gap)) * (1.0 - smoothstep(bw - 0.8, bw + 1.2, depth));
+
+		float in_bevel = 1.0 - smoothstep(bw - 0.8, bw + 0.7, depth);
+		float outer_lip = 1.0 - smoothstep(0.6, 1.7, depth);
+		float inner_ridge = 1.0 - smoothstep(0.0, 1.15, abs(depth - bw));
+
+		vec3 n_lip = normalize(vec3(bevel_n2 * 0.88, 0.47));
+		vec3 n_bevel = normalize(vec3(bevel_n2 * 0.74, 0.67));
+		vec3 n_plateau = vec3(0.0, 0.0, 1.0);
+		float grain_fine = value_noise(p * 0.45 + vec2(crack_seed));
+		float grain_coarse = value_noise(p * 0.14 + vec2(crack_seed * 0.5));
+		vec3 N = mix(n_plateau, mix(n_bevel, n_lip, outer_lip * 0.5), in_bevel);
+
+		vec3 L_key = normalize(vec3(-0.62, -0.72, 0.52));
+		vec3 L_rim = normalize(vec3(0.58, 0.62, 0.44));
+		vec3 V = vec3(0.0, 0.0, 1.0);
+		vec3 H_key = normalize(L_key + V);
+		float spec_matte = pow(max(dot(N, H_key), 0.0), 18.0);
+		float spec_crisp = pow(max(dot(N, H_key), 0.0), 64.0);
+		float ndl_rim = max(dot(N, L_rim), 0.0);
+		float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.2);
+
+		float core_thickness = smoothstep(bw * 0.3, bw * 2.5, depth);
+		vec3 obs_base = mix(obsidian_bevel.rgb * 0.72, obsidian_deep.rgb, core_thickness);
+		float cleavage = abs(grain_coarse - 0.5);
+		float vein_dark = (1.0 - smoothstep(0.02, 0.10, cleavage)) * 0.38;
+		obs_base = mix(obs_base, obs_base * 0.72, vein_dark * inclusion_strength * (1.0 - in_bevel * 0.5));
+		obs_base += vec3(((grain_fine * 0.65 + grain_coarse * 0.35) - 0.5) * 0.020);
+
+		float bevel_lit = dot(bevel_n2, normalize(vec2(-0.68, -0.73)));
+		vec3 bevel_tone = mix(
+			vec3(0.014, 0.017, 0.024),
+			mix(obsidian_bevel.rgb * 1.25, edge_stone_color.rgb * 0.46, 0.28 + highlight_boost * 0.18),
+			smoothstep(-0.70, 0.85, bevel_lit)
+		);
+		vec3 col = mix(obs_base, bevel_tone, in_bevel);
+		float absorption = mix(obsidian_bevel.a, obsidian_deep.a, smoothstep(bw * 0.15, bw * 1.15, depth));
+		absorption = clamp(absorption + disabled_dim * 0.07, 0.0, 0.97);
+
+		col *= mix(1.0, mix(1.04, 0.93, local_uv.y), 1.0 - in_bevel);
+		col += key_light_color.rgb * (spec_matte * 0.08 + spec_crisp * 0.14) * in_bevel;
+		col += rim_light_color.rgb * ndl_rim * 0.045 * in_bevel;
+		col += mix(rim_light_color.rgb, key_light_color.rgb, smoothstep(-0.2, 0.7, bevel_lit)) * fresnel * in_bevel * 0.075;
+
+		float miter_lit = clamp(0.25 + 0.75 * smoothstep(-0.4, 0.85, bevel_lit), 0.10, 1.0);
+		col += key_light_color.rgb * miter_crease * (0.06 + 0.14 * miter_lit + highlight_boost * 0.08);
+
+		float ridge_lit = smoothstep(-0.25, 0.78, bevel_lit);
+		col = mix(col, col * 0.56, inner_ridge * (1.0 - ridge_lit) * 0.65);
+		col += mix(edge_stone_color.rgb, key_light_color.rgb, 0.30) * inner_ridge * ridge_lit * (0.28 + highlight_boost * 0.18);
+
+		float outer_edge = 1.0 - smoothstep(0.0, 1.15, depth);
+		float outer_lit = smoothstep(-0.15, 0.80, bevel_lit);
+		col = mix(col, vec3(0.008, 0.010, 0.015), outer_edge * (1.0 - outer_lit) * 0.72);
+		col += mix(edge_stone_color.rgb, key_light_color.rgb, 0.35) * outer_edge * outer_lit * (0.26 + highlight_boost * 0.18);
+
+		if (accent_inlay_width > 0.1) {
+			float inlay_x0 = bw + 2.0;
+			float inlay_x1 = inlay_x0 + accent_inlay_width;
+			float inlay_mask = smoothstep(inlay_x0 - 0.6, inlay_x0 + 0.5, p.x)
+				* (1.0 - smoothstep(inlay_x1 - 0.5, inlay_x1 + 0.6, p.x))
+				* smoothstep(bw + 6.0, bw + 8.0, p.y)
+				* (1.0 - smoothstep(sz.y - bw - 8.0, sz.y - bw - 6.0, p.y));
+			vec3 inlay_col = mix(vec3(0.10, 0.11, 0.13), accent_color.rgb, 0.62) * mix(1.05, 0.72, local_uv.y);
+			col = mix(col, inlay_col, inlay_mask * 0.82);
+		}
+
+		if (inner_groove_alpha > 0.01 && min(sz.x, sz.y) > bw * 2.0 + 16.0) {
+			float g_off = bw + 3.5;
+			float g_d = depth - g_off;
+			float g_line = 1.0 - smoothstep(0.0, 1.05, abs(g_d));
+			float g_lit = smoothstep(-0.35, 0.65, -bevel_lit);
+			col = mix(col, vec3(0.008, 0.010, 0.015), g_line * (1.0 - g_lit * 0.70) * inner_groove_alpha * 0.85);
+			col += edge_stone_color.rgb * g_line * g_lit * inner_groove_alpha * 0.24;
+		}
+
+		if (highlight_boost > 0.01) {
+			col += mix(edge_stone_color.rgb, accent_color.rgb, 0.45) * highlight_boost * (0.055 + in_bevel * 0.09);
+		}
+
+		if (disabled_dim > 0.01) {
+			float lum = dot(col, vec3(0.299, 0.587, 0.114));
+			col = mix(col, vec3(lum) * 0.56, disabled_dim * 0.82);
+		}
+
+		vec3 final_rgb = mix(shadow_out.rgb, col, body_mask);
+		float final_a = clamp(mix(out_shadow_a, absorption, body_mask), 0.0, 1.0);
+		COLOR = vec4(final_rgb, final_a);
+	}
+}
+"""
+
+
+static func _get_hud_slab_shader() -> Shader:
+	if _hud_slab_shader == null:
+		_hud_slab_shader = Shader.new()
+		_hud_slab_shader.code = _HUD_SLAB_SHADER_CODE
+	return _hud_slab_shader
 
 
 static func make_slab_material(
@@ -240,10 +463,11 @@ static func make_slab_material(
 		accent_inlay_width := 0.0,
 		inner_groove_alpha := 0.36,
 		disabled_dim := 0.0,
-		edge_stone_override := Color(-1, -1, -1, -1)) -> ShaderMaterial:
+		edge_stone_override := Color(-1, -1, -1, -1),
+		no_refract := false) -> ShaderMaterial:
 	var t := tokens()
 	var mat := ShaderMaterial.new()
-	mat.shader = SLAB_SHADER
+	mat.shader = _get_hud_slab_shader() if no_refract else SLAB_SHADER
 	mat.set_shader_parameter("panel_size", Vector2(maxf(panel_size.x, 12.0), maxf(panel_size.y, 12.0)))
 	mat.set_shader_parameter("shadow_pad", shadow_pad)
 	mat.set_shader_parameter("corner_cuts", cuts)
@@ -254,9 +478,10 @@ static func make_slab_material(
 	mat.set_shader_parameter("rim_light_color", t["rim_light"])
 	mat.set_shader_parameter("accent_color", accent)
 	mat.set_shader_parameter("edge_stone_color", edge_stone_override if edge_stone_override.r >= 0.0 else t["edge_stone"])
-	mat.set_shader_parameter("refract_bevel", t["refract_bevel"])
-	mat.set_shader_parameter("refract_body", t["refract_body"])
-	mat.set_shader_parameter("body_blur", t["body_blur"])
+	if not no_refract:
+		mat.set_shader_parameter("refract_bevel", t["refract_bevel"])
+		mat.set_shader_parameter("refract_body", t["refract_body"])
+		mat.set_shader_parameter("body_blur", t["body_blur"])
 	mat.set_shader_parameter("inclusion_strength", t["inclusion_strength"])
 	mat.set_shader_parameter("crack_seed", crack_seed)
 	mat.set_shader_parameter("inner_groove_alpha", inner_groove_alpha)
@@ -321,6 +546,7 @@ static func attach_crystal_slab(owner: Control, opts: Dictionary = {}) -> ColorR
 	var inner_groove_alpha: float = float(opts.get("inner_groove_alpha", 0.32))
 	var disabled_dim: float = float(opts.get("disabled_dim", 0.0))
 	var edge_stone_override: Color = opts.get("edge_stone_override", Color(-1, -1, -1, -1))
+	var no_refract: bool = bool(opts.get("no_refract", false))
 	var pad_x: float = float(opts.get("pad_x", 12.0))
 	var pad_y: float = float(opts.get("pad_y", 8.0))
 	var pad_left: float = float(opts.get("pad_left", pad_x))
@@ -332,7 +558,7 @@ static func attach_crystal_slab(owner: Control, opts: Dictionary = {}) -> ColorR
 	var mat := make_slab_material(
 		initial_sz, cuts, bevel_width, shadow_pad, accent, use_card_depth,
 		crack_seed, highlight_boost, accent_inlay_width, inner_groove_alpha,
-		disabled_dim, edge_stone_override
+		disabled_dim, edge_stone_override, no_refract
 	)
 
 	var bg := ColorRect.new()

@@ -52,6 +52,7 @@ func _ready() -> void:
 	collision_layer = CollisionLayers.ENEMIES
 	collision_mask = CollisionLayers.WORLD | CollisionLayers.ACTORS
 	terrain_boundary_enabled = not is_boss and not is_flying
+	_has_dynamic_terrain_boundary = terrain_boundary_enabled
 	if terrain_boundary_enabled:
 		collision_mask |= CollisionLayers.ENEMY_TERRAIN_BOUNDARY
 	Events.enemy_registered.emit(self)
@@ -284,8 +285,7 @@ func is_being_watched() -> bool:
 		return false
 	if (-camera.global_basis.z).dot(offset.normalized()) < cos(deg_to_rad(9.0)):
 		return false
-	var query := PhysicsRayQueryParameters3D.create(camera.global_position, _eye(), CollisionLayers.WORLD)
-	return get_world_3d().direct_space_state.intersect_ray(query).is_empty()
+	return _ray_clear_world(camera.global_position, _eye())
 
 func start_attack() -> bool:
 	if is_traversing_nav_link() or attack_elapsed >= 0.0 or not is_instance_valid(target) or health.is_dead() or state == State.FLEE:

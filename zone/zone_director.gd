@@ -431,14 +431,19 @@ func _spawn_wave() -> void:
 	var room := reinforcement_config.max_alive - reinforcement_count()
 	var count := mini(reinforcement_config.per_wave, maxi(room, 0))
 	_wave_used_markers.clear()
+	var maps_to_update: Array[RID] = []
 	for _i in count:
-		_spawn_one()
+		var bound_map := _spawn_one(true)
+		if bound_map.is_valid() and not (bound_map in maps_to_update):
+			maps_to_update.append(bound_map)
+	for nav_map in maps_to_update:
+		NavigationServer3D.map_force_update(nav_map)
 
 
-func _spawn_one() -> void:
+func _spawn_one(defer_nav_update: bool = false) -> RID:
 	var point := _pick_spawn_marker()
 	if point == null:
-		return
+		return RID()
 	var actor_scene := reinforcement_scene if reinforcement_scene != null else ENEMY_SCENE
 	var enemy := actor_scene.instantiate() as Enemy
 	_reinforcement_serial += 1
@@ -453,16 +458,18 @@ func _spawn_one() -> void:
 	if enemy.has_method("set_steering_serial"):
 		enemy.set_steering_serial(_steering_serial)
 		_steering_serial += 1
+	var bound_map := RID()
 	if enemy.has_method("bind_navigation_map"):
-		var bound_map := get_navigation_map_for_actor(enemy)
+		bound_map = get_navigation_map_for_actor(enemy)
 		enemy.bind_navigation_map(bound_map)
-		if bound_map.is_valid():
+		if not defer_nav_update and bound_map.is_valid():
 			NavigationServer3D.map_force_update(bound_map)
 	if enemy.has_method("set_tactical_context"):
 		enemy.set_tactical_context(_tactical_queries, _attack_tokens, _vantage_points)
 	enemy.setup(_player, _cover_points, _firing_board)
 	enemy.begin_hunt()
 	reinforcement_spawned.emit(enemy.global_position)
+	return bound_map
 
 
 ## A marker out of the player's sight and at least MIN_SPAWN_DISTANCE away.

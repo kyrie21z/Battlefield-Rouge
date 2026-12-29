@@ -8,6 +8,7 @@ const BODY: PackedScene = preload("res://assets/models/characters/red_crystal_en
 const CRYSTAL: ShaderMaterial = preload("res://assets/materials/red_crystal_material_shader.tres")
 const CLOTH: Shader = preload("res://assets/materials/sloth_cloth.gdshader")
 static var _outfit_templates: Dictionary = {}
+static var _shared_palette: Dictionary = {}
 
 var kind := 0
 var gold_palette := false
@@ -44,6 +45,11 @@ var _motion := "idle"
 var _staff_pivot: Node3D
 var _staff_base_pos := Vector3.ZERO
 var _auto_locomotion := true
+var _crystal_shared := false
+var _light_shared := false
+var _crystal_meshes: Array[MeshInstance3D] = []
+var _light_meshes: Array[MeshInstance3D] = []
+var _cast_applied := false
 
 
 func configure(value: int) -> void:
@@ -56,39 +62,72 @@ func _ready() -> void:
 	_build()
 
 
+func _get_palette(gold: bool) -> Dictionary:
+	if _shared_palette.has(gold):
+		return _shared_palette[gold]
+	var lining := ShaderMaterial.new()
+	lining.shader = CLOTH
+	lining.set_shader_parameter("cloth_color", Color("23201d") if gold else Color(0.07, 0.12, 0.22))
+	lining.set_shader_parameter("sway", 0.018)
+	var metal := _material(Color("906a32") if gold else Color(0.22, 0.25, 0.27), 0.7, 0.34)
+	var edge := _material(Color("dfb25e") if gold else Color(0.49, 0.46, 0.42), 0.5, 0.42)
+	var dark := _material(Color("432a16") if gold else Color(0.025, 0.04, 0.085), 0.35, 0.67)
+	var light := _material(Color("ffd17a") if gold else Color(0.65, 0.84, 0.90), 0.2, 0.3)
+	light.emission_enabled = true
+	light.emission = Color("fca83c") if gold else Color(0.34, 0.68, 0.8)
+	light.emission_energy_multiplier = 0.35
+	var crystal := CRYSTAL.duplicate() as ShaderMaterial
+	crystal.set_shader_parameter("base_color", Color("9a5e21") if gold else Color(0.035, 0.075, 0.19))
+	crystal.set_shader_parameter("emission_color", Color("c47624") if gold else Color(0.04, 0.08, 0.20))
+	crystal.set_shader_parameter("rim_color", Color("ffc86a") if gold else Color(0.25, 0.48, 0.72))
+	crystal.set_shader_parameter("spec_color", Color("ffe0a3") if gold else Color(0.36, 0.52, 0.68))
+	crystal.set_shader_parameter("inner_glow", 0.06)
+	crystal.set_shader_parameter("roughness_value", 0.32)
+	crystal.set_shader_parameter("emission_strength", 0.12)
+	var entry := {
+		"lining": lining,
+		"metal": metal,
+		"edge": edge,
+		"dark": dark,
+		"light": light,
+		"crystal": crystal,
+	}
+	_shared_palette[gold] = entry
+	return entry
+
+
 func _build() -> void:
 	if _built:
 		return
 	_built = true
 	SlothShatter.prepare_templates()
+	var is_base: bool = (get_script() == SlothVisual)
+	var palette := _get_palette(gold_palette)
 	_cloth = ShaderMaterial.new()
 	_cloth.shader = CLOTH
-	_cloth.set_shader_parameter("cloth_color", Color(0.025, 0.047, 0.115))
-	_lining = ShaderMaterial.new()
-	_lining.shader = CLOTH
-	_lining.set_shader_parameter("cloth_color", Color(0.07, 0.12, 0.22))
-	_lining.set_shader_parameter("sway", 0.018)
-	_metal = _material(Color(0.22, 0.25, 0.27), 0.7, 0.34)
-	_edge = _material(Color(0.49, 0.46, 0.42), 0.5, 0.42)
-	_dark = _material(Color(0.025, 0.04, 0.085), 0.35, 0.67)
-	_light = _material(Color(0.65, 0.84, 0.90), 0.2, 0.3)
-	_light.emission_enabled = true
-	_light.emission = Color(0.34, 0.68, 0.8)
-	_light.emission_energy_multiplier = 0.45
-	_crystal = CRYSTAL.duplicate() as ShaderMaterial
-	_crystal.set_shader_parameter("base_color", Color(0.035, 0.075, 0.19))
-	_crystal.set_shader_parameter("emission_color", Color(0.04, 0.08, 0.20))
-	_crystal.set_shader_parameter("rim_color", Color(0.25, 0.48, 0.72))
-	_crystal.set_shader_parameter("spec_color", Color(0.36, 0.52, 0.68))
-	_crystal.set_shader_parameter("inner_glow", 0.06)
-	_crystal.set_shader_parameter("roughness_value", 0.32)
+	_cloth.set_shader_parameter("cloth_color", Color("181715") if gold_palette else Color(0.025, 0.047, 0.115))
 	if gold_palette:
-		_apply_gold_palette()
+		_cloth.set_shader_parameter("cast_glow", Vector3(0.055, 0.030, 0.010))
+	_metal = palette.metal
+	_edge = palette.edge
+	_dark = palette.dark
+	_lining = (palette.lining as ShaderMaterial).duplicate() as ShaderMaterial
+	if is_base:
+		_light = palette.light
+		_crystal = palette.crystal
+		_light_shared = true
+		_crystal_shared = true
+	else:
+		_light = (palette.light as StandardMaterial3D).duplicate() as StandardMaterial3D
+		_crystal = (palette.crystal as ShaderMaterial).duplicate() as ShaderMaterial
 	model = BODY.instantiate() as Node3D
 	model.name = "RedCrystalBody"
 	add_child(model)
+	_crystal_meshes.clear()
 	for child in model.find_children("*", "MeshInstance3D", true, false):
-		(child as MeshInstance3D).material_override = _crystal
+		var mi := child as MeshInstance3D
+		mi.material_override = _crystal
+		_crystal_meshes.append(mi)
 	for child in model.find_children("*", "Skeleton3D", true, false):
 		skeleton = child as Skeleton3D
 		break
@@ -100,6 +139,12 @@ func _build() -> void:
 	_build_outfit()
 	if staff_enabled:
 		_build_staff()
+	_light_meshes.clear()
+	if _outfit != null:
+		for child in _outfit.find_children("*", "MeshInstance3D", true, false):
+			var mi := child as MeshInstance3D
+			if mi.material_override == _light:
+				_light_meshes.append(mi)
 	play_motion("idle")
 	if animation != null:
 		animation.advance(0.0)
@@ -157,11 +202,34 @@ func _apply_gold_palette() -> void:
 
 
 func set_cast(amount: float) -> void:
-	_cast = clampf(amount, 0.0, 1.0)
+	var clamped := clampf(amount, 0.0, 1.0)
+	if _cast_applied and is_equal_approx(_cast, clamped):
+		return
+	_cast = clamped
+	_cast_applied = true
 	if _cloth != null:
 		_cloth.set_shader_parameter("cast_amount", _cast)
-		_light.emission_energy_multiplier = 0.35 + _cast * 0.8
-		_crystal.set_shader_parameter("emission_strength", 0.12 + _cast * 0.10)
+		if _cast > 0.001 or not _light_shared:
+			if _light_shared:
+				_light = _light.duplicate() as StandardMaterial3D
+				_light_shared = false
+				for mi in _light_meshes:
+					if is_instance_valid(mi):
+						mi.material_override = _light
+			_light.emission_energy_multiplier = 0.35 + _cast * 0.8
+		if _cast > 0.001 or not _crystal_shared:
+			_ensure_unique_crystal()
+			_crystal.set_shader_parameter("emission_strength", 0.12 + _cast * 0.10)
+
+
+func _ensure_unique_crystal() -> void:
+	if not _crystal_shared or _crystal == null:
+		return
+	_crystal = _crystal.duplicate() as ShaderMaterial
+	_crystal_shared = false
+	for mi in _crystal_meshes:
+		if is_instance_valid(mi):
+			mi.material_override = _crystal
 
 
 func _build_staff() -> void:
@@ -180,6 +248,7 @@ func _build_staff() -> void:
 	_torus(_staff_pivot,crown,0.23,0.034,_metal,Vector3(PI*0.5,0,0))
 	_torus(_staff_pivot,crown,0.18,0.018,_edge,Vector3(PI*0.5,0.9,0))
 	_sphere(_staff_pivot,crown,0.115,_light).scale.y = 1.65
+	_batch_meshes(_staff_pivot)
 	staff_tip = Node3D.new()
 	staff_tip.name = "StaffTip"
 	staff_tip.position = crown
@@ -252,9 +321,9 @@ func _process(delta: float) -> void:
 	_time += eff_dt
 	if _cloth != null:
 		_cloth.set_shader_parameter("visual_time", _time)
-	if _lining != null:
-		_lining.set_shader_parameter("visual_time", _time)
 	if not _dead:
+		if _lining != null:
+			_lining.set_shader_parameter("visual_time", _time)
 		_locomotion.step(get_parent() as Node3D, delta)
 		_sync_sloth_animation(time_scale, stunned)
 		if _auto_locomotion and model != null and _outfit != null:
@@ -277,6 +346,7 @@ func _process(delta: float) -> void:
 			var wave := sin(PI * (1.0 - _evade_left / 0.25))
 			position = _evade_origin + Vector3.RIGHT * wave * 0.24 * _evade_sign
 			rotation.z = _evade_rotation + wave * 0.08 * _evade_sign
+			_ensure_unique_crystal()
 			_crystal.set_shader_parameter("rim_strength", 0.55 + wave * 0.95)
 			if _evade_left <= 0.0:
 				position = _evade_origin
@@ -588,7 +658,8 @@ func _build_recluse() -> void:
 		petal.rotation.z = side * (-0.23 + row * 0.16)
 		var rim := _box(pivot, Vector3(side * 0.08, 0.14, -0.315), Vector3(0.26, 0.016, 0.018), _edge)
 		rim.rotation.z = petal.rotation.z
-		_box(pivot, Vector3(side * 0.16, 0.02, -0.318), Vector3(0.015, 0.19, 0.012), _metal)
+		var strip := _box(pivot, Vector3(side * 0.16, 0.02, -0.318), Vector3(0.015, 0.19, 0.012), _metal)
+		strip.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		for j in 3:
 			var p := Vector3(side * (0.12 + j * 0.028), -0.085 + j * 0.035, -0.321)
 			_box(pivot, p, Vector3(0.007, 0.032, 0.006), _light)
@@ -623,12 +694,18 @@ func _material(color: Color, metallic: float, roughness: float) -> StandardMater
 	return mat
 
 
+func _apply_default_shadow(node: MeshInstance3D, mat: Material) -> void:
+	if mat != null and (mat == _light or mat == _edge):
+		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+
 func _box(parent: Node3D, pos: Vector3, size: Vector3, mat: Material) -> MeshInstance3D:
 	var mesh := BoxMesh.new()
 	mesh.size = size
 	var result := MeshInstance3D.new()
 	result.mesh = mesh
 	result.material_override = mat
+	_apply_default_shadow(result, mat)
 	result.position = pos
 	parent.add_child(result)
 	return result
@@ -643,6 +720,7 @@ func _sphere(parent: Node3D, pos: Vector3, radius: float, mat: Material) -> Mesh
 	var result := MeshInstance3D.new()
 	result.mesh = mesh
 	result.material_override = mat
+	_apply_default_shadow(result, mat)
 	result.position = pos
 	parent.add_child(result)
 	return result
@@ -657,6 +735,7 @@ func _torus(parent: Node3D, pos: Vector3, radius: float, thickness: float, mat: 
 	var result := MeshInstance3D.new()
 	result.mesh = mesh
 	result.material_override = mat
+	_apply_default_shadow(result, mat)
 	result.position = pos
 	result.rotation = rot
 	parent.add_child(result)
@@ -675,6 +754,7 @@ func _line(parent: Node3D, a: Vector3, b: Vector3, radius: float, mat: Material)
 	var node := MeshInstance3D.new()
 	node.mesh = mesh
 	node.material_override = mat
+	_apply_default_shadow(node, mat)
 	parent.add_child(node)
 	node.position = (a + b) * 0.5
 	var up := (b - a).normalized()
@@ -736,18 +816,21 @@ func _mesh(parent: Node3D, st: SurfaceTool, mat: Material, label: String) -> Mes
 	node.name = label
 	node.mesh = st.commit()
 	node.material_override = mat
+	_apply_default_shadow(node, mat)
 	parent.add_child(node)
 	return node
 
 
 func _batch_meshes(parent: Node3D) -> void:
 	# Keep each bone/hinge independent but merge static decorations sharing its
-	# material. Hundreds of stitches and links cost a handful of outfit draws.
+	# material and shadow mode. Hundreds of stitches and links cost a handful of draws.
 	var groups := {}
 	for child in parent.get_children():
 		if child is MeshInstance3D:
 			var mesh_node := child as MeshInstance3D
-			var key := mesh_node.material_override.get_instance_id()
+			if mesh_node.material_override == null or mesh_node.mesh == null or mesh_node.get_child_count() > 0:
+				continue
+			var key := "%d:%d" % [mesh_node.material_override.get_instance_id(), mesh_node.cast_shadow]
 			if not groups.has(key):
 				groups[key] = []
 			groups[key].append(mesh_node)
@@ -759,11 +842,62 @@ func _batch_meshes(parent: Node3D) -> void:
 			continue
 		var st := SurfaceTool.new()
 		st.begin(Mesh.PRIMITIVE_TRIANGLES)
-		var mat: Material = nodes[0].material_override
+		var first := nodes[0] as MeshInstance3D
+		var mat: Material = first.material_override
+		var shadow_mode := first.cast_shadow
 		for child in nodes:
 			st.append_from(child.mesh, 0, child.transform)
 			child.free()
-		_mesh(parent, st, mat, "OutfitDetailBatch")
+		var merged := _mesh(parent, st, mat, "OutfitDetailBatch")
+		merged.cast_shadow = shadow_mode
+
+
+func _collect_subtree_meshes(node: Node3D, rel_xf: Transform3D, out: Array[Dictionary]) -> void:
+	for child in node.get_children():
+		if child is MeshInstance3D:
+			var mi := child as MeshInstance3D
+			if mi.material_override == null or mi.mesh == null or mi.get_child_count() > 0:
+				continue
+			out.append({"node": mi, "xf": rel_xf * mi.transform})
+		elif child is Node3D:
+			var sub := child as Node3D
+			_collect_subtree_meshes(sub, rel_xf * sub.transform, out)
+
+
+func _prune_empty_containers(node: Node3D, root: Node3D) -> void:
+	for child in node.get_children():
+		if child is Node3D and not (child is MeshInstance3D):
+			_prune_empty_containers(child as Node3D, root)
+			if child != root and child.get_child_count() == 0:
+				child.free()
+
+
+func _batch_subtree_into(root: Node3D) -> void:
+	var collected: Array[Dictionary] = []
+	_collect_subtree_meshes(root, Transform3D.IDENTITY, collected)
+	var groups := {}
+	for entry in collected:
+		var mi := entry.node as MeshInstance3D
+		var key := "%d:%d" % [mi.material_override.get_instance_id(), mi.cast_shadow]
+		if not groups.has(key):
+			groups[key] = []
+		groups[key].append(entry)
+	for key in groups:
+		var entries: Array = groups[key]
+		if entries.size() < 2:
+			continue
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		var first := entries[0].node as MeshInstance3D
+		var mat: Material = first.material_override
+		var shadow_mode := first.cast_shadow
+		for entry in entries:
+			var mi := entry.node as MeshInstance3D
+			st.append_from(mi.mesh, 0, entry.xf as Transform3D)
+			mi.free()
+		var merged := _mesh(root, st, mat, "OutfitDetailBatch")
+		merged.cast_shadow = shadow_mode
+	_prune_empty_containers(root, root)
 
 
 func play_evade(side: float) -> void:

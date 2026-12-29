@@ -534,6 +534,23 @@ static func make_impact_burst_material(
 	return mat
 
 
+## Cached immutable tip star-glint material for Projectile (keyed by preset + tint).
+static func make_projectile_glint_material(tint: Color) -> ShaderMaterial:
+	var key := "proj_glint_%d_%s" % [_preset_version, tint.to_html(false)]
+	if _mat_cache.has(key):
+		return _mat_cache[key] as ShaderMaterial
+	var p := params()
+	var ramp := thermal_ramp_from_tint(tint)
+	var mat := make_impact_burst_material(
+		ramp["outer"], ramp["mid"], ramp["core"], 0.0,
+		float(p["projectile_hdr"]) * 0.95, true, fmod(tint.h * 47.0, 32.0)
+	)
+	mat.set_shader_parameter("progress", 0.14)
+	mat.set_shader_parameter("soft_distance", 0.16)
+	_mat_cache[key] = mat
+	return mat
+
+
 static func make_soot_smoke_material(
 	soot_col: Color = Color(0.024, 0.026, 0.034, 1.0),
 	ash_col: Color = Color(0.11, 0.115, 0.135, 1.0),

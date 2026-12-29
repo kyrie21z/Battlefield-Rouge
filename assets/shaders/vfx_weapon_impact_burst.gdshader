@@ -29,12 +29,6 @@ uniform sampler2D depth_tex : hint_depth_texture, filter_linear_mipmap;
 void vertex() {
 	if (billboard) {
 		MODELVIEW_MATRIX = VIEW_MATRIX * mat4(
-			vec4(normalize(cross(vec3(0.0, 1.0, 0.0), MAIN_CAM_INV_VIEW_MATRIX[2].xyz)), 0.0),
-			vec4(0.0, 1.0, 0.0, 0.0),
-			vec4(normalize(MAIN_CAM_INV_VIEW_MATRIX[2].xyz), 0.0),
-			MODEL_MATRIX[3]
-		);
-		MODELVIEW_MATRIX = VIEW_MATRIX * mat4(
 			MAIN_CAM_INV_VIEW_MATRIX[0],
 			MAIN_CAM_INV_VIEW_MATRIX[1],
 			MAIN_CAM_INV_VIEW_MATRIX[2],
@@ -60,7 +54,7 @@ void fragment() {
 
 	if (burst_mode < 0.5) {
 		// Mode 0: Crisp 2-frame anisotropic star-flash + sharp radial spikes (no flat white blob!)
-		float n = vfx_fbm(vec2(cos(ang) * 2.6 + seed_phase, sin(ang) * 2.6 + r * 3.4));
+		float n = vfx_vnoise(vec2(cos(ang) * 2.6 + seed_phase, sin(ang) * 2.6 + r * 3.4));
 		float rays = pow(abs(cos(ang * 4.0 + seed_phase)), 8.5) * 0.78
 			+ pow(abs(sin(ang * 6.0 - seed_phase * 0.7)), 11.0) * 0.52;
 		float star = smoothstep(0.92, 0.06, r / max(0.22 + rays * 0.74 + n * 0.14, 0.08));
@@ -101,9 +95,10 @@ void fragment() {
 	} else {
 		// Mode 3: Torn 3D energy shock dome — aggressive noise rips break up smooth bubble silhouette!
 		float fres = vfx_fresnel(NORMAL, VIEW, 2.65);
-		float n_rip = vfx_fbm(UV * 5.2 + vec2(TIME * 0.9 + seed_phase, -TIME * 1.4));
-		float n_fine = vfx_fbm(UV * 11.0 - vec2(TIME * 1.6, seed_phase));
-		float cracks = pow(vfx_ridged(UV * 7.2 + vec2(seed_phase, -TIME * 2.8)), 4.6);
+		float n_rip = vfx_vnoise(UV * 5.2 + vec2(TIME * 0.9 + seed_phase, -TIME * 1.4));
+		float n_fine = vfx_vnoise(UV * 11.0 - vec2(TIME * 1.6, seed_phase));
+		float cr_n = vfx_vnoise(UV * 7.2 + vec2(seed_phase, -TIME * 2.8));
+		float cracks = pow(1.0 - abs(cr_n * 2.0 - 1.0), 7.5);
 		// Open-top & ragged noise breaches so it reads as a tearing kinetic wave, never a soap bubble
 		float polar_cut = smoothstep(0.06, 0.38, UV.y) * smoothstep(0.96, 0.62, UV.y);
 		float rip_threshold = 0.36 + progress * 0.55;
@@ -114,7 +109,9 @@ void fragment() {
 		rgb = vfx_hdr_ramp(heat, outer_color.rgb, mid_color.rgb, core_color.rgb, hdr_peak * 0.78);
 	}
 
-	float depth_fade = vfx_depth_soft(depth_tex, SCREEN_UV, FRAGCOORD.z, INV_PROJECTION_MATRIX, soft_distance);
+	float depth_fade = (burst_mode >= 0.5 && soft_distance > 0.001)
+		? vfx_depth_soft(depth_tex, SCREEN_UV, FRAGCOORD.z, INV_PROJECTION_MATRIX, soft_distance)
+		: 1.0;
 	float final_alpha = clamp(alpha * opacity * depth_fade * COLOR.a, 0.0, 1.0);
 
 	ALBEDO = rgb * COLOR.rgb;

@@ -8,7 +8,6 @@ render_mode blend_mix, depth_draw_never, cull_disabled, unshaded, shadows_disabl
 // (zero pale blue plastic mat, zero floor-wide blowout), delicate submerged sapphire
 // caustics, razor-sharp etched outer runic meniscus rim, and Reverse-Z vfx_depth_soft().
 
-uniform sampler2D screen_tex : hint_screen_texture, filter_linear_mipmap;
 uniform sampler2D depth_tex : hint_depth_texture, filter_linear_mipmap;
 
 uniform float fade : hint_range(0.0, 1.0) = 1.0;
@@ -33,7 +32,7 @@ void fragment() {
 	float ang = atan(dir.y, dir.x);
 
 	// Organic ink puddle contour well inside carrier quad.
-	float edge_noise = vfx_fbm4(p * 3.4 + vec2(seed_offset * 2.3, -seed_offset * 1.7));
+	float edge_noise = vfx_fbm3(p * 3.4 + vec2(seed_offset * 2.3, -seed_offset * 1.7));
 	float r_eff = r + (edge_noise - 0.5) * 0.17;
 	float puddle_mask = smoothstep(0.75, 0.52, r_eff) * edge_kill;
 	if (puddle_mask < 0.008) {
@@ -44,8 +43,8 @@ void fragment() {
 	float capillary = sin(r_eff * 22.0 - t * 3.2 + edge_noise * 3.5) * 0.5 + 0.5;
 	capillary = pow(capillary, 5.0) * smoothstep(0.64, 0.18, r_eff);
 	vec2 c1 = vfx_voronoi_caustics(p * 4.8 + vec2(t * 0.22, -t * 0.18), t * 1.1);
-	vec2 c2 = vfx_voronoi_caustics(p * 7.8 - vec2(t * 0.16, t * 0.24), -t * 0.9);
-	float caust = pow(clamp(c1.x * 0.72 + c2.x * 0.45, 0.0, 1.0), 2.8);
+	float c2_shimmer = vfx_vnoise(p * 8.4 - vec2(t * 0.45, -t * 0.52) + c1.y * 1.8);
+	float caust = pow(clamp(c1.x * 0.82 + c2_shimmer * c1.x * 0.42, 0.0, 1.0), 2.6);
 
 	// Razor-sharp Hades II etched outer runic perimeter (strictly at the pool rim).
 	float outer_rim = exp(-pow((r_eff - 0.68) / 0.018, 2.0)) * edge_kill;

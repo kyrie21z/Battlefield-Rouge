@@ -65,8 +65,16 @@ static func spawn(parent: Node, from: Vector3, direction: Vector3, p_source: Nod
 	return projectile
 
 
+## Subclasses with custom realm visuals (Sloth/Wrath/Sorrow) override this to
+## return false so base _ready() skips building 4 placeholder meshes & glint_mat.
+func _uses_default_projectile_visuals() -> bool:
+	return true
+
+
 func _ready() -> void:
 	_tracer_length = maxf(TRACER_MIN_LENGTH, speed * TRACER_SECONDS)
+	if not _uses_default_projectile_visuals():
+		return
 	var p := WeaponVFXStyle.params()
 	var ramp := WeaponVFXStyle.thermal_ramp_from_tint(tint)
 	var width_scale := float(p["tracer_width_scale"])
@@ -113,29 +121,16 @@ func _ready() -> void:
 	sheath.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(sheath)
 
-	# 4. Crisp anisotropic HDR star-glint at tip (reads end-on without washing screen as a blurry blob)
+	# 4. Crisp anisotropic HDR star-glint at tip (cached per tint+preset; no per-shot OmniLight3D)
 	var glint := MeshInstance3D.new()
 	glint.name = "TipStarGlint"
 	glint.mesh = WeaponVFXStyle.unit_quad_mesh()
-	var glint_mat := WeaponVFXStyle.make_impact_burst_material(
-		ramp["outer"], ramp["mid"], ramp["core"], 0.0,
-		float(p["projectile_hdr"]) * 0.95, true, fmod(tint.h * 47.0, 32.0)
-	)
-	glint_mat.set_shader_parameter("progress", 0.14)
-	glint_mat.set_shader_parameter("soft_distance", 0.16)
-	glint.material_override = glint_mat
+	glint.material_override = WeaponVFXStyle.make_projectile_glint_material(tint)
 	var glint_s := 0.34 * width_scale
 	glint.scale = Vector3.ONE * glint_s
 	glint.position.z = -_tracer_length
 	glint.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(glint)
-
-	var light := OmniLight3D.new()
-	light.light_color = ramp["mid"]
-	light.light_energy = 1.35 * float(p["hdr_scale"])
-	light.omni_range = 1.9
-	light.position.z = -_tracer_length
-	add_child(light)
 
 
 ## Length of the visible tracer in metres. For tests.

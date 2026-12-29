@@ -85,11 +85,32 @@ var room_clear_feedback: RoomClearFeedback
 var combat_feedback: CombatFeedbackLayer
 var controls_checklist: ControlsChecklistHUD
 var crown_hint: CrownHintBanner
+var _back_buffer_copy: BackBufferCopy
+
+# Dirty-tracking caches for per-frame HUD readouts & crosshair.
+var _last_objective_text := ""
+var _last_objective_color := Color.TRANSPARENT
+var _last_realm_caption := ""
+var _last_ammo_val := -1
+var _last_ammo_cap := -1
+var _last_ammo_reloading := false
+var _last_boss_hp_text := ""
+var _last_monochrome := -1.0
+var _last_stasis_param := -1.0
+var _last_xhair_gap := -1.0
+var _last_xhair_show_lines := true
+var _last_xhair_focused := false
+var _last_xhair_overheated := false
+var _last_xhair_overheat_frac := -1.0
+var _last_xhair_thermal_warn := -1.0
+var _last_xhair_spin_charge := -1.0
+var _last_xhair_spin_ready := false
+var _xhair_drawn_once := false
 
 
 func _ready() -> void:
 	layer = 10
-	CrystalStyle.ensure_back_buffer_copy(self, 0)
+	_back_buffer_copy = CrystalStyle.ensure_back_buffer_copy(self, 0, false)
 	_root = Control.new()
 	_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -104,6 +125,7 @@ func _ready() -> void:
 	var material_value := ShaderMaterial.new()
 	material_value.shader = shader
 	_monochrome.material = material_value
+	_monochrome.hide()
 	_root.add_child(_monochrome)
 
 	# Mount full-screen 3D clear post-FX right after CrystalBackBufferCopy / _monochrome
@@ -178,10 +200,12 @@ func _ready() -> void:
 	pause_menu.configure_exit_button(stage.campaign, "进度已保存至本房间起点")
 	pause_menu.return_to_title_requested.connect(stage.request_title)
 	pause_menu.opened.connect(room_clear_feedback.cancel)
+	pause_menu.visibility_changed.connect(_sync_back_buffer_copy)
 
 	inspector = preload("res://ui/codex/build_inspector.tscn").instantiate() as BuildInspector
 	inspector.player = stage.player
 	_root.add_child(inspector)
+	inspector.visibility_changed.connect(_sync_back_buffer_copy)
 
 	stage.player.boons.changed.connect(_refresh_boons)
 	if stage.player.boons.has_signal("rift_changed"):
@@ -241,6 +265,7 @@ func _on_combat_room_cleared(_room: RealmStage, payload: Dictionary) -> void:
 	var pulse_hold_ratio := float(payload.get("pulse_hold_ratio", -1.0))
 	var pulse_slowmo_ratio := float(payload.get("pulse_slowmo_ratio", -1.0))
 	var pulse_peak := float(payload.get("pulse_peak", -1.0))
+	CrystalStyle.set_back_buffer_copy_enabled(_back_buffer_copy, true)
 	room_clear_feedback.trigger_tier(accent, tier, pulse_duration, pulse_hold_ratio, pulse_peak, pulse_slowmo_ratio)
 
 
@@ -248,6 +273,7 @@ func _on_realm_defeated(_room: RealmStage) -> void:
 	if not is_instance_valid(room_clear_feedback):
 		return
 	var profile := RealmStage.clear_profile(RealmStage.ClearTier.BOSS)
+	CrystalStyle.set_back_buffer_copy_enabled(_back_buffer_copy, true)
 	room_clear_feedback.trigger_tier(
 		CrystalStyle.sin_accent(stage.realm),
 		RoomClearFeedback.Tier.BOSS,
@@ -308,6 +334,7 @@ func _build_boss_ruler() -> void:
 		"pad_right": 18.0,
 		"pad_top": 10.0,
 		"pad_bottom": 12.0,
+		"no_refract": true,
 	})
 	_root.add_child(_boss_header)
 
@@ -362,18 +389,21 @@ func _update_boss_readout() -> void:
 	if _boss_hp == null:
 		return
 	if not is_instance_valid(stage.boss) or stage.boss.health == null or stage.boss.health.is_dead():
-		_boss_hp.text = ""
-		if _boss_state != null:
+		if _last_boss_hp_text != "":
+			_last_boss_hp_text = ""
+			_boss_hp.text = ""
+		if _boss_state != null and _boss_state.visible:
 			_boss_state.hide()
 		return
 	var h := stage.boss.health
 	var cur := maxi(0, ceili(h.health))
 	var max_h := maxi(1, ceili(h.max_health))
 	var pct := clampi(roundi(100.0 * h.health / maxf(h.max_health, 1.0)), 0, 100)
-	if h.shield_points > 0.0:
-		_boss_hp.text = "%d / %d (+%d) · %d%%" % [cur, max_h, ceili(h.shield_points), pct]
-	else:
-		_boss_hp.text = "%d / %d · %d%%" % [cur, max_h, pct]
+	var next_boss_hp := "%d / %d (+%d) · %d%%" % [cur, max_h, ceili(h.shield_points), pct] \
+		if h.shield_points > 0.0 else "%d / %d · %d%%" % [cur, max_h, pct]
+	if next_boss_hp != _last_boss_hp_text:
+		_last_boss_hp_text = next_boss_hp
+		_boss_hp.text = next_boss_hp
 	if _boss_state != null:
 		if stage.boss is FearOculus and (stage.boss as FearOculus).phase == 2:
 			if _boss_state.text != "破绽":
@@ -530,6 +560,7 @@ func _build_exit_and_death_feedback() -> void:
 		"use_card_depth": true,
 		"accent_inlay_width": 2.5,
 		"inner_groove_alpha": 0.28,
+		"no_refract": true,
 	})
 	_root.add_child(_exit_hint)
 	_exit_hint.hide()
@@ -549,6 +580,7 @@ func _build_exit_and_death_feedback() -> void:
 		"pad_right": 20.0,
 		"pad_top": 10.0,
 		"pad_bottom": 10.0,
+		"no_refract": true,
 	})
 	var shop_row := HBoxContainer.new()
 	shop_row.name = "ShopPromptRow"
@@ -642,6 +674,7 @@ func _build_panic_banner() -> void:
 		"pad_right": 18.0,
 		"pad_top": 10.0,
 		"pad_bottom": 10.0,
+		"no_refract": true,
 	})
 
 	var column := VBoxContainer.new()
@@ -697,6 +730,7 @@ func _build_lethargy_banner() -> void:
 		"pad_right": 16.0,
 		"pad_top": 8.0,
 		"pad_bottom": 8.0,
+		"no_refract": true,
 	})
 
 	var column := VBoxContainer.new()
@@ -1032,47 +1066,105 @@ func _process(delta: float) -> void:
 		and not stage.awaiting_deep_kiln() and not stage.awaiting_yard_advance() \
 		and not stage.awaiting_court_advance() and not stage.awaiting_crossing_advance() \
 		and not stage.awaiting_entry_boon and rem > 0
+	var next_obj_text: String
+	var next_obj_color: Color
 	if in_combat_count:
 		if stage.total_waves() > 1:
-			_objective.text = "第 %d/%d 波 · 剩余 %d" % [stage.current_wave(), stage.total_waves(), rem]
+			next_obj_text = "第 %d/%d 波 · 剩余 %d" % [stage.current_wave(), stage.total_waves(), rem]
 		else:
-			_objective.text = "剩余 %d" % rem
-		_objective.add_theme_color_override("font_color", Color("ff767b") if rem <= 3 else Color("f4f2ec"))
+			next_obj_text = "剩余 %d" % rem
+		next_obj_color = Color("ff767b") if rem <= 3 else Color("f4f2ec")
 	else:
-		_objective.text = stage.objective_text()
-		_objective.add_theme_color_override("font_color", Color("e6d09c"))
+		next_obj_text = stage.objective_text()
+		next_obj_color = Color("e6d09c")
+	if next_obj_text != _last_objective_text:
+		_last_objective_text = next_obj_text
+		_objective.text = next_obj_text
+	if next_obj_color != _last_objective_color:
+		_last_objective_color = next_obj_color
+		_objective.add_theme_color_override("font_color", next_obj_color)
 	_update_boss_readout()
 	# Live caption: a boss kill grants the deprivation that removes the rest
 	# room from every later floor, and the badge must follow in the same frame.
 	if _realm_caption != null:
-		_realm_caption.text = "%s %s ·" % [RealmStage.TITLES[stage.realm], stage.room_badge_text()]
-	_ammo.text = "%d / %d\n%s" % [player.weapon.ammo, player.weapon.magazine_capacity(), "晶体重组…" if player.weapon.is_reloading() else "黑晶手枪"]
+		var next_caption := "%s %s ·" % [RealmStage.TITLES[stage.realm], stage.room_badge_text()]
+		if next_caption != _last_realm_caption:
+			_last_realm_caption = next_caption
+			_realm_caption.text = next_caption
+	var cur_ammo := player.weapon.ammo
+	var cur_cap := player.weapon.magazine_capacity()
+	var cur_reloading := player.weapon.is_reloading()
+	if cur_ammo != _last_ammo_val or cur_cap != _last_ammo_cap or cur_reloading != _last_ammo_reloading:
+		_last_ammo_val = cur_ammo
+		_last_ammo_cap = cur_cap
+		_last_ammo_reloading = cur_reloading
+		_ammo.text = "%d / %d\n%s" % [cur_ammo, cur_cap, "晶体重组…" if cur_reloading else "黑晶手枪"]
 
 	var camera := get_viewport().get_camera_3d()
 	if camera != null:
 		var half_height := get_viewport().get_visible_rect().size.y * 0.5
 		crosshair.gap = 2.0 + half_height * tan(deg_to_rad(player.weapon.spread_degrees())) / tan(deg_to_rad(camera.fov) * 0.5) if settings.dynamic_gap else crosshair.min_gap
-	crosshair.visible = not player.health.is_dead() and not selecting
+	var next_xhair_vis := not player.health.is_dead() and not selecting
+	if crosshair.visible != next_xhair_vis:
+		crosshair.visible = next_xhair_vis
 	crosshair.show_lines = not player.is_aiming()
 	crosshair.focused = player.is_aiming()
 	crosshair.sync_weapon_thermal(player.weapon)
-	crosshair.queue_redraw()
+	if next_xhair_vis and (not _xhair_drawn_once \
+			or absf(crosshair.gap - _last_xhair_gap) > 0.05 \
+			or crosshair.show_lines != _last_xhair_show_lines \
+			or crosshair.focused != _last_xhair_focused \
+			or crosshair.overheated != _last_xhair_overheated \
+			or absf(crosshair.overheat_fraction - _last_xhair_overheat_frac) > 0.004 \
+			or absf(crosshair.thermal_warning - _last_xhair_thermal_warn) > 0.004 \
+			or absf(crosshair.spin_charge - _last_xhair_spin_charge) > 0.004 \
+			or crosshair.spin_ready != _last_xhair_spin_ready):
+		_xhair_drawn_once = true
+		_last_xhair_gap = crosshair.gap
+		_last_xhair_show_lines = crosshair.show_lines
+		_last_xhair_focused = crosshair.focused
+		_last_xhair_overheated = crosshair.overheated
+		_last_xhair_overheat_frac = crosshair.overheat_fraction
+		_last_xhair_thermal_warn = crosshair.thermal_warning
+		_last_xhair_spin_charge = crosshair.spin_charge
+		_last_xhair_spin_ready = crosshair.spin_ready
+		crosshair.queue_redraw()
 
 	damage_indicator.visible = player.realm_effects.warnings_enabled
-	_monochrome.visible = player.realm_effects.monochrome > 0
-	(_monochrome.material as ShaderMaterial).set_shader_parameter("amount", player.realm_effects.monochrome)
+	var mono_amount: float = player.realm_effects.monochrome
+	var mono_vis := mono_amount > 0.0
+	if _monochrome.visible != mono_vis:
+		_monochrome.visible = mono_vis
+	if mono_vis and not is_equal_approx(mono_amount, _last_monochrome):
+		_last_monochrome = mono_amount
+		(_monochrome.material as ShaderMaterial).set_shader_parameter("amount", mono_amount)
 	if _stasis != null:
 		var stasis_ratio := (1.0 - player.stasis_multiplier()) / 0.25
 		var lethargy_ratio := 0.72 if player.is_lethargic() else 0.0
 		var strength := 0.0 if player.health.is_dead() else maxf(stasis_ratio, lethargy_ratio)
 		_stasis_strength = move_toward(_stasis_strength, strength, delta * 7.0)
-		_stasis.visible = _stasis_strength > 0.0
-		(_stasis.material as ShaderMaterial).set_shader_parameter("amount", _stasis_strength)
+		var stasis_vis := _stasis_strength > 0.0
+		if _stasis.visible != stasis_vis:
+			_stasis.visible = stasis_vis
+		if stasis_vis and not is_equal_approx(_stasis_strength, _last_stasis_param):
+			_last_stasis_param = _stasis_strength
+			(_stasis.material as ShaderMaterial).set_shader_parameter("amount", _stasis_strength)
 	_update_panic_feedback(delta, player, selecting)
 	_update_lethargy_feedback(player, selecting)
+	_sync_back_buffer_copy()
 	if "unbuffered" in player.health and player.health.get("unbuffered"):
 		vitals.delayed_health = player.health.health
 		vitals._trail.reset(player.health.health)
+
+
+func _sync_back_buffer_copy() -> void:
+	var needs_bbc := (is_instance_valid(room_clear_feedback) and room_clear_feedback.visible) \
+		or (_monochrome != null and _monochrome.visible) \
+		or (_stasis != null and _stasis.visible) \
+		or (_panic_overlay != null and _panic_overlay.visible) \
+		or (is_instance_valid(pause_menu) and pause_menu.visible) \
+		or (is_instance_valid(inspector) and inspector.visible)
+	CrystalStyle.set_back_buffer_copy_enabled(_back_buffer_copy, needs_bbc)
 
 
 func _damaged(amount: float, _part: Hitbox.BodyPart, source: Node) -> void:
@@ -1289,6 +1381,7 @@ func _build_rift_hud() -> void:
 		"pad_right": 18.0,
 		"pad_top": 10.0,
 		"pad_bottom": 10.0,
+		"no_refract": true,
 	})
 	_rift_transform_label = CrystalStyle.make_etched_label("", 15, CrystalStyle.MUTED_BRONZE_LIGHT, 800, false, 1)
 	_rift_transform_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -1316,6 +1409,7 @@ func _build_rift_hud() -> void:
 		"pad_right": 16.0,
 		"pad_top": 10.0,
 		"pad_bottom": 10.0,
+		"no_refract": true,
 	})
 	_rift_reject_label = CrystalStyle.make_etched_label("", 15, Color("d9787c"), 800, false, 1)
 	_rift_reject_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -1351,6 +1445,7 @@ func _refresh_rift_curses() -> void:
 			"pad_right": 14.0,
 			"pad_top": 5.0,
 			"pad_bottom": 5.0,
+			"no_refract": true,
 		})
 		var lbl := CrystalStyle.make_etched_label(RiftManager.format_curse_hud_line(entry), 13, Color("d8cce8"), 800, false, 1)
 		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER

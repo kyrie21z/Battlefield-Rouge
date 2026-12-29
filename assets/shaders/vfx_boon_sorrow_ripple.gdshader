@@ -8,7 +8,6 @@ render_mode blend_mix, depth_draw_never, cull_disabled, unshaded, shadows_disabl
 // deep pelagic obsidian ink trough anchor, sharp etched outer runic crest with
 // thermal HDR highlight, Reverse-Z vfx_depth_soft() + vfx_intersection_rim().
 
-uniform sampler2D screen_tex : hint_screen_texture, filter_linear_mipmap;
 uniform sampler2D depth_tex : hint_depth_texture, filter_linear_mipmap;
 
 uniform float progress : hint_range(0.0, 1.0) = 0.25;
@@ -37,8 +36,8 @@ void fragment() {
 	float ang = atan(dir.y, dir.x);
 
 	vec2 cart_uv = p * 3.2 - smooth_dir * (progress * 1.15 + t * 0.26);
-	float n_warp = vfx_fbm4(cart_uv);
-	float n_fine = vfx_fbm3(p * 6.2 - smooth_dir * (progress * 1.65 + t * 0.42) + vec2(n_warp * 0.95));
+	float n_warp = vfx_fbm3(cart_uv);
+	float n_fine = vfx_vnoise(p * 6.2 - smooth_dir * (progress * 1.65 + t * 0.42) + vec2(n_warp * 0.95));
 	float r_warped = r + (n_warp - 0.5) * mix(0.085, 0.105, style_mode) * smoothstep(0.06, 0.45, r);
 
 	float head_r = mix(0.12, 0.68, pow(progress, 0.72));
@@ -55,8 +54,8 @@ void fragment() {
 
 	vec2 caust_uv = p * 4.8 - smooth_dir * (progress * 1.35 + t * 0.36);
 	vec2 caust1 = vfx_voronoi_caustics(caust_uv, t * 1.35);
-	vec2 caust2 = vfx_voronoi_caustics(caust_uv * 1.55 + vec2(3.1, -2.4), -t * 1.05);
-	float caustic_web = pow(clamp(caust1.x * 0.74 + caust2.x * 0.48, 0.0, 1.0), 1.4);
+	float caust_fine = vfx_vnoise(caust_uv * 1.75 + vec2(3.1 - t * 0.6, -2.4 + t * 0.5));
+	float caustic_web = pow(clamp(caust1.x * 0.84 + caust_fine * caust1.x * 0.38, 0.0, 1.0), 1.4);
 
 	float foam_erosion = smoothstep(0.28 + progress * 0.38, 0.72 + progress * 0.18, n_fine * 0.72 + n_warp * 0.44);
 	float crest_foam = head_band * (0.48 + 0.82 * foam_erosion) + trail_band * foam_erosion * 0.48;
@@ -67,19 +66,16 @@ void fragment() {
 	float outer_halo = exp(-pow((r_warped - head_r * 1.03) / 0.016, 2.0)) * style_mode;
 	float rune_ring = etch_arc * mix(0.45, 1.0, style_mode) + outer_halo * 0.72;
 
-	float wave_slope = (head_band * 1.25 + trail_band * 0.55 + caustic_web * 0.25 * wet_sheet);
-	vec2 refract_vec = (dir * wave_slope + vec2(n_fine - 0.5, n_warp - 0.5) * 0.36)
-		* refraction_strength * mix(1.0, 1.35, style_mode) * life_fade * edge_kill;
-	vec3 refracted_bg = vfx_refract_screen(screen_tex, SCREEN_UV, refract_vec, mix(0.04, 0.32, style_mode));
-
 	float depth_soft = vfx_depth_soft(depth_tex, SCREEN_UV, FRAGCOORD.z, INV_PROJECTION_MATRIX, min(soft_distance, 0.035));
 	float contact_rim = vfx_intersection_rim(depth_tex, SCREEN_UV, FRAGCOORD.z, INV_PROJECTION_MATRIX, 0.025, 2.2)
 		* smoothstep(0.35, 0.72, r);
 
 	float fres = vfx_fresnel(NORMAL, VIEW, 2.6);
 
-	// Hades II deep obsidian-ink trough anchoring the expanding wave onto the floor.
-	vec3 ink_trough = mix(deep_color.rgb * 0.35 + vec3(0.004, 0.009, 0.018), refracted_bg * vec3(0.14, 0.22, 0.30), 0.24);
+	// Hades II deep obsidian-ink trough anchoring the expanding wave onto the floor
+	// (avoids full-screen framebuffer color copy + mipmap on frequent ground ripples).
+	vec3 ink_trough = deep_color.rgb * 0.42 + vec3(0.005, 0.012, 0.024)
+		+ crest_color.rgb * (caustic_web * (0.04 + refraction_strength * 0.8));
 	float crest_heat = clamp(
 		head_band * 0.92
 		+ crest_foam * 0.65

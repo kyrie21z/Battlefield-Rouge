@@ -30,6 +30,8 @@ const SHADOW_COLOR := Color(0.02, 0.02, 0.04, 0.65)
 
 class Entry:
 	var text := ""
+	var text_size := Vector2.ZERO
+	var outline_w := 6
 	var world_pos := Vector3.ZERO
 	var screen_offset := Vector2.ZERO
 	var velocity := Vector2.ZERO
@@ -135,9 +137,45 @@ func _set_overlay_registered(want: bool) -> void:
 func _scan_room() -> void:
 	if not is_instance_valid(_room) or not is_instance_valid(_player):
 		return
-	for node in _room.find_children("*", "Node", true, false):
-		if node is Health:
-			_track_health(node as Health)
+	if _room is RealmStage:
+		var stage := _room as RealmStage
+		for actor in stage.enemies:
+			if is_instance_valid(actor) and actor.health != null:
+				_track_health(actor.health)
+		for escort in stage.boss_escorts:
+			if is_instance_valid(escort) and escort.health != null:
+				_track_health(escort.health)
+		if is_instance_valid(stage.boss) and stage.boss.health != null:
+			_track_health(stage.boss.health)
+	if _room.is_inside_tree():
+		for node in _room.get_tree().get_nodes_in_group("enemy"):
+			if _room.is_ancestor_of(node):
+				var enemy := node as Enemy
+				if enemy != null and enemy.health != null:
+					_track_health(enemy.health)
+	# Lightweight pruned walk for non-enemy destructible Health targets (pylons, mirrors, dummies)
+	# skipping static world geometry, UI layers, meshes, skeletons, particles, lights, and audio.
+	var stack: Array[Node] = [_room]
+	while not stack.is_empty():
+		var cur: Node = stack.pop_back()
+		for child in cur.get_children():
+			if child is Health:
+				_track_health(child as Health)
+				continue
+			if child is Enemy:
+				var e := child as Enemy
+				if e.health != null:
+					_track_health(e.health)
+				continue
+			if child is Player or child is CanvasLayer or child is Control \
+					or child is MeshInstance3D or child is Skeleton3D or child is CollisionShape3D \
+					or child is GPUParticles3D or child is CPUParticles3D or child is Light3D \
+					or child is AudioStreamPlayer or child is AudioStreamPlayer3D \
+					or child is AnimationPlayer or child is NavigationRegion3D \
+					or child is WorldEnvironment or child is Camera3D or child is Hitbox \
+					or child.name == &"Geometry":
+				continue
+			stack.append(child)
 
 
 func _on_enemy_registered(enemy: Node3D) -> void:
@@ -287,6 +325,10 @@ func spawn_number(world_pos: Vector3, amount: float, headshot := false, critical
 	if nearby > 0:
 		entry.screen_offset = Vector2(side * minf(nearby * 14.0, 42.0), -minf(nearby * 16.0, 48.0))
 
+	var font := _font if _font != null else ThemeDB.fallback_font
+	entry.text_size = font.get_string_size(entry.text, HORIZONTAL_ALIGNMENT_LEFT, -1, entry.font_size)
+	entry.outline_w = 8 if entry.font_size >= 40 else 6
+
 	if _entries.size() >= MAX_ACTIVE:
 		_entries.pop_front()
 	_entries.append(entry)
@@ -351,14 +393,15 @@ func _draw() -> void:
 		var dist_scale := clampf(10.0 / maxf(dist, 3.0), 0.80, 1.12)
 		var scale_value := dist_scale * growth_scale(entry)
 		var alpha := clampf((entry.lifetime - entry.elapsed) / FADE_TIME, 0.0, 1.0)
-		var text_size := font.get_string_size(entry.text, HORIZONTAL_ALIGNMENT_LEFT, -1, entry.font_size)
-		var baseline := Vector2(-text_size.x * 0.5, text_size.y * 0.32)
-		var outline_w := 8 if entry.font_size >= 40 else 6
-		draw_set_transform(pos, 0.0, Vector2.ONE * scale_value)
-		draw_string(font, baseline + Vector2(2.0, 2.5), entry.text, HORIZONTAL_ALIGNMENT_LEFT, -1,
-			entry.font_size, Color(SHADOW_COLOR, SHADOW_COLOR.a * alpha))
+		var draw_size := maxi(10, roundi(float(entry.font_size) * scale_value * 0.5) * 2)
+		var ratio := float(draw_size) / maxf(float(entry.font_size), 1.0)
+		var scaled_sz := entry.text_size * ratio
+		var baseline := pos + Vector2(-scaled_sz.x * 0.5, scaled_sz.y * 0.32)
+		var shadow_off := Vector2(2.0, 2.5) * ratio
+		var outline_w := maxi(3, roundi(float(entry.outline_w) * ratio))
+		draw_string(font, baseline + shadow_off, entry.text, HORIZONTAL_ALIGNMENT_LEFT, -1,
+			draw_size, Color(SHADOW_COLOR, SHADOW_COLOR.a * alpha))
 		draw_string_outline(font, baseline, entry.text, HORIZONTAL_ALIGNMENT_LEFT, -1,
-			entry.font_size, outline_w, Color(entry.outline, entry.outline.a * alpha))
+			draw_size, outline_w, Color(entry.outline, entry.outline.a * alpha))
 		draw_string(font, baseline, entry.text, HORIZONTAL_ALIGNMENT_LEFT, -1,
-			entry.font_size, Color(entry.color, alpha))
-	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+			draw_size, Color(entry.color, alpha))

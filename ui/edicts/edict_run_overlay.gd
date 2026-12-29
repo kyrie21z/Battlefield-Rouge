@@ -27,6 +27,12 @@ var _banner_slab: ColorRect
 var _banner_title: Label
 var _banner_sub: Label
 var _banner_timer := 0.0
+var _last_heat_text := ""
+var _last_heat_color := Color.TRANSPARENT
+var _last_timer_text := ""
+var _last_timer_color := Color.TRANSPARENT
+var _last_status_text := ""
+var _last_status_color := Color.TRANSPARENT
 
 
 class _HeatFlameCrest extends Control:
@@ -86,7 +92,6 @@ class _HeatFlameCrest extends Control:
 func _ready() -> void:
 	layer = 18
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	CrystalStyle.ensure_back_buffer_copy(self, 0)
 	_build_ui()
 
 
@@ -161,6 +166,7 @@ func _build_ui() -> void:
 		"pad_right": 18.0,
 		"pad_top": 10.0,
 		"pad_bottom": 10.0,
+		"no_refract": true,
 	})
 	_banner.visible = false
 	root.add_child(_banner)
@@ -196,36 +202,66 @@ func update_state(total_heat: int, timer: EdictFloorTimer, extreme_rank: int = 0
 		_pill.visible = false
 		return
 	_pill.visible = true
-	_heat_label.text = "%d" % _current_heat
-	_heat_label.add_theme_color_override("font_color", CRIMSON_TEXT if _current_heat >= 10 else TEXT_MAIN)
+	var heat_text := "%d" % _current_heat
+	if heat_text != _last_heat_text:
+		_last_heat_text = heat_text
+		_heat_label.text = heat_text
+	var heat_color := CRIMSON_TEXT if _current_heat >= 10 else TEXT_MAIN
+	if heat_color != _last_heat_color:
+		_last_heat_color = heat_color
+		_heat_label.add_theme_color_override("font_color", heat_color)
 
 	if show_timer:
-		_timer_label.visible = true
+		if not _timer_label.visible:
+			_timer_label.visible = true
+		var timer_text: String
+		var timer_color: Color
 		if timer.is_overtime():
-			_timer_label.text = "· 00:00 (+%.0fs)" % timer.overtime_seconds
-			_timer_label.add_theme_color_override("font_color", CRIMSON_TEXT)
+			timer_text = "· 00:00 (+%.0fs)" % timer.overtime_seconds
+			timer_color = CRIMSON_TEXT
 		elif timer.paused:
-			_timer_label.text = "· %s [暂停]" % EdictCatalog.format_clock(timer.remaining_seconds)
-			_timer_label.add_theme_color_override("font_color", STEEL_TEXT)
+			timer_text = "· %s [暂停]" % EdictCatalog.format_clock(timer.remaining_seconds)
+			timer_color = STEEL_TEXT
 		else:
-			_timer_label.text = "· %s" % EdictCatalog.format_clock(timer.remaining_seconds)
+			timer_text = "· %s" % EdictCatalog.format_clock(timer.remaining_seconds)
 			var low_time := timer.remaining_seconds <= 60.0
-			_timer_label.add_theme_color_override("font_color", CRIMSON_TEXT if low_time else BRONZE_TEXT)
+			timer_color = CRIMSON_TEXT if low_time else BRONZE_TEXT
+		if timer_text != _last_timer_text:
+			_last_timer_text = timer_text
+			_timer_label.text = timer_text
+		if timer_color != _last_timer_color:
+			_last_timer_color = timer_color
+			_timer_label.add_theme_color_override("font_color", timer_color)
 	else:
-		_timer_label.visible = false
-		_timer_label.text = ""
+		if _timer_label.visible:
+			_timer_label.visible = false
+		if _last_timer_text != "":
+			_last_timer_text = ""
+			_timer_label.text = ""
 
+	var status_text := ""
+	var status_visible := false
 	if extreme_rank > 0:
-		_status_label.text = "极端×%d" % extreme_rank
-		_status_label.add_theme_color_override("font_color", CRIMSON_TEXT)
-		_status_label.visible = true
+		status_text = "极端×%d" % extreme_rank
+		status_visible = true
 	elif show_timer and timer.is_overtime():
-		_status_label.text = "-%.0f/s" % timer.overtime_dps
-		_status_label.add_theme_color_override("font_color", CRIMSON_TEXT)
-		_status_label.visible = true
+		status_text = "-%.0f/s" % timer.overtime_dps
+		status_visible = true
+	if status_visible:
+		if status_text != _last_status_text:
+			_last_status_text = status_text
+			_status_label.text = status_text
+		if _last_status_color != CRIMSON_TEXT:
+			_last_status_color = CRIMSON_TEXT
+			_status_label.add_theme_color_override("font_color", CRIMSON_TEXT)
+		if not _status_label.visible:
+			_status_label.visible = true
 	else:
-		_status_label.text = ""
-		_status_label.visible = false
+		if _last_status_text != "":
+			_last_status_text = ""
+			_status_label.text = ""
+		if _status_label.visible:
+			_status_label.visible = false
 
 
 func show_bounty_claimed(claim: Dictionary, duration: float = 5.5) -> void:

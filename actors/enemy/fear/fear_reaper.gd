@@ -19,6 +19,8 @@ var scythe_hits := 0
 var visual: FearReaperVisual
 var _stock: Array[FearWisp] = []
 var _warm_frames := 0
+var _summon_sphere: SphereShape3D
+var _summon_query: PhysicsShapeQueryParameters3D
 
 func _ready() -> void:
 	enemy_realm = &"fear"
@@ -32,6 +34,7 @@ func _ready() -> void:
 	collision_layer = CollisionLayers.ENEMIES
 	collision_mask = CollisionLayers.WORLD | CollisionLayers.ACTORS
 	terrain_boundary_enabled = not is_boss and not is_flying
+	_has_dynamic_terrain_boundary = terrain_boundary_enabled
 	if terrain_boundary_enabled:
 		collision_mask |= CollisionLayers.ENEMY_TERRAIN_BOUNDARY
 	for box in find_children("*","Hitbox",true,false): _hitbox_rids.append((box as Hitbox).get_rid())
@@ -135,16 +138,21 @@ func _summon() -> void:
 	var live := living_wisps()
 	wisps.clear()
 	for wisp in live: wisps.append(weakref(wisp))
+	if _summon_sphere == null:
+		_summon_sphere = SphereShape3D.new()
+		_summon_sphere.radius = 0.38
+	if _summon_query == null:
+		_summon_query = PhysicsShapeQueryParameters3D.new()
+		_summon_query.shape = _summon_sphere
+		_summon_query.collision_mask = CollisionLayers.WORLD
+		_summon_query.collide_with_bodies = true
+		_summon_query.collide_with_areas = false
+	var space := get_world_3d().direct_space_state
 	for slot in MAX_WISPS-live.size():
 		var offset := Vector3((float(slot) - 1.5) * 0.65, 1.4, -0.65)
 		var point := global_transform*offset
-		var query := PhysicsShapeQueryParameters3D.new()
-		var sphere := SphereShape3D.new()
-		sphere.radius = 0.38
-		query.shape = sphere
-		query.transform.origin = point
-		query.collision_mask = CollisionLayers.WORLD
-		if not get_world_3d().direct_space_state.intersect_shape(query,1).is_empty(): continue
+		_summon_query.transform = Transform3D(Basis.IDENTITY, point)
+		if not space.intersect_shape(_summon_query, 1).is_empty(): continue
 		if _stock.is_empty(): _reserve_wisp()
 		var wisp := _stock.pop_back() as FearWisp
 		wisp.activate(point,self,target)

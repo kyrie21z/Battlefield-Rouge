@@ -21,6 +21,9 @@ func _ready() -> void:
 		add_child(voice)
 		voices.append(voice)
 	player.fragments.set_brittle_audio(SorrowSoundBank.get_sound(&"glass"))
+	# Pre-warm tear boon cues in _ready so first combat trigger never stalls on PCM synthesis.
+	for cue in [&"tear_return", &"tear_spray", &"tear_burst"]:
+		SorrowSoundBank.get_sound(cue)
 	player.boons.event_dispatched.connect(_on_event)
 	player.health.died.connect(func(_source): stop_all())
 

@@ -16,26 +16,29 @@ var fragments: Array[Dictionary] = []
 var elapsed := 0.0
 var started := false
 var _material: ShaderMaterial
+var _ray_query: PhysicsRayQueryParameters3D
+var _floor_y := 0.015
+var _step := 0
 
 
 func _init() -> void:
 	process_mode = Node.PROCESS_MODE_PAUSABLE
 
 
-static func prepare_for(visual: Node3D, source: ShaderMaterial) -> SlothShatter:
-	var existing := visual.get_meta(RESERVE_KEY) as SlothShatter if visual.has_meta(RESERVE_KEY) else null
-	if is_instance_valid(existing):
-		return existing
-	var burst := SlothShatter.new()
-	burst.prepare(source)
-	visual.set_meta(RESERVE_KEY, burst)
-	visual.tree_exiting.connect(burst._discard_unused, CONNECT_ONE_SHOT)
-	return burst
+static func prepare_for(_visual: Node3D, _source: ShaderMaterial) -> SlothShatter:
+	# Warm shard templates once; instantiate shard nodes on death to avoid 57 orphans/enemy.
+	prepare_templates()
+	return null
 
 
 static func take(visual: Node3D, source: ShaderMaterial) -> SlothShatter:
-	var burst := prepare_for(visual, source)
-	visual.remove_meta(RESERVE_KEY)
+	if is_instance_valid(visual) and visual.has_meta(RESERVE_KEY):
+		var existing := visual.get_meta(RESERVE_KEY) as SlothShatter
+		visual.remove_meta(RESERVE_KEY)
+		if is_instance_valid(existing):
+			return existing
+	var burst := SlothShatter.new()
+	burst.prepare(source)
 	return burst
 
 
@@ -71,10 +74,11 @@ func prepare(_source: ShaderMaterial) -> void:
 		var piece := MeshInstance3D.new()
 		piece.mesh = template.mesh
 		piece.material_override = _material
+		piece.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		piece.visible = false
 		add_child(piece)
 		fragments.append({"node":piece, "part":template.part, "distance":0.0,
-			"delay":0.0, "released":false, "velocity":Vector3.ZERO, "spin":Vector3.ZERO})
+			"delay":0.0, "released":false, "velocity":Vector3.ZERO, "spin":Vector3.ZERO, "bounced":false})
 	hide()
 	set_physics_process(false)
 
@@ -85,6 +89,9 @@ func build(visual: SlothVisual, point: Vector3, direction: Vector3) -> void:
 	prepare(visual.crystal_material())
 	_material.set_shader_parameter("preset_surge", EnemyVfxStyle.preset_surge())
 	_material.set_shader_parameter("fracture_age", 0.0)
+	_floor_y = visual.global_position.y + 0.015
+	_ray_query = PhysicsRayQueryParameters3D.new()
+	_ray_query.collision_mask = CollisionLayers.WORLD
 	var poses := {}
 	var nearest := INF
 	for index in _templates.size():
@@ -108,6 +115,7 @@ func build(visual: SlothVisual, point: Vector3, direction: Vector3) -> void:
 		fragment["distance"] = distance
 		fragment["delay"] = 0.0
 		fragment["released"] = false
+		fragment["bounced"] = false
 		fragment["velocity"] = away * 1.3 + impact_direction * 1.6 + scatter * 0.6
 		fragment["spin"] = Vector3(cos(index), sin(index * 2.2), 0.7) * 2.0
 	for fragment in fragments:
@@ -116,7 +124,9 @@ func build(visual: SlothVisual, point: Vector3, direction: Vector3) -> void:
 	for fragment in fragments:
 		if fragment["delay"] < 0.001:
 			fragment["released"] = true
-	EnemyVfxStyle.attach_death_flash_light(self, Color(1.0, 0.76, 0.28), to_local(impact_point), 5.6, 5.2, 0.12)
+	var flash := EnemyVfxStyle.attach_death_flash_light(self, Color(1.0, 0.76, 0.28), to_local(impact_point), 5.6, 5.2, 0.12)
+	if flash != null:
+		flash.light_volumetric_fog_energy = 0.0
 	started = true
 	show()
 	set_physics_process(true)
@@ -124,26 +134,43 @@ func build(visual: SlothVisual, point: Vector3, direction: Vector3) -> void:
 
 func _physics_process(delta: float) -> void:
 	elapsed += delta
+	_step += 1
 	if _material != null:
 		_material.set_shader_parameter("fracture_age", clampf(elapsed / 1.8, 0.0, 1.0))
-	for fragment in fragments:
-		var piece := fragment["node"] as MeshInstance3D
+	var shrink := 1.0 - smoothstep(1.25, 1.8, elapsed)
+	var damp := exp(-0.7 * delta)
+	var space := get_world_3d().direct_space_state if is_inside_tree() else null
+	for index in fragments.size():
+		var fragment := fragments[index]
 		if elapsed < fragment["delay"]:
 			continue
 		fragment["released"] = true
+		var piece := fragment["node"] as MeshInstance3D
 		var velocity: Vector3 = fragment["velocity"]
 		velocity.y -= 6.5 * delta
 		var from := piece.global_position
 		var to := from + velocity * delta
-		var query := PhysicsRayQueryParameters3D.create(from, to, CollisionLayers.WORLD)
-		var hit := get_world_3d().direct_space_state.intersect_ray(query)
-		if not hit.is_empty():
-			to = hit.position + hit.normal * 0.015
-			velocity = velocity.bounce(hit.normal) * 0.22
+		if space != null and (index & 3) == 0 and not fragment["bounced"] and ((index >> 2) + _step) % 2 == 0:
+			_ray_query.from = from
+			_ray_query.to = to
+			var hit := space.intersect_ray(_ray_query)
+			if not hit.is_empty():
+				to = hit.position + hit.normal * 0.015
+				if hit.normal.y > 0.5:
+					_floor_y = hit.position.y + 0.015
+				velocity = velocity.bounce(hit.normal) * 0.22
+				fragment["bounced"] = true
+		elif to.y < _floor_y:
+			to.y = _floor_y
+			velocity.y = absf(velocity.y) * 0.22
+			velocity.x *= 0.22
+			velocity.z *= 0.22
+			fragment["bounced"] = true
 		piece.global_position = to
 		piece.rotate_x(fragment["spin"].x * delta)
 		piece.rotate_y(fragment["spin"].y * delta)
-		fragment["velocity"] = velocity * exp(-0.7 * delta)
-		piece.scale = Vector3.ONE * (1.0 - smoothstep(1.25, 1.8, elapsed))
+		fragment["velocity"] = velocity * damp
+		if shrink < 0.999:
+			piece.scale = Vector3.ONE * shrink
 	if elapsed >= 1.8:
 		queue_free()

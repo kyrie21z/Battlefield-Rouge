@@ -31,7 +31,7 @@ const SLOT_DIRS: Array[Vector3] = [
 
 var handedness := 1.0
 var slot_phase := 0
-var eval_stride := 2
+var eval_stride := 4
 var last_interest := PackedFloat32Array()
 var last_danger := PackedFloat32Array()
 var last_blocked_all := false
@@ -40,15 +40,29 @@ var _prev_dir := Vector3.ZERO
 var _cached_dir := Vector3.ZERO
 var _last_desired := Vector3.ZERO
 var _last_eval_frame := -1000
+var _next_eval_frame := -1000
+var _stagger_applied := false
 var _probe_capsule: CapsuleShape3D
 var _ally_sphere: SphereShape3D
+var _shape_query: PhysicsShapeQueryParameters3D
+var _rest_query: PhysicsShapeQueryParameters3D
+var _ally_query: PhysicsShapeQueryParameters3D
+var _ray_query: PhysicsRayQueryParameters3D
+var _hard_blocked := PackedByteArray()
+var _probed_slots := PackedByteArray()
+var _default_exclude: Array[RID] = []
+var _cached_body_id := 0
+var _cached_capsule_r := 0.40
+var _cached_capsule_h := 1.80
 
 
 func _init(serial: int = 0) -> void:
 	handedness = 1.0 if (serial % 2 == 0) else -1.0
-	slot_phase = absi(serial) % 2
+	slot_phase = absi(serial) % 4
 	last_interest.resize(NUM_SLOTS)
 	last_danger.resize(NUM_SLOTS)
+	_hard_blocked.resize(NUM_SLOTS)
+	_probed_slots.resize(NUM_SLOTS)
 
 
 func reset() -> void:
@@ -56,6 +70,8 @@ func reset() -> void:
 	_cached_dir = Vector3.ZERO
 	_last_desired = Vector3.ZERO
 	_last_eval_frame = -1000
+	_next_eval_frame = -1000
+	_stagger_applied = false
 	last_blocked_all = false
 
 
@@ -73,12 +89,16 @@ func steer(body: CharacterBody3D, desired_dir: Vector3, params: Dictionary = {})
 	var stride := maxi(1, int(params.get("eval_stride", eval_stride)))
 	var obstacle_mask := int(params.get("obstacle_mask", CollisionLayers.WORLD | CollisionLayers.ENEMY_TERRAIN_BOUNDARY))
 	if not force_refresh and _cached_dir.length_squared() > 0.0001 \
+			and frame < _next_eval_frame \
 			and (frame - _last_eval_frame) < stride \
 			and _last_desired.dot(flat_desired) > 0.90 \
 			and not body.is_on_wall():
 		var cached_world := body.get_world_3d()
 		var cached_space := cached_world.direct_space_state if cached_world != null else null
-		var check_dynamic_boundary := (obstacle_mask & CollisionLayers.ENEMY_TERRAIN_BOUNDARY) != 0
+		var check_dynamic_boundary := bool(params.get(
+			"check_dynamic_boundary",
+			(obstacle_mask & CollisionLayers.ENEMY_TERRAIN_BOUNDARY) != 0
+		))
 		if not check_dynamic_boundary or cached_space == null or not _has_immediate_dynamic_boundary(
 				cached_space,
 				body.global_position,
@@ -88,6 +108,12 @@ func steer(body: CharacterBody3D, desired_dir: Vector3, params: Dictionary = {})
 			return _cached_dir
 
 	_last_eval_frame = frame
+	var next_stride := stride
+	if not _stagger_applied:
+		_stagger_applied = true
+		_next_eval_frame = frame + 1 + (slot_phase % stride)
+	else:
+		_next_eval_frame = frame + next_stride
 	_last_desired = flat_desired
 	last_blocked_all = false
 
@@ -100,8 +126,13 @@ func steer(body: CharacterBody3D, desired_dir: Vector3, params: Dictionary = {})
 		_cached_dir = flat_desired
 		return flat_desired
 
-	var capsule_r := float(params.get("capsule_radius", GroundLocomotion3D.extract_body_capsule_radius(body, 0.40)))
-	var capsule_h := float(params.get("capsule_height", GroundLocomotion3D.extract_body_capsule_height(body, 1.80)))
+	var body_id := body.get_instance_id()
+	if body_id != _cached_body_id:
+		_cached_body_id = body_id
+		_cached_capsule_r = GroundLocomotion3D.extract_body_capsule_radius(body, 0.40)
+		_cached_capsule_h = GroundLocomotion3D.extract_body_capsule_height(body, 1.80)
+	var capsule_r := float(params["capsule_radius"]) if params.has("capsule_radius") else _cached_capsule_r
+	var capsule_h := float(params["capsule_height"]) if params.has("capsule_height") else _cached_capsule_h
 	var probe_dist := float(params.get("probe_distance", DEFAULT_PROBE_DISTANCE))
 	var ledge_dist := float(params.get("ledge_probe_distance", DEFAULT_LEDGE_PROBE_DISTANCE))
 	var check_ledge := bool(params.get("check_ledge_and_lava", true))
@@ -112,11 +143,15 @@ func steer(body: CharacterBody3D, desired_dir: Vector3, params: Dictionary = {})
 	var wall_avoid_weight := maxf(0.0, float(params.get("wall_avoid_weight", 0.30)))
 	var avoid_points: Array = params.get("avoid_points", [])
 	var avoid_radius := maxf(0.5, float(params.get("avoid_radius", 2.4)))
-	var exclude: Array[RID] = []
+	var exclude: Array[RID]
 	if params.has("exclude"):
 		exclude = params["exclude"]
 	else:
-		exclude = [body.get_rid()]
+		var body_rid := body.get_rid()
+		if _default_exclude.size() != 1 or _default_exclude[0] != body_rid:
+			_default_exclude.clear()
+			_default_exclude.append(body_rid)
+		exclude = _default_exclude
 
 	var floor_cos := cos(body.floor_max_angle)
 	var floor_normal := body.get_floor_normal() if body.is_on_floor() else Vector3.UP
@@ -177,24 +212,94 @@ func steer(body: CharacterBody3D, desired_dir: Vector3, params: Dictionary = {})
 	var sweep_center_y := step_clear_y + sweep_h * 0.5
 	var origin := body.global_position
 
-	var shape_query := PhysicsShapeQueryParameters3D.new()
-	shape_query.shape = _probe_capsule
-	shape_query.collision_mask = obstacle_mask
-	shape_query.collide_with_bodies = true
-	shape_query.collide_with_areas = false
-	shape_query.exclude = exclude
+	if _shape_query == null:
+		_shape_query = PhysicsShapeQueryParameters3D.new()
+		_shape_query.collide_with_bodies = true
+		_shape_query.collide_with_areas = false
+	_shape_query.shape = _probe_capsule
+	_shape_query.collision_mask = obstacle_mask
+	_shape_query.exclude = exclude
 
-	var hard_blocked := PackedByteArray()
-	hard_blocked.resize(NUM_SLOTS)
+	_hard_blocked.fill(0)
+	_probed_slots.fill(0)
+
+	# Fast path: when forward path has negligible ally/avoid danger and no strong
+	# wall-avoid or momentum conflict, probe only primary_slot (and up to 1-2
+	# competing neighbor slots) before expanding to a full 12-slot sweep.
+	var has_prev := _prev_dir.length_squared() > 0.0001
+	var can_try_fast_path := last_danger[primary_slot] <= 0.05 \
+		and wall_avoid_flat.length_squared() <= 0.0001 \
+		and (not has_prev or _prev_dir.dot(flat_desired) > 0.70)
+	if can_try_fast_path:
+		var p_dir := SLOT_DIRS[primary_slot]
+		var p_obs := _probe_slot_obstacle(
+			space, _shape_query, origin, sweep_center_y, p_dir, probe_dist, floor_normal, floor_cos
+		)
+		var p_ledge := 0.0
+		var fast_ledge_dist := ledge_dist + clampf(float(stride - 1) * 0.08, 0.0, 0.32)
+		if p_obs < DANGER_HARD_CUTOFF and check_ledge:
+			p_ledge = _probe_slot_floor_and_lava(
+				space, origin, p_dir, fast_ledge_dist, obstacle_mask, floor_cos
+			)
+		if p_obs <= 0.05 and p_ledge <= 0.05:
+			_probed_slots[primary_slot] = 1
+			if p_obs > last_danger[primary_slot]:
+				last_danger[primary_slot] = p_obs
+			if p_ledge > last_danger[primary_slot]:
+				last_danger[primary_slot] = p_ledge
+			# Check if any other slot can beat primary_slot even at zero danger.
+			var p_interest := last_interest[primary_slot]
+			if has_prev:
+				var p_align := p_dir.dot(_prev_dir)
+				if p_align > 0.0:
+					p_interest += MOMENTUM_WEIGHT * p_align
+			var p_score := p_interest * (1.0 - last_danger[primary_slot])
+			var primary_beats_all := true
+			for i in NUM_SLOTS:
+				if i == primary_slot:
+					continue
+				var cand_interest := last_interest[i]
+				if has_prev:
+					var c_align := SLOT_DIRS[i].dot(_prev_dir)
+					if c_align > 0.0:
+						cand_interest += MOMENTUM_WEIGHT * c_align
+				if cand_interest * (1.0 - last_danger[i]) > p_score:
+					primary_beats_all = false
+					break
+			if primary_beats_all:
+				if has_prev:
+					for i in NUM_SLOTS:
+						var align_prev := SLOT_DIRS[i].dot(_prev_dir)
+						if align_prev > 0.0:
+							last_interest[i] += MOMENTUM_WEIGHT * align_prev
+				var chosen_fast := flat_desired
+				if has_prev and _prev_dir.dot(chosen_fast) > 0.25:
+					var blended_fast := _prev_dir.lerp(chosen_fast, SMOOTH_BLEND)
+					if blended_fast.length_squared() > 0.0001:
+						chosen_fast = blended_fast.normalized()
+				_prev_dir = chosen_fast
+				_cached_dir = chosen_fast
+				return chosen_fast
+		elif p_obs >= DANGER_HARD_CUTOFF:
+			_probed_slots[primary_slot] = 1
+			last_danger[primary_slot] = maxf(last_danger[primary_slot], p_obs)
+			_hard_blocked[primary_slot] = 1
+
+	# Complex / near-obstacle / near-ledge steering uses tighter cadence (<= 2 frames)
+	# so actors hugging narrow bridge ledges or corners react promptly without overshoot.
+	if stride > 2:
+		_next_eval_frame = mini(_next_eval_frame, frame + 2)
 
 	for i in NUM_SLOTS:
+		if _probed_slots[i] == 1:
+			continue
 		var slot_dir := SLOT_DIRS[i]
 		# Skip strictly rear slots unless all forward/side slots fail later.
 		if last_interest[i] <= 0.001:
 			continue
 		var obs_danger := _probe_slot_obstacle(
 			space,
-			shape_query,
+			_shape_query,
 			origin,
 			sweep_center_y,
 			slot_dir,
@@ -205,7 +310,7 @@ func steer(body: CharacterBody3D, desired_dir: Vector3, params: Dictionary = {})
 		if obs_danger > last_danger[i]:
 			last_danger[i] = obs_danger
 		if obs_danger >= DANGER_HARD_CUTOFF:
-			hard_blocked[i] = 1
+			_hard_blocked[i] = 1
 		elif check_ledge:
 			var ledge_danger := _probe_slot_floor_and_lava(
 				space,
@@ -218,12 +323,12 @@ func steer(body: CharacterBody3D, desired_dir: Vector3, params: Dictionary = {})
 			if ledge_danger > last_danger[i]:
 				last_danger[i] = ledge_danger
 			if ledge_danger >= DANGER_HARD_CUTOFF:
-				hard_blocked[i] = 1
+				_hard_blocked[i] = 1
 
 	# Mild neighbor bleed (0.08) from hard-blocked slots, never degrading a completely
 	# clear primary forward slot so corridor / ramp travel stays straight at full speed.
 	for i in NUM_SLOTS:
-		if hard_blocked[i] == 1:
+		if _hard_blocked[i] == 1:
 			var left_i := (i + NUM_SLOTS - 1) % NUM_SLOTS
 			var right_i := (i + 1) % NUM_SLOTS
 			if left_i != primary_slot or last_danger[left_i] > 0.0:
@@ -233,8 +338,8 @@ func steer(body: CharacterBody3D, desired_dir: Vector3, params: Dictionary = {})
 
 	# Apply directional momentum hysteresis: stronger when front is blocked so the actor
 	# commits cleanly around wide 90 deg corners or lava trenches without oscillating.
-	var front_blocked := hard_blocked[primary_slot] == 1
-	if _prev_dir.length_squared() > 0.0001:
+	var front_blocked := _hard_blocked[primary_slot] == 1
+	if has_prev:
 		var mom_w := WRAP_MOMENTUM_WEIGHT if front_blocked else MOMENTUM_WEIGHT
 		for i in NUM_SLOTS:
 			var align_prev := SLOT_DIRS[i].dot(_prev_dir)
@@ -260,7 +365,7 @@ func steer(body: CharacterBody3D, desired_dir: Vector3, params: Dictionary = {})
 			var slot_dir := SLOT_DIRS[i]
 			var obs_d := _probe_slot_obstacle(
 				space,
-				shape_query,
+				_shape_query,
 				origin,
 				sweep_center_y,
 				slot_dir,
@@ -334,14 +439,17 @@ func _sample_ally_danger(
 	if _ally_sphere == null:
 		_ally_sphere = SphereShape3D.new()
 	_ally_sphere.radius = ally_radius
-	var query := PhysicsShapeQueryParameters3D.new()
-	query.shape = _ally_sphere
-	query.transform = Transform3D(Basis.IDENTITY, body.global_position + Vector3.UP * 0.9)
-	query.collision_mask = CollisionLayers.ENEMIES
-	query.collide_with_bodies = true
-	query.collide_with_areas = false
-	query.exclude = exclude
-	var hits := space.intersect_shape(query, 8)
+	if _ally_query == null:
+		_ally_query = PhysicsShapeQueryParameters3D.new()
+		_ally_query.collision_mask = CollisionLayers.ENEMIES
+		_ally_query.collide_with_bodies = true
+		_ally_query.collide_with_areas = false
+	_ally_query.shape = _ally_sphere
+	_ally_query.transform = Transform3D(Basis.IDENTITY, body.global_position + Vector3.UP * 0.9)
+	_ally_query.exclude = exclude
+	var hits := space.intersect_shape(_ally_query, 8)
+	if hits.is_empty():
+		return
 	var origin := body.global_position
 	for hit in hits:
 		var other := hit.get("collider") as Node3D
@@ -394,17 +502,18 @@ func _probe_slot_obstacle(
 		return 0.0
 
 	# Inspect what we hit: a walkable ramp surface (normal.y >= floor_cos) is not a wall.
-	var rest_query := PhysicsShapeQueryParameters3D.new()
-	rest_query.shape = query.shape
-	rest_query.collision_mask = query.collision_mask
-	rest_query.collide_with_bodies = true
-	rest_query.collide_with_areas = false
-	rest_query.exclude = query.exclude
-	rest_query.transform = Transform3D(
+	if _rest_query == null:
+		_rest_query = PhysicsShapeQueryParameters3D.new()
+		_rest_query.collide_with_bodies = true
+		_rest_query.collide_with_areas = false
+	_rest_query.shape = query.shape
+	_rest_query.collision_mask = query.collision_mask
+	_rest_query.exclude = query.exclude
+	_rest_query.transform = Transform3D(
 		Basis.IDENTITY,
 		query.transform.origin + motion * clampf(unsafe_frac, 0.0, 1.0)
 	)
-	var rest := space.get_rest_info(rest_query)
+	var rest := space.get_rest_info(_rest_query)
 	if not rest.is_empty():
 		var hit_normal: Vector3 = rest.get("normal", Vector3.ZERO)
 		var col_id := int(rest.get("collider_id", 0))
@@ -420,6 +529,14 @@ func _probe_slot_obstacle(
 	return clampf(1.0 - safe_frac, 0.0, 1.0)
 
 
+func _ensure_ray_query() -> PhysicsRayQueryParameters3D:
+	if _ray_query == null:
+		_ray_query = PhysicsRayQueryParameters3D.new()
+		_ray_query.collide_with_bodies = true
+		_ray_query.collide_with_areas = false
+	return _ray_query
+
+
 func _probe_slot_floor_and_lava(
 	space: PhysicsDirectSpaceState3D,
 	origin: Vector3,
@@ -429,14 +546,13 @@ func _probe_slot_floor_and_lava(
 	floor_cos: float
 ) -> float:
 	var probe_pt := origin + slot_dir * ledge_dist
+	var ray := _ensure_ray_query()
 	var check_boundary := (obstacle_mask & CollisionLayers.ENEMY_TERRAIN_BOUNDARY) != 0
 	if check_boundary:
-		var rim_ray := PhysicsRayQueryParameters3D.create(
-			Vector3(probe_pt.x, origin.y + 1.2, probe_pt.z),
-			Vector3(probe_pt.x, origin.y - 0.9, probe_pt.z),
-			CollisionLayers.ENEMY_TERRAIN_BOUNDARY
-		)
-		var rim_hit := space.intersect_ray(rim_ray)
+		ray.from = Vector3(probe_pt.x, origin.y + 1.2, probe_pt.z)
+		ray.to = Vector3(probe_pt.x, origin.y - 0.9, probe_pt.z)
+		ray.collision_mask = CollisionLayers.ENEMY_TERRAIN_BOUNDARY
+		var rim_hit := space.intersect_ray(ray)
 		if not rim_hit.is_empty():
 			var h_col: Object = rim_hit.get("collider")
 			if h_col is Node and (
@@ -446,12 +562,10 @@ func _probe_slot_floor_and_lava(
 			):
 				return 1.0
 
-	var floor_ray := PhysicsRayQueryParameters3D.create(
-		Vector3(probe_pt.x, origin.y + 0.95, probe_pt.z),
-		Vector3(probe_pt.x, origin.y - 1.15, probe_pt.z),
-		CollisionLayers.WORLD
-	)
-	var hit := space.intersect_ray(floor_ray)
+	ray.from = Vector3(probe_pt.x, origin.y + 0.95, probe_pt.z)
+	ray.to = Vector3(probe_pt.x, origin.y - 1.15, probe_pt.z)
+	ray.collision_mask = CollisionLayers.WORLD
+	var hit := space.intersect_ray(ray)
 	if hit.is_empty():
 		return 1.0
 	var normal: Vector3 = hit.get("normal", Vector3.ZERO)
@@ -471,17 +585,13 @@ func _has_immediate_dynamic_boundary(
 	dir: Vector3,
 	dist: float
 ) -> bool:
-	var ray := PhysicsRayQueryParameters3D.create(
-		origin + Vector3.UP * 0.65,
-		origin + Vector3.UP * 0.65 + dir * dist,
-		CollisionLayers.ENEMY_TERRAIN_BOUNDARY
-	)
+	var ray := _ensure_ray_query()
+	ray.collision_mask = CollisionLayers.ENEMY_TERRAIN_BOUNDARY
+	ray.from = origin + Vector3.UP * 0.65
+	ray.to = ray.from + dir * dist
 	if not space.intersect_ray(ray).is_empty():
 		return true
 	var ahead := origin + dir * dist
-	var down_ray := PhysicsRayQueryParameters3D.create(
-		Vector3(ahead.x, origin.y + 1.2, ahead.z),
-		Vector3(ahead.x, origin.y - 0.9, ahead.z),
-		CollisionLayers.ENEMY_TERRAIN_BOUNDARY
-	)
-	return not space.intersect_ray(down_ray).is_empty()
+	ray.from = Vector3(ahead.x, origin.y + 1.2, ahead.z)
+	ray.to = Vector3(ahead.x, origin.y - 0.9, ahead.z)
+	return not space.intersect_ray(ray).is_empty()

@@ -4,6 +4,7 @@ render_mode diffuse_burley;
 uniform float flow_time = 0.0;
 uniform float heat : hint_range(0.0, 1.0) = 1.0;
 uniform bool cliff_flow = false;
+varying vec3 world_pos;
 varying vec2 pool_position;
 
 float hash(vec2 p) {
@@ -19,7 +20,8 @@ float noise_at(vec2 p) {
 }
 
 void vertex() {
-	pool_position = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xz;
+	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	pool_position = world_pos.xz;
 }
 
 void fragment() {
@@ -36,11 +38,20 @@ void fragment() {
 		ROUGHNESS = mix(0.89, 0.49, molten);
 	} else {
 		// Drifting crust on one liquid level. Heat changes the surface, not its height.
+		// Cut from 5 to 2-3 noise_at() evaluations via single-call warp + shared detail layer.
 		vec2 p = pool_position * 0.38 + vec2(0.016, 0.039) * flow_time;
-		float shear = noise_at(p * 0.67);
-		vec2 folded = p + vec2(shear, noise_at(p * 0.72 + 13.2)) * 1.8;
-		float plate = noise_at(folded) * 0.76 + noise_at(folded * 2.75) * 0.24;
-		float grain = noise_at(folded * 8.4);
+		float shear = noise_at(p * 0.68);
+		float cross_warp = 0.5 + 0.5 * sin(p.x * 1.15 - p.y * 0.92 + shear * 3.14159);
+		vec2 folded = p + vec2(shear, cross_warp) * 1.8;
+		float base_plate = noise_at(folded);
+		float cam_dist = distance(CAMERA_POSITION_WORLD, world_pos);
+		float detail_n = shear;
+		if (cam_dist < 44.0) {
+			float far_blend = smoothstep(36.0, 44.0, cam_dist);
+			detail_n = mix(noise_at(folded * 3.1), shear, far_blend);
+		}
+		float plate = base_plate * 0.76 + detail_n * 0.24;
+		float grain = mix(base_plate, detail_n, 0.72);
 		float channel = abs(plate - 0.53);
 		float molten = (1.0 - smoothstep(0.027, 0.19, channel)) * heat;
 		float core = (1.0 - smoothstep(0.012, 0.066, channel)) * heat;

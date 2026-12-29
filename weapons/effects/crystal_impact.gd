@@ -23,17 +23,25 @@ const GLINT_COLOR := Color(0.56, 0.88, 1.0)
 const CRIT_GLINT_COLOR := Color(1.0, 0.82, 0.42)
 const DEFLECT_COLOR := Color(1.0, 0.84, 0.44)
 
+const MAX_GLINT_LIGHTS := 2
+
 static var alive := 0
 static var deflect_alive := 0
 static var _spawn_seq := 0
+static var _active_glint_lights := 0
 static var _shard_prism_a: PrismMesh
 static var _shard_prism_b: PrismMesh
+
+
+static func active_glint_light_count() -> int:
+	return _active_glint_lights
 
 
 class GlintLight extends OmniLight3D:
 	var _left := GLINT_TIME
 	var _total := GLINT_TIME
 	var _peak := GLINT_ENERGY
+	var _has_slot := false
 
 	func _init(color: Color, energy: float, range_m: float, duration: float) -> void:
 		process_mode = Node.PROCESS_MODE_PAUSABLE
@@ -41,15 +49,31 @@ class GlintLight extends OmniLight3D:
 		light_energy = energy
 		omni_range = range_m
 		shadow_enabled = false
+		light_volumetric_fog_energy = 0.0
 		_left = duration
 		_total = maxf(duration, 0.001)
 		_peak = energy
+
+	func _release_slot() -> void:
+		if _has_slot:
+			_has_slot = false
+			CrystalImpact._active_glint_lights = maxi(CrystalImpact._active_glint_lights - 1, 0)
+		light_energy = 0.0
+		visible = false
+
+	func _exit_tree() -> void:
+		_release_slot()
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			_release_slot()
 
 	func _process(delta: float) -> void:
 		if get_tree().paused:
 			return
 		_left = maxf(_left - delta, 0.0)
 		if _left <= 0.0:
+			_release_slot()
 			queue_free()
 			return
 		light_energy = _peak * (_left / _total)
@@ -443,7 +467,11 @@ func _build_deflect(normal: Vector3) -> void:
 static func _spawn_glint(parent: Node, point: Vector3, color: Color, energy: float) -> void:
 	if not parent.is_inside_tree():
 		return
+	if _active_glint_lights >= MAX_GLINT_LIGHTS:
+		return
+	_active_glint_lights += 1
 	var light := GlintLight.new(color, energy, GLINT_RANGE, GLINT_TIME)
+	light._has_slot = true
 	parent.add_child(light)
 	light.global_position = point
 

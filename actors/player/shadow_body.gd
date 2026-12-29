@@ -54,9 +54,29 @@ var _eye_reference := Vector3.ZERO
 var fracture: Node
 var third_person_visible := false
 
+# Cached bone indices (populated once in _ready) and weapon-view grip node refs.
+var _bone_hips := -1
+var _bone_spine := -1
+var _bone_chest := -1
+var _bone_neck := -1
+var _bone_head := -1
+var _bone_l_shoulder := -1
+var _bone_l_arm := -1
+var _bone_l_forearm := -1
+var _bone_l_hand := -1
+var _bone_r_shoulder := -1
+var _bone_r_arm := -1
+var _bone_r_forearm := -1
+var _bone_r_hand := -1
+var _upper_chain_bones := PackedInt32Array()
+var _cached_grip_view: WeakRef
+var _cached_left_grip: WeakRef
+var _cached_right_grip: WeakRef
+
 func _ready() -> void:
 	_anim = find_child("AnimationPlayer", true, false) as AnimationPlayer
 	_skeleton = find_child("Skeleton3D", true, false) as Skeleton3D
+	_cache_bones()
 	var player := get_parent()
 	if not portrait and player is Player:
 		armed = (player as Player).combat_enabled
@@ -127,8 +147,27 @@ func set_portrait_motion(enabled: bool) -> void:
 		_anim.seek(0.0, true)
 		_anim.pause()
 
+func _cache_bones() -> void:
+	if _skeleton == null:
+		return
+	_bone_hips = _skeleton.find_bone("Hips")
+	_bone_spine = _skeleton.find_bone("Spine")
+	_bone_chest = _skeleton.find_bone("Chest")
+	_bone_neck = _skeleton.find_bone("Neck")
+	_bone_head = _skeleton.find_bone("Head")
+	_bone_l_shoulder = _skeleton.find_bone("LeftShoulder")
+	_bone_l_arm = _skeleton.find_bone("LeftArm")
+	_bone_l_forearm = _skeleton.find_bone("LeftForeArm")
+	_bone_l_hand = _skeleton.find_bone("LeftHand")
+	_bone_r_shoulder = _skeleton.find_bone("RightShoulder")
+	_bone_r_arm = _skeleton.find_bone("RightArm")
+	_bone_r_forearm = _skeleton.find_bone("RightForeArm")
+	_bone_r_hand = _skeleton.find_bone("RightHand")
+	_upper_chain_bones = PackedInt32Array([_bone_hips, _bone_spine, _bone_chest, _bone_neck, _bone_head])
+
 func portrait_crown_position() -> Vector3:
-	var skull := _skeleton.get_bone_global_pose(_skeleton.find_bone("Head")).origin
+	var head_idx := _bone_head if _bone_head >= 0 else _skeleton.find_bone("Head")
+	var skull := _skeleton.get_bone_global_pose(head_idx).origin
 	return to_local(_skeleton.to_global(skull + Vector3(0.0, 0.045, -0.160) + CrownModel.WEAR_OFFSET))
 
 func _process(delta: float) -> void:
@@ -251,17 +290,16 @@ func pose_arms() -> void:
 			return
 	# Keep the authored upright torso and stable skull position. Running owns
 	# leg rotations, not the logical eye/ray origin or a hunched third-person aim.
-	for bone_name in ["Hips", "Spine", "Chest", "Neck", "Head"]:
-		var bone := _skeleton.find_bone(bone_name)
-		_skeleton.set_bone_pose_position(bone, _skeleton.get_bone_rest(bone).origin)
-		_skeleton.set_bone_pose_rotation(bone, _skeleton.get_bone_rest(bone).basis.get_rotation_quaternion())
+	for bone in _upper_chain_bones:
+		var rest_tf := _skeleton.get_bone_rest(bone)
+		_skeleton.set_bone_pose_position(bone, rest_tf.origin)
+		_skeleton.set_bone_pose_rotation(bone, rest_tf.basis.get_rotation_quaternion())
 	var lean := clampf(-_head.rotation.x / deg_to_rad(80.0), 0.0, 1.0)
-	for bone_name in ["Spine", "Chest"]:
-		var bone := _skeleton.find_bone(bone_name)
-		var angle := -0.16 if bone_name == "Spine" else -0.38
-		var rest := _skeleton.get_bone_rest(bone).basis
-		_skeleton.set_bone_pose_rotation(bone, (rest * Basis(Vector3.RIGHT, angle * lean)).get_rotation_quaternion())
-	var head_point := _skeleton.get_bone_global_pose(_skeleton.find_bone("Head")).origin + Vector3(0.0, 0.045, -0.160)
+	_skeleton.set_bone_pose_rotation(_bone_spine,
+		(_skeleton.get_bone_rest(_bone_spine).basis * Basis(Vector3.RIGHT, -0.16 * lean)).get_rotation_quaternion())
+	_skeleton.set_bone_pose_rotation(_bone_chest,
+		(_skeleton.get_bone_rest(_bone_chest).basis * Basis(Vector3.RIGHT, -0.38 * lean)).get_rotation_quaternion())
+	var head_point := _skeleton.get_bone_global_pose(_bone_head).origin + Vector3(0.0, 0.045, -0.160)
 	head_point.x = 0.0
 	_head.position = get_parent().to_local(_skeleton.to_global(head_point))
 	if not armed:
@@ -278,11 +316,11 @@ func pose_arms() -> void:
 	_weapon.position.z = 0.035 + 0.20 * upward
 	# The clavicles rise naturally when aiming overhead, without stretching the
 	# original humerus or forearm or moving the stable head reference.
-	for side in ["Right", "Left"]:
-		var clavicle := _skeleton.find_bone(side + "Shoulder")
+	for pair in [[_bone_r_shoulder, _bone_r_arm], [_bone_l_shoulder, _bone_l_arm]]:
+		var clavicle: int = pair[0]
 		_skeleton.set_bone_pose_rotation(clavicle, _skeleton.get_bone_rest(clavicle).basis.get_rotation_quaternion())
 		if upward > 0.0:
-			var arm := _skeleton.find_bone(side + "Arm")
+			var arm: int = pair[1]
 			var origin := _skeleton.get_bone_global_pose(clavicle).origin
 			var arm_direction := _skeleton.get_bone_global_pose(arm).origin - origin
 			_rotate_bone(clavicle, arm_direction, arm_direction + Vector3(0.0, upward * 0.18, 0.0))
@@ -309,9 +347,9 @@ func pose_arms() -> void:
 func _fit_arm_reach(target: Vector3, inverse: Transform3D) -> void:
 	# Solve the intersection of the local view Z axis with the reach sphere.
 	# Move the whole prop before posing either arm. This never scales the rig.
-	var upper := _skeleton.get_bone_global_pose(_skeleton.find_bone("LeftArm")).origin
-	var elbow := _skeleton.get_bone_global_pose(_skeleton.find_bone("LeftForeArm")).origin
-	var wrist := _skeleton.get_bone_global_pose(_skeleton.find_bone("LeftHand")).origin
+	var upper := _skeleton.get_bone_global_pose(_bone_l_arm).origin
+	var elbow := _skeleton.get_bone_global_pose(_bone_l_forearm).origin
+	var wrist := _skeleton.get_bone_global_pose(_bone_l_hand).origin
 	var reach := upper.distance_to(elbow) + elbow.distance_to(wrist) - 0.002
 	var delta := target - upper
 	if delta.length_squared() <= reach * reach:
@@ -358,10 +396,17 @@ func _active_weapon_view() -> Node3D:
 			fallback = node
 	return fallback
 
-func _find_grip(node_name: String) -> Node3D:
-	var root := _active_weapon_view()
-	if root == null:
-		return null
+func _sync_grip_cache(root: Node3D) -> void:
+	var cached_root := _cached_grip_view.get_ref() as Node3D if _cached_grip_view != null else null
+	if cached_root == root:
+		return
+	_cached_grip_view = weakref(root)
+	var lg := _lookup_grip_uncached(root, LEFT_GRIP_NODE)
+	var rg := _lookup_grip_uncached(root, RIGHT_GRIP_NODE)
+	_cached_left_grip = weakref(lg) if lg != null else null
+	_cached_right_grip = weakref(rg) if rg != null else null
+
+func _lookup_grip_uncached(root: Node3D, node_name: String) -> Node3D:
 	var direct := root.get_node_or_null(node_name) as Node3D
 	if direct != null and _is_live_under(direct, root):
 		return direct
@@ -370,6 +415,31 @@ func _find_grip(node_name: String) -> Node3D:
 		if marker != null and _is_live_under(marker, root):
 			return marker
 	return null
+
+func _find_grip(node_name: String) -> Node3D:
+	var root := _active_weapon_view()
+	if root == null:
+		return null
+	_sync_grip_cache(root)
+	if node_name == LEFT_GRIP_NODE:
+		if _cached_left_grip == null:
+			return null
+		var marker := _cached_left_grip.get_ref() as Node3D
+		if marker != null and _is_live_under(marker, root):
+			return marker
+		var refreshed := _lookup_grip_uncached(root, LEFT_GRIP_NODE)
+		_cached_left_grip = weakref(refreshed) if refreshed != null else null
+		return refreshed
+	if node_name == RIGHT_GRIP_NODE:
+		if _cached_right_grip == null:
+			return null
+		var marker := _cached_right_grip.get_ref() as Node3D
+		if marker != null and _is_live_under(marker, root):
+			return marker
+		var refreshed := _lookup_grip_uncached(root, RIGHT_GRIP_NODE)
+		_cached_right_grip = weakref(refreshed) if refreshed != null else null
+		return refreshed
+	return _lookup_grip_uncached(root, node_name)
 
 func _find_left_grip() -> Node3D:
 	return _find_grip(LEFT_GRIP_NODE)
@@ -411,10 +481,10 @@ func _left_grip_elbow_pole(marker: Node3D) -> Vector3:
 func _protract_left_clavicle(target_in_skeleton: Vector3, weight := 1.0) -> void:
 	if weight <= 0.0001:
 		return
-	var clavicle := _skeleton.find_bone("LeftShoulder")
-	var upper := _skeleton.find_bone("LeftArm")
-	var forearm := _skeleton.find_bone("LeftForeArm")
-	var hand := _skeleton.find_bone("LeftHand")
+	var clavicle := _bone_l_shoulder
+	var upper := _bone_l_arm
+	var forearm := _bone_l_forearm
+	var hand := _bone_l_hand
 	if clavicle < 0 or upper < 0 or forearm < 0 or hand < 0:
 		return
 	var shoulder := _skeleton.get_bone_global_pose(upper).origin
@@ -479,9 +549,10 @@ func _pose_left_arm(grip: Transform3D, skeleton_from_world: Transform3D, left_gr
 		fracture.set_blade_grip(lerpf(base_grip_weight, 1.0, blend), pose)
 
 func _solve_arm(side: String, target: Vector3, hand_basis: Basis, pole: Vector3) -> void:
-	var upper := _skeleton.find_bone(side + "Arm")
-	var forearm := _skeleton.find_bone(side + "ForeArm")
-	var hand := _skeleton.find_bone(side + "Hand")
+	var is_left := side == "Left"
+	var upper := _bone_l_arm if is_left else _bone_r_arm
+	var forearm := _bone_l_forearm if is_left else _bone_r_forearm
+	var hand := _bone_l_hand if is_left else _bone_r_hand
 	var shoulder := _skeleton.get_bone_global_pose(upper).origin
 	var elbow := _skeleton.get_bone_global_pose(forearm).origin
 	var wrist := _skeleton.get_bone_global_pose(hand).origin

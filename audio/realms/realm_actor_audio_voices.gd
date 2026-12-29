@@ -4,9 +4,13 @@ extends Node
 const LIMIT := 8
 var voices: Array[AudioStreamPlayer3D] = []
 var bindings: Dictionary = {}
-var _used: Array[int] = []
+var _used: Dictionary[int, bool] = {}
+var _occupied: Array[bool] = []
+var _stale_ids: Array[int] = []
 
 func _ready() -> void:
+	_occupied.resize(LIMIT)
+	_occupied.fill(false)
 	for i in LIMIT:
 		var voice := AudioStreamPlayer3D.new()
 		voice.name = "ActorVoice%d" % i
@@ -22,14 +26,15 @@ func sync_actor(actor: Node3D, stream: AudioStreamWAV, pitch: float, volume: flo
 	var id := actor.get_instance_id()
 	var index := int(bindings.get(id, -1))
 	if index < 0:
-		for i in voices.size():
-			if not bindings.values().has(i):
+		for i in _occupied.size():
+			if not _occupied[i]:
 				index = i
+				_occupied[i] = true
 				bindings[id] = i
 				break
 	if index < 0:
 		return null
-	_used.append(id)
+	_used[id] = true
 	var voice := voices[index]
 	voice.global_position = actor.global_position + Vector3.UP
 	voice.pitch_scale = pitch
@@ -41,10 +46,15 @@ func sync_actor(actor: Node3D, stream: AudioStreamWAV, pitch: float, volume: flo
 	return voice
 
 func end_frame() -> void:
-	for id in bindings.keys():
+	_stale_ids.clear()
+	for id in bindings:
 		if not _used.has(id):
-			voices[bindings[id]].stop()
-			bindings.erase(id)
+			_stale_ids.append(id)
+	for id in _stale_ids:
+		var idx: int = bindings[id]
+		voices[idx].stop()
+		_occupied[idx] = false
+		bindings.erase(id)
 
 func voice_for(actor: Node) -> AudioStreamPlayer3D:
 	var id := actor.get_instance_id()
@@ -54,3 +64,4 @@ func stop_all() -> void:
 	for voice in voices:
 		voice.stop()
 	bindings.clear()
+	_occupied.fill(false)

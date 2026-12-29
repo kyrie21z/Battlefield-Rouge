@@ -17,6 +17,7 @@ var _ceremony_voices: Array[AudioStreamPlayer] = []
 var cue_counts: Dictionary = {}
 var elapsed := 0.0
 var _cue_banks: Array[Script] = []
+var _bank_by_kind: Dictionary = {}
 var _muffle_active := false
 var _muffle_elapsed := 0.0
 var _muffle_duration := 0.0
@@ -39,6 +40,9 @@ func _ready() -> void:
 			var bank := load(path) as Script
 			_cue_banks.append(bank)
 			var kinds: Array = bank.get_script_constant_map().get("KINDS",[])
+			for k in kinds:
+				if not _bank_by_kind.has(k):
+					_bank_by_kind[k] = bank
 			for cue in [&"fear_flaw_shatter",&"wrath_wall_slam",&"wrath_spike"]:
 				if kinds.has(cue): bank.call("get_sound",cue,false)
 	ambient = AudioStreamPlayer.new()
@@ -102,9 +106,15 @@ func _apply_audio_settings() -> void:
 		AudioServer.set_bus_volume_db(index,linear_to_db(maxf(stage.hud.settings.music_volume,0.001)))
 
 func get_sound(kind: StringName, loop := false) -> AudioStreamWAV:
-	for bank in _cue_banks:
-		var kinds: Array = bank.get_script_constant_map().get("KINDS",[])
-		if kinds.has(kind): return bank.call("get_sound",kind,loop) as AudioStreamWAV
+	if _bank_by_kind.is_empty() and not _cue_banks.is_empty():
+		for b in _cue_banks:
+			var ks: Array = b.get_script_constant_map().get("KINDS",[])
+			for k in ks:
+				if not _bank_by_kind.has(k):
+					_bank_by_kind[k] = b
+	var bank: Script = _bank_by_kind.get(kind) as Script
+	if bank != null:
+		return bank.call("get_sound",kind,loop) as AudioStreamWAV
 	return RealmSoundBank.get_sound(kind,loop)
 
 func set_ambience(kind: StringName) -> void:

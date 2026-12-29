@@ -20,8 +20,6 @@ uniform float alpha_boost : hint_range(0.1, 3.0) = 1.0;
 uniform float radial_mode : hint_range(0.0, 1.0) = 0.0; // 0 = ribbon/cross-card, 1 = cylindrical shell
 uniform float soft_distance : hint_range(0.0, 2.0) = 0.25;
 
-uniform sampler2D depth_tex : hint_depth_texture, filter_linear_mipmap;
-
 void fragment() {
 	float along = clamp(UV.y, 0.0, 1.0);
 	// Radial focus from center line (0 at center, 1 at edge)
@@ -33,14 +31,17 @@ void fragment() {
 	float cyl_core = pow(clamp(view_dot, 0.0, 1.0), fresnel_power);
 	float shape_core = mix(center_mask, cyl_core, radial_mode);
 
-	// Dual-frequency axial plasma & prism filaments
+	// Lightweight 2-tap axial plasma & fine streaks + single ridged electric filament
+	// (3 value-noise evaluations total vs 9-octave FBM, with zero depth_tex overhead on tiny streaks)
 	vec2 flow_uv = vec2(UV.x * 2.5, along * noise_scale - TIME * scroll_speed);
-	float fbm_val = vfx_fbm(flow_uv);
-	float fine_streaks = vfx_fbm(vec2(UV.x * 6.0, along * noise_scale * 2.2 - TIME * scroll_speed * 1.45));
+	float n_main = vfx_vnoise(flow_uv);
+	float fine_streaks = vfx_vnoise(vec2(UV.x * 6.0 + 3.1, along * noise_scale * 2.2 - TIME * scroll_speed * 1.45));
+	float fbm_val = n_main * 0.65 + fine_streaks * 0.35;
 
 	// High-frequency kinetic arc filaments (stronger in G-B Deadzone Arc preset)
 	float arc_wave = sin(along * 26.0 - TIME * 28.0 + fbm_val * 5.0) * 0.5 + 0.5;
-	float arc_ridge = pow(vfx_ridged(vec2(UV.x * 4.5 + sin(TIME * 12.0) * 0.3, along * 9.0 - TIME * 16.0)), 3.2);
+	float arc_n = vfx_vnoise(vec2(UV.x * 4.5 + sin(TIME * 12.0) * 0.3, along * 9.0 - TIME * 16.0));
+	float arc_ridge = pow(1.0 - abs(arc_n * 2.0 - 1.0), 5.6);
 	float electric = arc_ridge * (0.45 + 0.55 * arc_wave) * arc_strength;
 
 	// Sharp blazing head -> noisy wispy eroding tail (never a blunt cut box!)
@@ -48,7 +49,7 @@ void fragment() {
 	float head_hot = exp(-along * 7.5);
 	float tail_fade = pow(clamp(1.0 - along, 0.0, 1.0), 1.45);
 	float erode_threshold = along * tail_dissolve;
-	float noise_mask = smoothstep(erode_threshold - 0.18, erode_threshold + 0.22, fbm_val * 0.65 + fine_streaks * 0.35 + (1.0 - along) * 0.35);
+	float noise_mask = smoothstep(erode_threshold - 0.18, erode_threshold + 0.22, fbm_val + (1.0 - along) * 0.35);
 
 	// Combine core + energetic sheath + electric filaments with thermal hue-shift cooling along tail
 	float axial_heat = pow(clamp(1.0 - along, 0.0, 1.0), 1.15) * mix(1.0, 0.32, thermal_cool);
@@ -61,8 +62,7 @@ void fragment() {
 	rgb += outer_color.rgb * (graze * 1.85 + electric * 2.2);
 	rgb += core_color.rgb * (head_hot * shape_core * hdr_peak * 0.52 * (1.0 - thermal_cool * 0.6));
 
-	float depth_fade = vfx_depth_soft(depth_tex, SCREEN_UV, FRAGCOORD.z, INV_PROJECTION_MATRIX, soft_distance);
-	float final_alpha = clamp((intensity + graze * 0.35) * alpha_boost * depth_fade * COLOR.a, 0.0, 1.0);
+	float final_alpha = clamp((intensity + graze * 0.35) * alpha_boost * COLOR.a, 0.0, 1.0);
 
 	ALBEDO = rgb * COLOR.rgb;
 	ALPHA = final_alpha;

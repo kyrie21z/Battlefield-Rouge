@@ -234,7 +234,7 @@ func _ready() -> void:
 		var probe := MonumentOptics.add_reflection_probe(self, Vector3(68.0, 34.0, 92.0), Vector3(0.0, 10.0, -10.0), 0.52)
 		probe.ambient_mode = ReflectionProbe.AMBIENT_DISABLED
 		probe.box_projection = false
-		probe.enable_shadows = true
+		probe.enable_shadows = false
 	else:
 		MonumentOptics.add_volumetric_shaft(
 			self, Vector3(-15.5, 19.5, -14.0), Vector3(4.0, 0.0, -2.0),
@@ -247,7 +247,7 @@ func _ready() -> void:
 		var probe := MonumentOptics.add_reflection_probe(self, Vector3(56.0, 28.0, 68.0), Vector3(0.0, 8.0, -2.0), 0.52)
 		probe.ambient_mode = ReflectionProbe.AMBIENT_DISABLED
 		probe.box_projection = false
-		probe.enable_shadows = true
+		probe.enable_shadows = false
 	Events.enemy_registered.connect(_register_walker)
 	Events.gunshot.connect(_on_gunshot)
 	get_tree().node_added.connect(_on_node_added)
@@ -864,34 +864,40 @@ func _block(label: String, pos: Vector3, size_value: Vector3) -> StaticBody3D:
 	add_child(node)
 	return node
 
-func _column(pos: Vector3) -> void:
-	var root := Node3D.new()
-	root.position = pos
-	add_child(root)
-	columns.append(root)
+var _melted_column_mesh: ArrayMesh
+
+func _get_melted_column_mesh() -> ArrayMesh:
+	if _melted_column_mesh != null:
+		return _melted_column_mesh
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for tier in 6:
 		var mesh := CylinderMesh.new()
 		mesh.radial_segments = 7
 		mesh.top_radius = 0.48 + tier * 0.04
-		mesh.bottom_radius = 0.6 + (5-tier)*0.11
+		mesh.bottom_radius = 0.6 + (5 - tier) * 0.11
 		mesh.height = 0.9
-		var part := MeshInstance3D.new()
-		part.mesh = mesh
-		part.material_override = _white
-		part.position = Vector3(sin(tier*0.7)*0.30,tier*0.76+0.4,0)
-		part.rotation.z = sin(tier)*0.10
-		root.add_child(part)
+		var xform := Transform3D(Basis(Vector3.BACK, sin(tier) * 0.10), Vector3(sin(tier * 0.7) * 0.30, tier * 0.76 + 0.4, 0.0))
+		st.append_from(mesh, 0, xform)
 	for i in 4:
-		var melt := MeshInstance3D.new()
 		var cone := CylinderMesh.new()
 		cone.top_radius = 0.08
 		cone.bottom_radius = 0.3
-		cone.height = 2.3+i*0.3
+		cone.height = 2.3 + i * 0.3
 		cone.radial_segments = 5
-		melt.mesh = cone
-		melt.material_override = _white
-		melt.position = Vector3(sin(i*1.7)*0.7,cone.height*0.5,cos(i*1.7)*0.6)
-		root.add_child(melt)
+		var xform := Transform3D(Basis.IDENTITY, Vector3(sin(i * 1.7) * 0.7, cone.height * 0.5, cos(i * 1.7) * 0.6))
+		st.append_from(cone, 0, xform)
+	_melted_column_mesh = st.commit()
+	return _melted_column_mesh
+
+func _column(pos: Vector3) -> void:
+	var col := MeshInstance3D.new()
+	col.position = pos
+	col.mesh = _get_melted_column_mesh()
+	col.material_override = _white
+	col.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(col)
+	columns.append(col)
 
 func _rain() -> void:
 	if boss_arena:

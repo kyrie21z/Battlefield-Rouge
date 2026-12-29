@@ -31,6 +31,8 @@ var _left_hand_shard: MeshInstance3D
 var _right_hand_shard: MeshInstance3D
 var _hand_pose: StringName = &""
 var _blade_weight := 0.0
+var _last_fragment_frame := -1
+var _bone_deltas: Dictionary[int, Transform3D] = {}
 
 
 func _ready() -> void:
@@ -191,7 +193,12 @@ func _process(delta: float) -> void:
 	if fracture_level < 3:
 		return
 	_age += delta
-	_update_fragments_pose()
+	# Active rigs fire `skeleton_updated` every frame (which runs `_update_pose`
+	# -> `_update_fragments_pose`). Only run from `_process` when the skeleton
+	# did not emit `skeleton_updated` on the previous frame (e.g., paused portrait).
+	var frame := Engine.get_process_frames()
+	if _last_fragment_frame >= 0 and frame - _last_fragment_frame > 1:
+		_update_fragments_pose()
 
 
 func _uses_fragments(part: String) -> bool:
@@ -238,24 +245,35 @@ func _update_fragments_pose() -> void:
 		return
 	if not is_instance_valid(_model) or not _model.is_inside_tree():
 		return
+	_last_fragment_frame = Engine.get_process_frames()
+	_bone_deltas.clear()
+	var skel_xform := _skeleton.global_transform
+	var skel_basis := skel_xform.basis
 	for fragment in fragments:
 		var piece := fragment.node as MeshInstance3D
 		if not is_instance_valid(piece) or not piece.is_inside_tree():
 			continue
 		var entry: Dictionary = source_meshes[fragment.part]
-		piece.visible = entry.visible and _uses_fragments(fragment.part)
-		if not piece.visible:
+		var vis := bool(entry.visible) and _uses_fragments(fragment.part)
+		if piece.visible != vis:
+			piece.visible = vis
+		if not vis:
 			continue
 		var bone: int = fragment.bone
-		var delta := _skeleton.get_bone_global_pose(bone) * _skeleton.get_bone_global_rest(bone).affine_inverse()
+		var delta: Transform3D
+		if _bone_deltas.has(bone):
+			delta = _bone_deltas[bone]
+		else:
+			delta = _skeleton.get_bone_global_pose(bone) * _skeleton.get_bone_global_rest(bone).affine_inverse()
+			_bone_deltas[bone] = delta
 		var rest: Transform3D = fragment.rest
-		var posed := _skeleton.global_transform * delta * rest
+		var posed := skel_xform * delta * rest
 		var index: int = fragment.index
 		var loose := index % 3 == 1 if fracture_level == 3 else index % 2 == 0
 		if loose and not fragment.is_hand:
 			var separation := 0.0025 if fracture_level == 3 else 0.0045
-			var direction := Vector3(signf(rest.origin.x) * 0.65, 0.18, -0.74).normalized()
-			posed.origin += (_skeleton.global_basis * delta.basis * direction).normalized() * separation * (1.0 + 0.10 * sin(_age * 1.7 + index))
+			var direction: Vector3 = fragment.float_dir
+			posed.origin += (skel_basis * delta.basis * direction).normalized() * separation * (1.0 + 0.10 * sin(_age * 1.7 + index))
 		piece.global_transform = posed
 		(piece.material_override as ShaderMaterial).set_shader_parameter("rest_from_world",
 			rest * posed.affine_inverse())
@@ -313,9 +331,10 @@ func _build_fragments() -> void:
 				rest = active.rest
 				mesh = active.mesh
 		piece.mesh = mesh
+		var float_dir := Vector3(signf(rest.origin.x) * 0.65, 0.18, -0.74).normalized()
 		fragments.append({"node": piece, "part": part, "rest": rest,
 			"original_mesh": mesh, "seam_mesh": null, "is_hand": is_hand,
 			"armed_variant": armed_variant, "relaxed_variant": relaxed_variant,
-			"bone": bone,
+			"bone": bone, "float_dir": float_dir,
 			"index": int(key.get_slice("_", key.get_slice_count("_") - 1))})
 	library.free()

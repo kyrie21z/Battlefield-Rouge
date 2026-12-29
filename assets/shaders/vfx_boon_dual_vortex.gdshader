@@ -7,7 +7,6 @@ render_mode blend_mix, depth_draw_never, cull_disabled, unshaded, shadows_disabl
 // Deep obsidian-void ink core anchors saturated crimson/violet counter-rotating helices,
 // with crisp white-hot crossover sparks and Reverse-Z vfx_depth_soft() + vfx_intersection_rim().
 
-uniform sampler2D screen_tex : hint_screen_texture, filter_linear_mipmap;
 uniform sampler2D depth_tex : hint_depth_texture, filter_linear_mipmap;
 
 uniform float progress : hint_range(0.0, 1.0) = 0.25;
@@ -28,7 +27,7 @@ void fragment() {
 		float u = UV.x;
 		float v = UV.y;
 		float a_rad = u * VFX_TAU;
-		float fbm_v = vfx_fbm4(vec2(cos(a_rad) * 2.2, sin(a_rad) * 2.2 + v * 3.8 - t * 1.0));
+		float fbm_v = vfx_fbm3(vec2(cos(a_rad) * 2.2, sin(a_rad) * 2.2 + v * 3.8 - t * 1.0));
 
 		float helix_a = sin((u * 2.0 + v * 1.45 - t * 0.55) * VFX_TAU + fbm_v * 2.2);
 		float helix_b = sin((u * 2.0 - v * 1.45 + t * 0.62 + 0.5) * VFX_TAU - fbm_v * 2.0);
@@ -80,7 +79,7 @@ void fragment() {
 		float spiral_a = ang + r * 4.2 - t * 1.15;
 		vec2 sp_uv = vec2(cos(spiral_a), sin(spiral_a)) * (r * 3.6) + p * 2.4;
 		vec2 caust = vfx_voronoi_caustics(sp_uv, t * 1.1);
-		float n_swirl = vfx_fbm4(sp_uv * 0.9 - vec2(t * 0.35));
+		float n_swirl = vfx_fbm3(sp_uv * 0.9 - vec2(t * 0.35));
 
 		float outer_ring = exp(-pow((r - 0.72) / 0.024, 2.0));
 		float mid_ring = exp(-pow((r - 0.49) / 0.015, 2.0));

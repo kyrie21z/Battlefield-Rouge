@@ -194,12 +194,52 @@ var _unstuck_l3_count := 0
 var _unstuck_l4_count := 0
 var _unstuck_l4_blocked_visible_count := 0
 var _link_traversals_completed := 0
+static var _shared_grounding_frame := -1
+static var _shared_grounding_cache: Dictionary = {}
+
 var _steering_serial := -1
 var _locomotion: GroundLocomotion3D
 var _steering: ContextSteering3D
 var _steered_frame := -10
 var _nav_recover_capsule: CapsuleShape3D
 var _boundary_probe_capsule: CapsuleShape3D
+var _boundary_shape_query: PhysicsShapeQueryParameters3D
+var _ray_query: PhysicsRayQueryParameters3D
+var _steer_params: Dictionary = {}
+var _cached_steer_exclude: Array[RID] = []
+var _cached_steer_exclude_size := -1
+var _has_dynamic_terrain_boundary := false
+var _sight_stagger_applied := false
+var _los_cache_frame := -1000
+var _los_cache_ttl := 6
+var _los_cache_staggered := false
+var _los_cache_target_id := 0
+var _los_cache_self_pos := Vector3.INF
+var _los_cache_target_pos := Vector3.INF
+var _los_cache_orig_h := -1.0
+var _los_cache_tgt_h := -1.0
+var _los_cache_val := false
+var _nav_repath_frame := -1000
+var _nav_repath_ttl := 10
+var _nav_repath_staggered := false
+var _perch_cache_frame := -1000
+var _perch_cache_self_pos := Vector3.INF
+var _perch_cache_goal_pos := Vector3.INF
+var _perch_cache_val := false
+var _path_len_cache_frame := -1000
+var _path_len_cache_self_pos := Vector3.INF
+var _path_len_cache_goal_pos := Vector3.INF
+var _path_len_cache_layers := -1
+var _path_len_cache_gap := -1.0
+var _path_len_cache_h := -1.0
+var _path_len_cache_val := INF
+var _on_nav_check_frame := -1000
+var _on_nav_check_pos := Vector3.INF
+var _on_nav_was_close := false
+var _ledge_guard_active_frame := -100
+var _ledge_guard_last_y := 0.0
+var _ledge_guard_last_dir := Vector3.ZERO
+var _entered_physics_frame := -1000
 var _off_nav_goal_cache := Vector3.ZERO
 var _off_nav_raw_cache := Vector3.INF
 var _off_nav_cache_frame := -20
@@ -348,7 +388,9 @@ var _counter_driver: CounterStatusDriver
 
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_READY:
+	if what == NOTIFICATION_ENTER_TREE:
+		_entered_physics_frame = Engine.get_physics_frames()
+	elif what == NOTIFICATION_READY:
 		ensure_hit_reaction()
 		_apply_ground_nav_defaults()
 		_ensure_counter_driver()
@@ -386,8 +428,33 @@ func set_steering_serial(serial: int) -> void:
 		_steering = ContextSteering3D.new(serial)
 	else:
 		_steering.handedness = 1.0 if (serial % 2 == 0) else -1.0
-		_steering.slot_phase = absi(serial) % 2
+		_steering.slot_phase = absi(serial) % 4
 	_nav_unstuck_sign = _steering.handedness
+
+
+func _effective_serial() -> int:
+	return _steering_serial if _steering_serial >= 0 else (get_index() if is_inside_tree() else 0)
+
+
+func _ensure_ray_query() -> PhysicsRayQueryParameters3D:
+	if _ray_query == null:
+		_ray_query = PhysicsRayQueryParameters3D.new()
+		_ray_query.collide_with_bodies = true
+		_ray_query.collide_with_areas = false
+	return _ray_query
+
+
+func _ray_clear_world(from: Vector3, to: Vector3) -> bool:
+	if not is_inside_tree():
+		return false
+	var space := get_world_3d().direct_space_state
+	if space == null:
+		return false
+	var ray := _ensure_ray_query()
+	ray.from = from
+	ray.to = to
+	ray.collision_mask = CollisionLayers.WORLD
+	return space.intersect_ray(ray).is_empty()
 
 
 func _preferred_navigation_layers() -> int:
@@ -733,11 +800,14 @@ func _is_overlapping_terrain_boundary() -> bool:
 		_boundary_probe_capsule = CapsuleShape3D.new()
 		_boundary_probe_capsule.radius = 0.36
 		_boundary_probe_capsule.height = 1.85
-	var query := PhysicsShapeQueryParameters3D.new()
-	query.shape = _boundary_probe_capsule
-	query.transform = Transform3D(Basis.IDENTITY, global_position + Vector3.UP * 0.95)
-	query.collision_mask = CollisionLayers.ENEMY_TERRAIN_BOUNDARY
-	return not space.intersect_shape(query, 1).is_empty()
+	if _boundary_shape_query == null:
+		_boundary_shape_query = PhysicsShapeQueryParameters3D.new()
+		_boundary_shape_query.shape = _boundary_probe_capsule
+		_boundary_shape_query.collision_mask = CollisionLayers.ENEMY_TERRAIN_BOUNDARY
+		_boundary_shape_query.collide_with_bodies = true
+		_boundary_shape_query.collide_with_areas = false
+	_boundary_shape_query.transform = Transform3D(Basis.IDENTITY, global_position + Vector3.UP * 0.95)
+	return not space.intersect_shape(_boundary_shape_query, 1).is_empty()
 
 
 func _physics_process(delta: float) -> void:
@@ -769,7 +839,11 @@ func _physics_process(delta: float) -> void:
 	_seek_retry = maxf(_seek_retry - delta, 0.0)
 	_sight_timer -= delta
 	if _sight_timer <= 0.0:
-		_sight_timer = 0.1
+		if not _sight_stagger_applied:
+			_sight_stagger_applied = true
+			_sight_timer = 0.02 + 0.02 * float(absi(_effective_serial()) % 5)
+		else:
+			_sight_timer = 0.1
 		_update_sight()
 
 	match state:
@@ -915,10 +989,12 @@ func _has_clear_los_to(target_pos: Vector3, origin_height := 1.45, target_height
 	if space == null:
 		return false
 	var origin := global_position + Vector3.UP * origin_height
+	var ray := _ensure_ray_query()
+	ray.from = origin
+	ray.collision_mask = CollisionLayers.WORLD
 	for h: float in target_heights:
-		var goal := Vector3(target_pos.x, target_pos.y + h, target_pos.z)
-		var query := PhysicsRayQueryParameters3D.create(origin, goal, CollisionLayers.WORLD)
-		if space.intersect_ray(query).is_empty():
+		ray.to = Vector3(target_pos.x, target_pos.y + h, target_pos.z)
+		if space.intersect_ray(ray).is_empty():
 			return true
 	return false
 
@@ -1168,11 +1244,27 @@ func _nav_path_length_to(goal: Vector3, max_end_gap := 1.45, max_end_height := 1
 	var nav_map := _resolve_query_nav_map()
 	if not _is_nav_map_ready(nav_map):
 		return Vector2(goal.x - global_position.x, goal.z - global_position.z).length()
+	var frame := Engine.get_physics_frames()
+	var layers := _active_navigation_layers()
+	var ttl := 12
+	if (frame - _path_len_cache_frame) < ttl \
+			and _path_len_cache_layers == layers \
+			and is_equal_approx(_path_len_cache_gap, max_end_gap) \
+			and is_equal_approx(_path_len_cache_h, max_end_height) \
+			and _path_len_cache_self_pos.distance_squared_to(global_position) <= 0.25 \
+			and _path_len_cache_goal_pos.distance_squared_to(goal) <= 0.25:
+		return _path_len_cache_val
 	var resolved := _resolve_nav_goal(goal)
-	var path := FiringPositionBoard.reachable_path(nav_map, global_position, resolved, max_end_gap, max_end_height, _active_navigation_layers())
-	if path.is_empty():
-		return INF
-	return FiringPositionBoard.path_length(path)
+	var path := FiringPositionBoard.reachable_path(nav_map, global_position, resolved, max_end_gap, max_end_height, layers)
+	var length_val := INF if path.is_empty() else FiringPositionBoard.path_length(path)
+	_path_len_cache_frame = frame
+	_path_len_cache_self_pos = global_position
+	_path_len_cache_goal_pos = goal
+	_path_len_cache_layers = layers
+	_path_len_cache_gap = max_end_gap
+	_path_len_cache_h = max_end_height
+	_path_len_cache_val = length_val
+	return length_val
 
 
 func _candidate_positions() -> Array[Vector3]:
@@ -1653,6 +1745,7 @@ func _ensure_elite_halo() -> void:
 		aura.light_color = crown_palette["light"]
 		aura.light_energy = 1.6
 		aura.omni_range = 6.5
+		aura.light_volumetric_fog_energy = 0.0
 		halo.add_child(aura)
 	if elite_affix != &"":
 		var affix_ring := MeshInstance3D.new()
@@ -1759,8 +1852,14 @@ func _boon_move_and_slide() -> void:
 						velocity.x = 0.0
 						velocity.z = 0.0
 					else:
+						var newly_triggered := (frame - _ledge_guard_active_frame) > 1 \
+							or absf(global_position.y - _ledge_guard_last_y) > 0.15 \
+							or _ledge_guard_last_dir.dot(flat_dir) < 0.85
+						_ledge_guard_active_frame = frame
+						_ledge_guard_last_y = global_position.y
+						_ledge_guard_last_dir = flat_dir
 						var safe_vec := _steer_ground_velocity(flat_dir, flat_speed, {
-							"force_refresh": true,
+							"force_refresh": newly_triggered,
 							"check_allies": false,
 						})
 						velocity.x = safe_vec.x
@@ -1812,8 +1911,13 @@ func _is_nav_map_ready(nav_map: RID) -> bool:
 
 func _set_nav_target(position: Vector3) -> void:
 	_nav_target_initialized = true
-	if _agent.target_position.is_equal_approx(position):
-		_agent.target_position = position + Vector3(0.0, -1000.0, 0.0)
+	var frame := Engine.get_physics_frames()
+	_nav_repath_frame = frame
+	if not _nav_repath_staggered:
+		_nav_repath_staggered = true
+		_nav_repath_ttl = 1 + (absi(_effective_serial()) % 10)
+	else:
+		_nav_repath_ttl = 10
 	_agent.target_position = position
 
 
@@ -1836,18 +1940,39 @@ func _reset_nav_stuck_tracker() -> void:
 	_nav_l2_detour_left = 0.0
 
 
-func _track_target_grounding(nav_map: RID) -> void:
+func _track_target_grounding(nav_map: RID) -> Dictionary:
 	if not is_instance_valid(target):
 		_target_airborne_started_at = -1.0
-		return
-	if target.is_on_floor():
+		return {}
+	var frame := Engine.get_physics_frames()
+	if _shared_grounding_frame != frame:
+		_shared_grounding_cache.clear()
+		_shared_grounding_frame = frame
+	var target_id := target.get_instance_id()
+	var map_cache: Dictionary = _shared_grounding_cache.get(nav_map, {})
+	var entry: Dictionary = map_cache.get(target_id, {})
+	if entry.is_empty():
+		var t_pos := target.global_position
+		var on_floor := target.is_on_floor()
+		var snapped := NavigationServer3D.map_get_closest_point(nav_map, t_pos)
+		var grounded_ok := on_floor \
+			and Vector2(snapped.x - t_pos.x, snapped.z - t_pos.z).length() <= 1.05 \
+			and absf(snapped.y - t_pos.y) <= 1.35
+		entry = {
+			"pos": t_pos,
+			"on_floor": on_floor,
+			"snapped": snapped,
+			"grounded_ok": grounded_ok,
+		}
+		map_cache[target_id] = entry
+		_shared_grounding_cache[nav_map] = map_cache
+	if bool(entry["on_floor"]):
 		_target_airborne_started_at = -1.0
-		var snapped := NavigationServer3D.map_get_closest_point(nav_map, target.global_position)
-		if Vector2(snapped.x - target.global_position.x, snapped.z - target.global_position.z).length() <= 1.05 \
-				and absf(snapped.y - target.global_position.y) <= 1.35:
-			_target_last_grounded_pos = snapped
+		if bool(entry["grounded_ok"]):
+			_target_last_grounded_pos = entry["snapped"]
 	elif _target_airborne_started_at < 0.0:
 		_target_airborne_started_at = SimClock.now()
+	return entry
 
 
 func _resolve_nav_goal(raw: Vector3) -> Vector3:
@@ -1856,8 +1981,12 @@ func _resolve_nav_goal(raw: Vector3) -> Vector3:
 	var nav_map := _agent.get_navigation_map()
 	if not _is_nav_map_ready(nav_map):
 		return raw
-	_track_target_grounding(nav_map)
-	var snapped := NavigationServer3D.map_get_closest_point(nav_map, raw)
+	var grounding := _track_target_grounding(nav_map)
+	var snapped: Vector3
+	if not grounding.is_empty() and (grounding["pos"] as Vector3).distance_squared_to(raw) <= 0.0001:
+		snapped = grounding["snapped"]
+	else:
+		snapped = NavigationServer3D.map_get_closest_point(nav_map, raw)
 	if Vector2(snapped.x - raw.x, snapped.z - raw.z).length() <= 0.85 \
 			and absf(snapped.y - raw.y) <= 1.25:
 		return raw
@@ -1961,24 +2090,38 @@ func _is_holding_at_unreachable_perch(nav_map: RID, raw_goal: Vector3, nav_goal:
 			return true
 	if absf(raw_goal.y - global_position.y) <= 1.6:
 		return false
+	var frame := Engine.get_physics_frames()
+	if (frame - _perch_cache_frame) < 12 \
+			and _perch_cache_self_pos.distance_squared_to(global_position) <= 0.25 \
+			and _perch_cache_goal_pos.distance_squared_to(nav_goal) <= 0.25:
+		return _perch_cache_val
 	var path := GroundLocomotion3D.query_nav_path(nav_map, global_position, nav_goal, true, _active_navigation_layers())
-	if path.is_empty():
-		return false
-	var path_end := path[path.size() - 1]
-	var end_to_raw_flat := Vector2(path_end.x - raw_goal.x, path_end.z - raw_goal.z).length()
-	var end_to_raw_y := absf(path_end.y - raw_goal.y)
-	if end_to_raw_flat <= 1.8 and end_to_raw_y <= 1.4:
-		return false
-	var self_to_end := Vector2(path_end.x - global_position.x, path_end.z - global_position.z).length()
-	return self_to_end <= 1.15
+	var holding := false
+	if not path.is_empty():
+		var path_end := path[path.size() - 1]
+		var end_to_raw_flat := Vector2(path_end.x - raw_goal.x, path_end.z - raw_goal.z).length()
+		var end_to_raw_y := absf(path_end.y - raw_goal.y)
+		if end_to_raw_flat > 1.8 or end_to_raw_y > 1.4:
+			var self_to_end := Vector2(path_end.x - global_position.x, path_end.z - global_position.z).length()
+			holding = self_to_end <= 1.15
+	_perch_cache_frame = frame
+	_perch_cache_self_pos = global_position
+	_perch_cache_goal_pos = nav_goal
+	_perch_cache_val = holding
+	return holding
 
 
 func _steering_exclude_rids() -> Array[RID]:
-	var excl: Array[RID] = _hitbox_rids.duplicate()
 	var self_rid := get_rid()
-	if self_rid.is_valid():
-		excl.append(self_rid)
-	return excl
+	var target_size := _hitbox_rids.size() + (1 if self_rid.is_valid() else 0)
+	if _cached_steer_exclude_size != target_size or _cached_steer_exclude.size() != target_size:
+		_cached_steer_exclude.clear()
+		for rid in _hitbox_rids:
+			_cached_steer_exclude.append(rid)
+		if self_rid.is_valid():
+			_cached_steer_exclude.append(self_rid)
+		_cached_steer_exclude_size = target_size
+	return _cached_steer_exclude
 
 
 func _steer_ground_velocity(desired_dir: Vector3, speed: float, extra_params: Dictionary = {}) -> Vector3:
@@ -1988,22 +2131,24 @@ func _steer_ground_velocity(desired_dir: Vector3, speed: float, extra_params: Di
 	flat_dir = flat_dir.normalized()
 	if is_boss or is_flying or is_knockback_bypassing_terrain_boundary() or not is_inside_tree():
 		return flat_dir * speed
-	var params := {
-		"obstacle_mask": _nav_obstacle_mask(),
-		"check_ledge_and_lava": ledge_guard_enabled,
-		"check_allies": true,
-		"exclude": _steering_exclude_rids(),
-	}
+	_steer_params.clear()
+	var obs_mask := _nav_obstacle_mask()
+	_steer_params["obstacle_mask"] = obs_mask
+	_steer_params["check_ledge_and_lava"] = ledge_guard_enabled
+	_steer_params["check_allies"] = true
+	_steer_params["exclude"] = _steering_exclude_rids()
+	_steer_params["check_dynamic_boundary"] = _has_dynamic_terrain_boundary and ((obs_mask & CollisionLayers.ENEMY_TERRAIN_BOUNDARY) != 0)
 	if _nav_l1_avoid_left > 0.0 and _nav_l1_avoid_normal.length_squared() > 0.0001:
-		params["wall_avoid_normal"] = _nav_l1_avoid_normal
-		params["wall_avoid_weight"] = UNSTUCK_L1_WALL_AVOID_WEIGHT
-	var blacklist_pts := _active_blacklist_positions()
-	if not blacklist_pts.is_empty():
-		params["avoid_points"] = blacklist_pts
-		params["avoid_radius"] = UNSTUCK_BLACKLIST_RADIUS
+		_steer_params["wall_avoid_normal"] = _nav_l1_avoid_normal
+		_steer_params["wall_avoid_weight"] = UNSTUCK_L1_WALL_AVOID_WEIGHT
+	if not _nav_blacklist.is_empty():
+		var blacklist_pts := _active_blacklist_positions()
+		if not blacklist_pts.is_empty():
+			_steer_params["avoid_points"] = blacklist_pts
+			_steer_params["avoid_radius"] = UNSTUCK_BLACKLIST_RADIUS
 	for k in extra_params:
-		params[k] = extra_params[k]
-	var steered := _ensure_steering().steer(self, flat_dir, params)
+		_steer_params[k] = extra_params[k]
+	var steered := _ensure_steering().steer(self, flat_dir, _steer_params)
 	_steered_frame = Engine.get_physics_frames()
 	if steered.length_squared() <= 0.0001:
 		return Vector3.ZERO
@@ -2016,9 +2161,18 @@ func _step_off_nav_to_safe_mesh(raw_goal: Vector3, speed: float) -> bool:
 	var nav_map := _agent.get_navigation_map()
 	if not _is_nav_map_ready(nav_map):
 		return false
+	var frame := Engine.get_physics_frames()
+	if _on_nav_was_close and is_on_floor() \
+			and (frame - _on_nav_check_frame) < 4 \
+			and _on_nav_check_pos.distance_squared_to(global_position) <= 0.1225:
+		return false
 	var closest := NavigationServer3D.map_get_closest_point(nav_map, global_position)
 	var to_nav := Vector3(closest.x - global_position.x, 0.0, closest.z - global_position.z)
-	if to_nav.length() <= 0.85:
+	var dist_to_nav := to_nav.length()
+	_on_nav_check_frame = frame
+	_on_nav_check_pos = global_position
+	_on_nav_was_close = dist_to_nav <= 0.35
+	if dist_to_nav <= 0.85:
 		return false
 	# Actor stands off-NavMesh (e.g. isolated shortcut landing or FlipTile):
 	# close directly along verified walkable floor if reachable; else walk back onto NavMesh.
@@ -2075,8 +2229,11 @@ func _move_to(position: Vector3, speed: float) -> void:
 		_update_nav_stuck_watchdog(delta, position, nav_goal, speed)
 		return
 	var path_empty := _agent.get_current_navigation_path().is_empty()
+	var goal_delta_sq := _agent.target_position.distance_squared_to(effective_goal)
+	var repath_due := (frame - _nav_repath_frame) >= _nav_repath_ttl
 	var needs_repath := not _nav_target_initialized \
-		or _agent.target_position.distance_to(effective_goal) > 0.5 \
+		or goal_delta_sq > 2.25 \
+		or (repath_due and goal_delta_sq > 0.25) \
 		or (path_empty and global_position.distance_to(effective_goal) > maxf(_agent.target_desired_distance, 0.6))
 	if needs_repath:
 		_set_nav_target(effective_goal)
@@ -2957,22 +3114,19 @@ func _has_safe_floor_at(point: Vector3, reference_y := INF) -> bool:
 	if space == null:
 		return true
 	var ref_y := global_position.y if is_inf(reference_y) else reference_y
+	var ray := _ensure_ray_query()
 	if terrain_boundary_enabled and not is_knockback_bypassing_terrain_boundary():
-		var hazard_ray := PhysicsRayQueryParameters3D.create(
-			Vector3(point.x, ref_y + 1.2, point.z),
-			Vector3(point.x, ref_y - 0.9, point.z),
-			CollisionLayers.ENEMY_TERRAIN_BOUNDARY
-		)
-		var hazard_hit := space.intersect_ray(hazard_ray)
+		ray.from = Vector3(point.x, ref_y + 1.2, point.z)
+		ray.to = Vector3(point.x, ref_y - 0.9, point.z)
+		ray.collision_mask = CollisionLayers.ENEMY_TERRAIN_BOUNDARY
+		var hazard_hit := space.intersect_ray(ray)
 		if not hazard_hit.is_empty():
 			var h_col: Object = hazard_hit.collider
 			if h_col is Node and bool((h_col as Node).get_meta("lava_hazard", false)):
 				return false
-	var ray := PhysicsRayQueryParameters3D.create(
-		Vector3(point.x, ref_y + 0.9, point.z),
-		Vector3(point.x, ref_y - 1.1, point.z),
-		CollisionLayers.WORLD
-	)
+	ray.from = Vector3(point.x, ref_y + 0.9, point.z)
+	ray.to = Vector3(point.x, ref_y - 1.1, point.z)
+	ray.collision_mask = CollisionLayers.WORLD
 	return _is_safe_floor_hit(space.intersect_ray(ray), ref_y)
 
 
@@ -2981,10 +3135,11 @@ func _can_step_safely(flat_dir: Vector3, reach: float) -> bool:
 		var space := get_world_3d().direct_space_state
 		if space != null:
 			var origin := global_position + Vector3.UP * 0.45
-			var wall_ray := PhysicsRayQueryParameters3D.create(
-				origin, origin + flat_dir * reach, _nav_obstacle_mask()
-			)
-			var wall_hit := space.intersect_ray(wall_ray)
+			var ray := _ensure_ray_query()
+			ray.from = origin
+			ray.to = origin + flat_dir * reach
+			ray.collision_mask = _nav_obstacle_mask()
+			var wall_hit := space.intersect_ray(ray)
 			if not wall_hit.is_empty():
 				var col_obj := wall_hit.collider as CollisionObject3D
 				if col_obj != null and (col_obj.collision_layer & CollisionLayers.ENEMY_TERRAIN_BOUNDARY) != 0:
@@ -3061,13 +3216,56 @@ func _is_target_in_attack_range(max_range: float = -1.0, max_height_diff: float 
 	return _flat_distance_to_target() <= limit and _vertical_gap_to_target() <= v_limit
 
 
-func _has_clear_sight_to_target(max_range: float = -1.0, max_height_diff: float = -1.0) -> bool:
-	if not is_instance_valid(target):
+func has_cached_los(
+	max_range: float = -1.0,
+	max_height_diff: float = -1.0,
+	origin_height: float = -1.0,
+	target_height: float = -1.0,
+	force_refresh: bool = false
+) -> bool:
+	if not is_instance_valid(target) or not is_inside_tree():
 		return false
 	if max_range >= 0.0 and not _is_target_in_attack_range(max_range, max_height_diff):
 		return false
-	var query := PhysicsRayQueryParameters3D.create(_eye(), _target_point(), CollisionLayers.WORLD)
-	return get_world_3d().direct_space_state.intersect_ray(query).is_empty()
+	var orig_h := eye_height if origin_height < 0.0 else origin_height
+	var tgt_h := AIM_HEIGHT if target_height < 0.0 else target_height
+	var frame := Engine.get_physics_frames()
+	var target_id := target.get_instance_id()
+	var self_pos := global_position
+	var tgt_pos := target.global_position
+	var same_params := target_id == _los_cache_target_id \
+		and is_equal_approx(orig_h, _los_cache_orig_h) \
+		and is_equal_approx(tgt_h, _los_cache_tgt_h)
+	if not force_refresh and same_params:
+		if frame == _los_cache_frame \
+				and _los_cache_self_pos.distance_squared_to(self_pos) <= 0.01 \
+				and _los_cache_target_pos.distance_squared_to(tgt_pos) <= 0.01:
+			return _los_cache_val
+		if (frame - _entered_physics_frame) >= 2 \
+				and (frame - _los_cache_frame) < _los_cache_ttl \
+				and _los_cache_self_pos.distance_squared_to(self_pos) <= 0.5625 \
+				and _los_cache_target_pos.distance_squared_to(tgt_pos) <= 0.5625:
+			return _los_cache_val
+	var from := Vector3(self_pos.x, self_pos.y + orig_h, self_pos.z)
+	var to := Vector3(tgt_pos.x, tgt_pos.y + tgt_h, tgt_pos.z)
+	var clear := _ray_clear_world(from, to)
+	_los_cache_frame = frame
+	if not _los_cache_staggered:
+		_los_cache_staggered = true
+		_los_cache_ttl = 1 + (absi(_effective_serial()) % 6)
+	else:
+		_los_cache_ttl = 6
+	_los_cache_target_id = target_id
+	_los_cache_self_pos = self_pos
+	_los_cache_target_pos = tgt_pos
+	_los_cache_orig_h = orig_h
+	_los_cache_tgt_h = tgt_h
+	_los_cache_val = clear
+	return clear
+
+
+func _has_clear_sight_to_target(max_range: float = -1.0, max_height_diff: float = -1.0) -> bool:
+	return has_cached_los(max_range, max_height_diff)
 
 
 static func _random_in_cone(direction: Vector3, half_angle: float) -> Vector3:

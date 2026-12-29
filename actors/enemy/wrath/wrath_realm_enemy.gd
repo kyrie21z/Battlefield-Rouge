@@ -47,6 +47,12 @@ const ACCUMULATOR_WAVE_SPEED := 13.0
 @export var realm_damage_scale := 1.0
 @export var opening_delay := 0.0
 var shield_standoff_requires_sight := false
+var _reader_sight_frame := -1000
+var _reader_sight_ttl := 6
+var _reader_sight_staggered := false
+var _reader_sight_self_pos := Vector3.INF
+var _reader_sight_target_pos := Vector3.INF
+var _reader_sight_val := false
 var use_slag_boundary := false
 var visual: WrathVisual
 var attack_phase := Attack.APPROACH
@@ -159,13 +165,13 @@ func _physics_process(delta: float) -> void:
 			# Require both sightline and an actual NavMesh path <= 10m so the
 			# Accumulator crosses bridges instead of stalling across a lava trench.
 			if distance < 8.0 and (not shield_standoff_requires_sight
-					or _line_clear(target.global_position + Vector3.UP * 0.4, 0.4)) \
+					or has_cached_los(-1.0, -1.0, 0.4, 0.4)) \
 					and _nav_path_length_to(target.global_position) <= 10.0:
 				_stop()
 			if pressure >= 100.0:
 				start_attack()
 		elif distance < (16.0 if variant == Variant.PIERCER else 4.5) and attack_left <= 0 \
-				and _line_clear(target.global_position + Vector3.UP) \
+				and has_cached_los(-1.0, -1.0, 1.0, 1.0) \
 				and _can_rush_toward(target.global_position) \
 				and _try_acquire_attack_token(&"wrath_rush", 3.0):
 			start_attack()
@@ -447,9 +453,29 @@ func _process_reader(delta: float, flat: Vector3) -> void:
 func _has_reader_sight() -> bool:
 	if not is_instance_valid(target):
 		return false
-	if _line_clear(target.global_position + Vector3.UP):
-		return true
-	return _has_clear_los_to(target.global_position, 1.35, [1.35, 0.85, 1.65])
+	var frame := Engine.get_physics_frames()
+	var self_pos := global_position
+	var tgt_pos := target.global_position
+	if frame == _reader_sight_frame \
+			and _reader_sight_self_pos.distance_squared_to(self_pos) <= 0.01 \
+			and _reader_sight_target_pos.distance_squared_to(tgt_pos) <= 0.01:
+		return _reader_sight_val
+	if (frame - _reader_sight_frame) < _reader_sight_ttl \
+			and _reader_sight_self_pos.distance_squared_to(self_pos) <= 0.5625 \
+			and _reader_sight_target_pos.distance_squared_to(tgt_pos) <= 0.5625:
+		return _reader_sight_val
+	var seen := has_cached_los(-1.0, -1.0, 1.0, 1.0) \
+		or _has_clear_los_to(tgt_pos, 1.35, [1.35, 0.85, 1.65])
+	_reader_sight_frame = frame
+	if not _reader_sight_staggered:
+		_reader_sight_staggered = true
+		_reader_sight_ttl = 1 + (absi(_effective_serial()) % 6)
+	else:
+		_reader_sight_ttl = 6
+	_reader_sight_self_pos = self_pos
+	_reader_sight_target_pos = tgt_pos
+	_reader_sight_val = seen
+	return seen
 
 
 ## 从枪管末端打一发直线弹丸；玩家能看清来向，也留出了左右横移的空间。
@@ -624,5 +650,4 @@ func _is_in_intentional_action_hold() -> bool:
 
 
 func _line_clear(point: Vector3, origin_height := 1.0) -> bool:
-	var ray := PhysicsRayQueryParameters3D.create(global_position + Vector3.UP * origin_height, point, CollisionLayers.WORLD)
-	return get_world_3d().direct_space_state.intersect_ray(ray).is_empty()
+	return _ray_clear_world(global_position + Vector3.UP * origin_height, point)

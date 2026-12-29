@@ -139,7 +139,7 @@ func _channel_progress() -> float:
 func _sunken_step(delta: float, distance: float, flat: Vector3) -> void:
 	relief_left = maxf(0, relief_left - delta)
 	if target is Player:
-		if relief_left <= 0 and distance < 6.5 and _line_clear(target.global_position+Vector3.UP):
+		if relief_left <= 0 and distance < 6.5 and has_cached_los(-1.0, -1.0, 1.0, 1.0):
 			(target as Player).set_realm_effect(effect_key,{"owner":self,"duration":0.25,"jump_multiplier":0.28,"dash_distance_multiplier":0.35,"move_multiplier":0.72})
 		else:
 			(target as Player).clear_realm_effect(effect_key)
@@ -156,7 +156,7 @@ func _sunken_step(delta: float, distance: float, flat: Vector3) -> void:
 	else:
 		tidal_cooldown = maxf(0.0, tidal_cooldown - delta * effective_attack_scale())
 		_chase(flat, 3.0)
-		if not is_traversing_nav_link() and distance < 9.5 and tidal_cooldown <= 0.0 and _line_clear(target.global_position + Vector3.UP) \
+		if not is_traversing_nav_link() and distance < 9.5 and tidal_cooldown <= 0.0 and has_cached_los(-1.0, -1.0, 1.0, 1.0) \
 				and _try_acquire_attack_token(&"sorrow_tidal", 2.4):
 			action = 1
 			_channel_total = TIDAL_CHARGE * effective_windup_scale()
@@ -180,7 +180,7 @@ func _mourner_step(delta: float, distance: float, flat: Vector3) -> void:
 			action = 3
 			action_left = 3.4
 	else:
-		var has_sight := _line_clear(target.global_position + Vector3.UP)
+		var has_sight := has_cached_los(-1.0, -1.0, 1.0, 1.0)
 		if not _is_target_in_attack_range(engage_range) or not has_sight:
 			_move_with_tactical_query(
 				delta,
@@ -242,7 +242,7 @@ func release_tidal_burst() -> void:
 		return
 	var offset := target.global_position - global_position
 	var flat_dist := Vector2(offset.x, offset.z).length()
-	if flat_dist <= TIDAL_RADIUS and offset.y < 1.15 and _line_clear(target.global_position + Vector3.UP):
+	if flat_dist <= TIDAL_RADIUS and offset.y < 1.15 and has_cached_los(-1.0, -1.0, 1.0, 1.0):
 		var th: Health = target.get("health") as Health
 		if th != null and not th.is_dead():
 			th.apply_damage(TIDAL_DAMAGE * realm_damage_scale, Hitbox.BodyPart.BODY, self, {
@@ -285,14 +285,14 @@ func interrupt_cast_by_fear(_ctx: Dictionary) -> bool:
 func _chase(flat: Vector3, stop_distance: float) -> void:
 	if flat.length() < stop_distance:
 		var new_court := is_instance_valid(arena) and arena.ordinary_layout > 0
-		if not new_court or _line_clear(target.global_position+Vector3.UP):
+		if not new_court or has_cached_los(-1.0, -1.0, 1.0, 1.0):
 			_stop()
 			return
 	_move_or_direct(target.global_position, run_speed)
 
 func _corroding(delta: float, _distance: float, flat: Vector3) -> void:
 	if action == 0 or action == 3:
-		var has_sight := _line_clear(target.global_position + Vector3.UP)
+		var has_sight := has_cached_los(-1.0, -1.0, 1.0, 1.0)
 		if not _is_target_in_attack_range(engage_range) or not has_sight:
 			_move_with_tactical_query(
 				delta,
@@ -568,7 +568,7 @@ func release_cry() -> void:
 				shear_count += 1
 
 func _line_clear(point: Vector3) -> bool:
-	return get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(global_position+Vector3.UP,point,CollisionLayers.WORLD)).is_empty()
+	return _ray_clear_world(global_position + Vector3.UP, point)
 
 func _on_damaged(_amount: float, _part: Hitbox.BodyPart, source: Node) -> void:
 	# A crit or mask hit already interrupted the entire channel in before_damage.

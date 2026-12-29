@@ -72,7 +72,7 @@ func _target_alive() -> bool:
 	return hp != null and not hp.is_dead()
 
 func _sight() -> bool:
-	return get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(global_position,_target_point(),CollisionLayers.WORLD)).is_empty()
+	return has_cached_los(-1.0, -1.0, 0.0, AIM_HEIGHT)
 
 func is_fear_fragile_swarm() -> bool:
 	return true

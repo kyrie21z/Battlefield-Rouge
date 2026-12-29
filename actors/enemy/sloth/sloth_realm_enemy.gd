@@ -21,6 +21,10 @@ var pulse_count := 0
 var anchor_active := false
 var _anchor_pulse_left := ANCHOR_PULSE_INTERVAL
 var _bastion_allies: Dictionary = {}
+var _bastion_active_ids: Dictionary = {}
+var _bastion_refresh_left := 0.0
+var _bastion_refresh_staggered := false
+const ANCHOR_BASTION_REFRESH_INTERVAL := 0.25
 var _effect_source: StringName
 var _field: MeshInstance3D
 var _locked_point := Vector3.ZERO
@@ -109,9 +113,9 @@ func _physics_process(delta: float) -> void:
 			_release_volley()
 	elif retreat_left > 0.0:
 		_safe_retreat_step(global_position - target.global_position, run_speed * 1.8)
-		if cooldown_left <= 0.0 and _is_target_in_attack_range(engage_range * 1.15) and clear_path(_eye(), _target_point()):
+		if cooldown_left <= 0.0 and _is_target_in_attack_range(engage_range * 1.15) and has_cached_los():
 			_release_retaliation()
-	elif not _is_target_in_attack_range(engage_range) or not clear_path(_eye(),_target_point()):
+	elif not _is_target_in_attack_range(engage_range) or not has_cached_los():
 		_move_with_tactical_query(
 			delta,
 			run_speed,
@@ -161,10 +165,17 @@ func _release_retaliation() -> void:
 	cooldown_left = 1.15 if retreat_left > 0.0 else 3.0
 
 func _update_anchor(delta: float = 0.0) -> void:
-	_update_bastion_aura()
+	_bastion_refresh_left -= delta
+	if _bastion_refresh_left <= 0.0:
+		if not _bastion_refresh_staggered:
+			_bastion_refresh_staggered = true
+			_bastion_refresh_left = 0.05 + 0.05 * float(absi(_effective_serial()) % 5)
+		else:
+			_bastion_refresh_left = ANCHOR_BASTION_REFRESH_INTERVAL
+		_update_bastion_aura()
 	var offset := target.global_position-global_position
 	anchor_active = cooldown_left <= 0.0 and Vector2(offset.x,offset.z).length() <= ANCHOR_RADIUS \
-		and absf(offset.y)<2.2 and clear_path(_eye(),_target_point())
+		and absf(offset.y)<2.2 and has_cached_los(-1.0, -1.0, -1.0, -1.0, delta <= 0.0)
 	if is_instance_valid(_field):
 		_field.visible = warnings_enabled
 		_field.scale = Vector3.ONE*(1.0 if cooldown_left<=0.0 else 0.95)
@@ -194,7 +205,7 @@ func _update_bastion_aura() -> void:
 	if state in [State.DEAD, State.FLEE] or get_parent() == null:
 		_clear_bastion_aura()
 		return
-	var active_ids: Dictionary = {}
+	_bastion_active_ids.clear()
 	for child in get_parent().get_children():
 		if not (child is Enemy) or child == self:
 			continue
@@ -205,11 +216,11 @@ func _update_bastion_aura() -> void:
 			continue
 		if sibling.global_position.distance_to(global_position) <= ANCHOR_BASTION_RADIUS:
 			var id := sibling.get_instance_id()
-			active_ids[id] = true
+			_bastion_active_ids[id] = true
 			_bastion_allies[id] = weakref(sibling)
 			sibling.set_bastion_source(self, ANCHOR_BASTION_REDUCTION)
 	for id in _bastion_allies.keys():
-		if active_ids.has(id):
+		if _bastion_active_ids.has(id):
 			continue
 		var wref: WeakRef = _bastion_allies[id]
 		var ally := wref.get_ref() as Enemy if wref != null else null
@@ -234,8 +245,7 @@ func _clear_anchor() -> void:
 		target.call("clear_realm_effect",_effect_source)
 
 func clear_path(from: Vector3,to: Vector3) -> bool:
-	return get_world_3d().direct_space_state.intersect_ray(
-		PhysicsRayQueryParameters3D.create(from,to,CollisionLayers.WORLD)).is_empty()
+	return _ray_clear_world(from, to)
 
 func _on_damaged(_amount: float,_part: Hitbox.BodyPart,source: Node) -> void:
 	_last_hit_point = global_position+Vector3.UP

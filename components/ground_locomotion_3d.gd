@@ -57,6 +57,23 @@ const LINK_DROP_TRAVEL_COST := 1.05
 const LINK_JUMP_ENTER_COST := 0.65
 const LINK_JUMP_TRAVEL_COST := 1.25
 
+static var _shared_nav_params: NavigationPathQueryParameters3D
+static var _shared_nav_result: NavigationPathQueryResult3D
+
+var _move_result := {
+	"stepped": false,
+	"wall_slid": false,
+	"step_delta_y": 0.0,
+}
+var _step_result := {
+	"ok": false,
+	"landed": Vector3.ZERO,
+}
+var _step_params: PhysicsTestMotionParameters3D
+var _step_res: PhysicsTestMotionResult3D
+var _cached_capsule_body_id := 0
+var _cached_capsule_r := 0.40
+
 
 static func query_nav_path(
 	nav_map: RID,
@@ -67,20 +84,22 @@ static func query_nav_path(
 ) -> PackedVector3Array:
 	if not nav_map.is_valid():
 		return PackedVector3Array()
-	var params := NavigationPathQueryParameters3D.new()
-	params.map = nav_map
-	params.start_position = from
-	params.target_position = to
-	params.navigation_layers = navigation_layers if navigation_layers > 0 else NAV_LAYER_GROUND
-	params.path_postprocessing = (
+	if _shared_nav_params == null:
+		_shared_nav_params = NavigationPathQueryParameters3D.new()
+	if _shared_nav_result == null:
+		_shared_nav_result = NavigationPathQueryResult3D.new()
+	_shared_nav_params.map = nav_map
+	_shared_nav_params.start_position = from
+	_shared_nav_params.target_position = to
+	_shared_nav_params.navigation_layers = navigation_layers if navigation_layers > 0 else NAV_LAYER_GROUND
+	_shared_nav_params.path_postprocessing = (
 		NavigationPathQueryParameters3D.PATH_POSTPROCESSING_CORRIDORFUNNEL
 		if optimize
 		else NavigationPathQueryParameters3D.PATH_POSTPROCESSING_EDGECENTERED
 	)
-	params.path_search_max_polygons = PATH_SEARCH_MAX_POLYGONS
-	var result := NavigationPathQueryResult3D.new()
-	NavigationServer3D.query_path(params, result)
-	return result.path
+	_shared_nav_params.path_search_max_polygons = PATH_SEARCH_MAX_POLYGONS
+	NavigationServer3D.query_path(_shared_nav_params, _shared_nav_result)
+	return PackedVector3Array(_shared_nav_result.path)
 
 
 static func create_nav_link(
@@ -298,13 +317,11 @@ func move_and_step(
 	step_height: float = STEP_HEIGHT,
 	allow_stair_step: bool = true
 ) -> Dictionary:
-	var result := {
-		"stepped": false,
-		"wall_slid": false,
-		"step_delta_y": 0.0,
-	}
+	_move_result["stepped"] = false
+	_move_result["wall_slid"] = false
+	_move_result["step_delta_y"] = 0.0
 	if body == null or not body.is_inside_tree():
-		return result
+		return _move_result
 
 	var pre_xform := body.global_transform
 	var pre_vel := body.velocity
@@ -316,7 +333,7 @@ func move_and_step(
 	body.move_and_slide()
 
 	if delta <= 0.0 or desired_speed <= 0.05:
-		return result
+		return _move_result
 
 	var desired_dir := desired_flat / desired_speed
 	var post_pos := body.global_position
@@ -345,13 +362,16 @@ func move_and_step(
 			blocking_is_boundary = not is_walkable_collider(col.get_collider())
 
 	if blocking_wall_normal.length_squared() <= 0.0001:
-		return result
+		return _move_result
 
 	var frame_dist := desired_speed * delta
 	if allow_stair_step and was_on_floor and not blocking_is_boundary \
 			and step_height > 0.02 and normal_progress < frame_dist * 0.85:
-		var capsule_r := extract_body_capsule_radius(body, 0.40)
-		var probe_fwd := clampf(maxf(frame_dist, capsule_r * 0.55), STEP_MIN_FORWARD, STEP_MAX_FORWARD)
+		var body_id := body.get_instance_id()
+		if body_id != _cached_capsule_body_id:
+			_cached_capsule_body_id = body_id
+			_cached_capsule_r = extract_body_capsule_radius(body, 0.40)
+		var probe_fwd := clampf(maxf(frame_dist, _cached_capsule_r * 0.55), STEP_MIN_FORWARD, STEP_MAX_FORWARD)
 		var step_attempt := _try_three_step_climb(
 			body,
 			pre_xform,
@@ -361,16 +381,16 @@ func move_and_step(
 			floor_cos,
 			normal_progress
 		)
-		if bool(step_attempt.get("ok", false)):
+		if bool(step_attempt["ok"]):
 			var landed: Vector3 = step_attempt["landed"]
 			body.global_position = landed
 			body.velocity.x = pre_vel.x
 			body.velocity.z = pre_vel.z
 			body.velocity.y = maxf(pre_vel.y, 0.0)
 			body.apply_floor_snap()
-			result["stepped"] = true
-			result["step_delta_y"] = landed.y - pre_xform.origin.y
-			return result
+			_move_result["stepped"] = true
+			_move_result["step_delta_y"] = landed.y - pre_xform.origin.y
+			return _move_result
 
 	# Predictive tangential wall slide: preserve horizontal tangent momentum when
 	# glancing off a steep wall instead of losing speed into the wall normal.
@@ -381,9 +401,9 @@ func move_and_step(
 		var clamped_tangent := tangent_vel.limit_length(desired_speed)
 		body.velocity.x = clamped_tangent.x
 		body.velocity.z = clamped_tangent.z
-		result["wall_slid"] = true
+		_move_result["wall_slid"] = true
 
-	return result
+	return _move_result
 
 
 func _try_three_step_climb(
@@ -395,63 +415,58 @@ func _try_three_step_climb(
 	floor_cos: float,
 	normal_progress: float
 ) -> Dictionary:
+	_step_result["ok"] = false
 	var rid := body.get_rid()
 	if not rid.is_valid():
-		return {"ok": false}
+		return _step_result
+
+	if _step_params == null:
+		_step_params = PhysicsTestMotionParameters3D.new()
+		_step_params.margin = MOTION_MARGIN
+		_step_params.recovery_as_collision = false
+	if _step_res == null:
+		_step_res = PhysicsTestMotionResult3D.new()
 
 	# Step 1: Upward capsule sweep (+step_height + small clearance for capsule bottom rounding).
 	var up_sweep := step_height + 0.02
-	var up_params := PhysicsTestMotionParameters3D.new()
-	up_params.from = pre_xform
-	up_params.motion = Vector3.UP * up_sweep
-	up_params.margin = MOTION_MARGIN
-	up_params.recovery_as_collision = false
-	var up_res := PhysicsTestMotionResult3D.new()
-	var up_hit := PhysicsServer3D.body_test_motion(rid, up_params, up_res)
-	var up_travel := up_res.get_travel().y if up_hit else up_sweep
+	_step_params.from = pre_xform
+	_step_params.motion = Vector3.UP * up_sweep
+	var up_hit := PhysicsServer3D.body_test_motion(rid, _step_params, _step_res)
+	var up_travel := _step_res.get_travel().y if up_hit else up_sweep
 	if up_travel < 0.04:
-		return {"ok": false}
+		return _step_result
 	var lifted_xform := pre_xform
 	lifted_xform.origin += Vector3.UP * up_travel
 
 	# Step 2: Horizontal capsule sweep along desired direction.
-	var fwd_params := PhysicsTestMotionParameters3D.new()
-	fwd_params.from = lifted_xform
-	fwd_params.motion = desired_dir * forward_dist
-	fwd_params.margin = MOTION_MARGIN
-	fwd_params.recovery_as_collision = false
-	var fwd_res := PhysicsTestMotionResult3D.new()
-	var fwd_hit := PhysicsServer3D.body_test_motion(rid, fwd_params, fwd_res)
-	if fwd_hit and not is_walkable_collider(fwd_res.get_collider()):
-		return {"ok": false}
-	var fwd_travel := fwd_res.get_travel() if fwd_hit else (desired_dir * forward_dist)
+	_step_params.from = lifted_xform
+	_step_params.motion = desired_dir * forward_dist
+	var fwd_hit := PhysicsServer3D.body_test_motion(rid, _step_params, _step_res)
+	if fwd_hit and not is_walkable_collider(_step_res.get_collider()):
+		return _step_result
+	var fwd_travel := _step_res.get_travel() if fwd_hit else (desired_dir * forward_dist)
 	var fwd_flat := Vector3(fwd_travel.x, 0.0, fwd_travel.z)
 	var fwd_progress := fwd_flat.dot(desired_dir)
 	if fwd_progress < 0.03 or fwd_progress <= normal_progress + 0.01:
-		return {"ok": false}
+		return _step_result
 	var forward_xform := lifted_xform
 	forward_xform.origin += fwd_flat
 
 	# Step 3: Downward capsule sweep (-up_travel - extra) to land on valid walkable ground.
-	var down_params := PhysicsTestMotionParameters3D.new()
-	down_params.from = forward_xform
-	down_params.motion = Vector3.DOWN * (up_travel + STEP_DOWN_EXTRA)
-	down_params.margin = MOTION_MARGIN
-	down_params.recovery_as_collision = false
-	var down_res := PhysicsTestMotionResult3D.new()
-	if not PhysicsServer3D.body_test_motion(rid, down_params, down_res):
-		return {"ok": false}
-	if down_res.get_collision_normal().y < floor_cos:
-		return {"ok": false}
-	if not is_walkable_collider(down_res.get_collider()):
-		return {"ok": false}
+	_step_params.from = forward_xform
+	_step_params.motion = Vector3.DOWN * (up_travel + STEP_DOWN_EXTRA)
+	if not PhysicsServer3D.body_test_motion(rid, _step_params, _step_res):
+		return _step_result
+	if _step_res.get_collision_normal().y < floor_cos:
+		return _step_result
+	if not is_walkable_collider(_step_res.get_collider()):
+		return _step_result
 
-	var landed := forward_xform.origin + down_res.get_travel()
+	var landed := forward_xform.origin + _step_res.get_travel()
 	var lift_y := landed.y - pre_xform.origin.y
 	if lift_y <= 0.005 or lift_y > step_height + 0.025:
-		return {"ok": false}
+		return _step_result
 
-	return {
-		"ok": true,
-		"landed": landed,
-	}
+	_step_result["ok"] = true
+	_step_result["landed"] = landed
+	return _step_result

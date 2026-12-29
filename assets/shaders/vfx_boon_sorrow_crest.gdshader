@@ -8,7 +8,6 @@ render_mode blend_mix, depth_draw_never, cull_disabled, unshaded, shadows_disabl
 // Deep pelagic obsidian ink lower trough + razor HDR thermal crest lip + Reverse-Z depth soft fade.
 // Preserves PR #461 sightline alpha caps for Sorrow three-tear burst readability.
 
-uniform sampler2D screen_tex : hint_screen_texture, filter_linear_mipmap;
 uniform sampler2D depth_tex : hint_depth_texture, filter_linear_mipmap;
 
 uniform float progress : hint_range(0.0, 1.0) = 0.25;
@@ -42,8 +41,8 @@ void fragment() {
 	vec2 fan_uv = vec2(UV.x * 5.2, UV.y * 3.2 - t * 1.15 - progress * 1.7);
 	vec2 flow_uv = mix(ring_uv, fan_uv, is_fan);
 
-	float n_main = vfx_fbm4(flow_uv);
-	float n_foam = vfx_fbm3(flow_uv * 2.3 + vec2(4.1, -t * 1.3));
+	float n_main = vfx_fbm3(flow_uv);
+	float n_foam = vfx_vnoise(flow_uv * 2.3 + vec2(4.1, -t * 1.3));
 	vec2 caust = vfx_voronoi_caustics(flow_uv * 1.35, t * 1.2);
 
 	float dissolve_thresh = mix(0.14, 0.78, pow(progress, 1.35)) + pow(UV.y, 1.45) * 0.22;
@@ -60,14 +59,12 @@ void fragment() {
 	float lip_band = smoothstep(0.48, 0.88, UV.y + (n_foam - 0.5) * 0.26);
 	float fres = vfx_fresnel(NORMAL, VIEW, 2.5);
 
-	vec2 refract_off = vec2(n_main - 0.5, n_foam - 0.5) * 0.016 * mix(1.0, 1.35, style_mode) * v_fade;
-	vec3 bg = vfx_refract_screen(screen_tex, SCREEN_UV, refract_off, mix(0.04, 0.32, style_mode));
-
 	float depth_soft = vfx_depth_soft(depth_tex, SCREEN_UV, FRAGCOORD.z, INV_PROJECTION_MATRIX, soft_distance);
 	float contact_rim = vfx_intersection_rim(depth_tex, SCREEN_UV, FRAGCOORD.z, INV_PROJECTION_MATRIX, 0.20, 1.7);
 
-	// Hades II deep obsidian-pelagic ink base contrasting with sharp HDR crest lip.
-	vec3 ink_trough = mix(deep_color.rgb * 0.35 + vec3(0.004, 0.012, 0.028), bg * vec3(0.14, 0.24, 0.36), 0.26);
+	// Hades II deep obsidian-pelagic ink base contrasting with sharp HDR crest lip
+	// (avoids full-screen framebuffer color copy + mipmap on wave crest ribbons).
+	vec3 ink_trough = deep_color.rgb * 0.42 + vec3(0.005, 0.014, 0.032) + mid_color.rgb * (caust.x * 0.06);
 	float crest_heat = clamp(lip_band * (0.65 + 0.45 * n_foam) + caust.x * 0.50 + fres * 0.45 + contact_rim * 0.75, 0.0, 1.0);
 	vec3 thermal_crest = vfx_thermal_shift_ramp(
 		crest_heat,

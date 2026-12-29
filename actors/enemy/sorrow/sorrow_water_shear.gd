@@ -11,6 +11,10 @@ var _blade_mesh: MeshInstance3D
 var _trail_mesh: MeshInstance3D
 
 
+func _uses_default_projectile_visuals() -> bool:
+	return false
+
+
 func _ready() -> void:
 	tint = Projectile.realm_tint(&"sorrow")
 	super._ready()
@@ -19,7 +23,6 @@ func _ready() -> void:
 
 
 func _build_water_shear_vfx() -> void:
-	EnemyVfxStyle.strip_plastic_projectile_visuals(self, Color(0.14, 0.74, 1.0), 1.4, 2.8)
 	var surge := EnemyVfxStyle.preset_surge()
 	var t_scale := EnemyVfxStyle.trail_scale()
 

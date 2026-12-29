@@ -7,6 +7,9 @@ var _drop_mesh: MeshInstance3D
 var _core_mesh: MeshInstance3D
 var _trail_mesh: MeshInstance3D
 
+func _uses_default_projectile_visuals() -> bool:
+	return false
+
 func _ready() -> void:
 	tint = Projectile.realm_tint(&"sorrow")
 	super._ready()
@@ -14,7 +17,6 @@ func _ready() -> void:
 	impacted.connect(_on_hit)
 
 func _build_liquid_obsidian_vfx() -> void:
-	EnemyVfxStyle.strip_plastic_projectile_visuals(self, Color(0.16, 0.72, 1.0), 1.35, 2.6)
 	var surge := EnemyVfxStyle.preset_surge()
 	var t_scale := EnemyVfxStyle.trail_scale()
 
@@ -33,7 +35,7 @@ func _build_liquid_obsidian_vfx() -> void:
 	_core_mesh.name = "AbyssalRefractCore"
 	_core_mesh.mesh = EnemyVfxStyle.crystal_bolt_mesh(0.065, 0.24, 0.20, 6)
 	_core_mesh.material_override = EnemyVfxStyle.make_status_material(
-		0, Color(0.18, 0.76, 1.0), Color(0.84, 0.98, 1.0), 1.0
+		0, Color(0.18, 0.76, 1.0), Color(0.84, 0.98, 1.0), 1.0, true
 	)
 	_core_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_core_mesh.position.z = -0.22

@@ -28,23 +28,26 @@ static func launch(parent: Node, origin: Vector3, direction: Vector3, shooter: E
 	Events.projectile_registered.emit(p)
 	return p
 
+func _uses_default_projectile_visuals() -> bool:
+	return false
+
+
 func _ready() -> void:
 	super._ready()
-	EnemyVfxStyle.strip_plastic_projectile_visuals(self, Color(1.0, 0.68, 0.22), 1.25, 2.5)
 	var surge := EnemyVfxStyle.preset_surge()
 	var t_scale := EnemyVfxStyle.trail_scale()
 
 	# Hovering viscous amber warning nucleus (bubbles + glowing resin meniscus)
 	_orb = MeshInstance3D.new()
 	_orb.name = "AmberResinNucleus"
-	var gem := SphereMesh.new()
-	gem.radius = 0.165 if surge < 0.5 else 0.19
-	gem.height = 0.38 if surge < 0.5 else 0.44
-	gem.radial_segments = 18
-	gem.rings = 10
-	_orb.mesh = gem
+	_orb.mesh = EnemyVfxStyle.sphere_mesh(
+		0.165 if surge < 0.5 else 0.19,
+		0.38 if surge < 0.5 else 0.44,
+		18,
+		10
+	)
 	_orb_mat = EnemyVfxStyle.make_projectile_material(
-		1, Color(0.96, 0.58, 0.12), Color(1.0, 0.88, 0.48), 0.31
+		1, Color(0.96, 0.58, 0.12), Color(1.0, 0.88, 0.48), 0.31, false
 	)
 	_orb_mat.set_shader_parameter("charge_phase", 0.35)
 	_orb.material_override = _orb_mat

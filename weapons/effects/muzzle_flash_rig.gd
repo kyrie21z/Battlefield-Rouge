@@ -410,6 +410,7 @@ func _build_rig() -> void:
 	_rig_light.omni_range = CrystalReassemblyUtil.MUZZLE_LIGHT_DEFAULT_RANGE
 	_rig_light.omni_attenuation = 1.35
 	_rig_light.shadow_enabled = false
+	_rig_light.light_volumetric_fog_energy = 0.0
 	_rig_light.visible = false
 	add_child(_rig_light)
 

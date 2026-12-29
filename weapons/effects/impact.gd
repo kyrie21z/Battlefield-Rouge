@@ -7,7 +7,7 @@ extends GPUParticles3D
 ##   4) Blackened soot-charcoal basalt scorch mark (SH_SCORCH Mode 0, depth-clipped & cooling).
 ## Frees itself cleanly; keeps headless runs deterministic and leak-free.
 
-const MAX_IMPACT_LIGHTS := 4
+const MAX_IMPACT_LIGHTS := 3
 const IMPACT_LIGHT_RANGE := 2.6
 const IMPACT_LIGHT_ENERGY := 4.2
 const IMPACT_LIGHT_TIME := 0.055
@@ -58,6 +58,7 @@ static func spawn(parent: Node, point: Vector3, normal: Vector3, flesh: bool, de
 		l.omni_range = IMPACT_LIGHT_RANGE
 		l.omni_attenuation = 1.45
 		l.shadow_enabled = false
+		l.light_volumetric_fog_energy = 0.0
 		l.visible = true
 		impact.add_child(l)
 		impact._impact_light = l

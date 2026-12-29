@@ -48,15 +48,14 @@ void fragment() {
 	vec3 n_view = normalize(NORMAL);
 	vec3 view_dir = normalize(VIEW);
 	// Micro-roughness mineral noise breaks uniform glossy candy coat into [0.25, 0.65] facets.
-	float micro_grain = vfx_fbm3(v_local * 9.5 + vec3(time_offset * 1.7));
+	float micro_grain = vfx_vnoise3(v_local * 9.5 + vec3(time_offset * 1.7));
 
 	if (realm_mode == 0) {
 		// SORROW: Matte-obsidian chilled tear crystal + razor cold sapphire facet edges
 		vec3 flow_p = v_local * 7.0 + vec3(0.0, -t * 1.4, t * 5.0);
-		float n_a = vfx_fbm3(flow_p);
-		float n_b = vfx_fbm3(flow_p + vec3(0.18, 0.0, 0.0));
-		float n_c = vfx_fbm3(flow_p + vec3(0.0, 0.18, 0.0));
-		vec3 bump = normalize(vec3((n_a - n_b) * 2.6, (n_a - n_c) * 2.6, 1.0));
+		float n_a = vfx_vnoise3(flow_p) * 0.68 + vfx_vnoise3(flow_p * 2.12 + vec3(3.1, -1.7, 2.3)) * 0.32;
+		vec2 dn = clamp(vec2(dFdx(n_a), dFdy(n_a)) * 16.0, vec2(-0.65), vec2(0.65));
+		vec3 bump = normalize(vec3(-dn.x, -dn.y, 1.0));
 		n_view = normalize(TANGENT * bump.x + BINORMAL * bump.y + n_view * bump.z);
 		NORMAL = n_view;
 
@@ -93,14 +92,13 @@ void fragment() {
 
 		vec2 uv_p = (v_local.xy + v_local.zy * 0.5 + r_in.xy * 0.28) * 4.8 + vec2(0.0, -t * 0.75);
 		vec2 bub1 = vfx_voronoi2(uv_p);
-		vec2 bub2 = vfx_voronoi2(uv_p * 1.8 + vec2(2.4, -t * 0.45));
+		float bub2_n = vfx_vnoise3(v_local * 8.6 + vec3(2.4, -t * 0.9, 1.7));
 		float bubble_spec = (1.0 - smoothstep(0.05, 0.17, bub1.x)) * 0.95
-			+ (1.0 - smoothstep(0.04, 0.13, bub2.x)) * 0.65;
-		float sediment = vfx_fbm3(v_local * 5.0 + vec3(0.0, -t * 0.6, t * 0.9));
+			+ smoothstep(0.76, 0.92, bub2_n) * 0.58;
+		float sediment = vfx_vnoise3(v_local * 5.0 + vec3(0.0, -t * 0.6, t * 0.9)) * 0.68 + micro_grain * 0.32;
 
-		float s_dx = vfx_fbm3(v_local * 5.8 + vec3(0.12, -t * 0.5, 0.0)) - sediment;
-		float s_dy = vfx_fbm3(v_local * 5.8 + vec3(0.0, 0.12 - t * 0.5, 0.0)) - sediment;
-		vec3 bump = normalize(vec3(s_dx * 2.0, s_dy * 2.0, 1.0));
+		vec2 ds = clamp(vec2(dFdx(sediment), dFdy(sediment)) * 14.0, vec2(-0.55), vec2(0.55));
+		vec3 bump = normalize(vec3(ds.x, ds.y, 1.0));
 		n_view = normalize(TANGENT * bump.x + BINORMAL * bump.y + n_view * bump.z);
 		NORMAL = n_view;
 

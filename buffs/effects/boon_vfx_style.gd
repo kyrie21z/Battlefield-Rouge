@@ -17,6 +17,7 @@ enum Preset {
 static var preset: Preset = _initial_preset()
 static var _shader_cache: Dictionary = {}
 static var _mesh_cache: Dictionary = {}
+static var _mat_cache: Dictionary = {}
 
 const SHADER_SORROW_RIPPLE := "res://assets/shaders/vfx_boon_sorrow_ripple.gdshader"
 const SHADER_SORROW_CREST := "res://assets/shaders/vfx_boon_sorrow_crest.gdshader"
@@ -29,7 +30,7 @@ const SHADER_SHIELD_CRYSTAL := "res://assets/shaders/vfx_boon_shield_crystal.gds
 const SHADER_PARTICLE := "res://assets/shaders/vfx_boon_particle.gdshader"
 const SHADER_SOOT_SMOKE := "res://assets/shaders/vfx_soot_smoke.gdshader"
 
-const MAX_BLAST_LIGHTS := 4
+const MAX_BLAST_LIGHTS := 3
 const BLAST_LIGHT_ENERGY := 9.0
 const BLAST_LIGHT_RANGE := 7.5
 const BLAST_LIGHT_DURATION := 0.14
@@ -129,25 +130,63 @@ static func shader(path: String) -> Shader:
 	return loaded
 
 
-static func make_material(shader_path: String, params: Dictionary = {}) -> ShaderMaterial:
+static func make_material(shader_path: String, params: Dictionary = {}, cached_key := "") -> ShaderMaterial:
+	var full_key := ""
+	if not cached_key.is_empty():
+		full_key = "%d_%s_%s" % [int(preset), shader_path, cached_key]
+		if _mat_cache.has(full_key):
+			return _mat_cache[full_key] as ShaderMaterial
 	var mat := ShaderMaterial.new()
 	mat.shader = shader(shader_path)
 	mat.set_shader_parameter("style_mode", style_mode())
 	for key in params.keys():
 		mat.set_shader_parameter(String(key), params[key])
+	if not full_key.is_empty():
+		_mat_cache[full_key] = mat
 	return mat
 
 
 static func ground_quad(radius: float) -> PlaneMesh:
+	var r := snappedf(maxf(radius, 0.05), 0.05)
+	var key := "gquad_%.2f" % r
+	if _mesh_cache.has(key):
+		return _mesh_cache[key] as PlaneMesh
 	var plane := PlaneMesh.new()
-	plane.size = Vector2(radius * 2.0, radius * 2.0)
+	plane.size = Vector2(r * 2.0, r * 2.0)
 	plane.subdivide_width = 4
 	plane.subdivide_depth = 4
+	_mesh_cache[key] = plane
 	return plane
+
+
+static func _blast_sphere_mesh(radius: float) -> SphereMesh:
+	var r := snappedf(maxf(radius, 0.05), 0.02)
+	var key := "bsphere_%.2f" % r
+	if _mesh_cache.has(key):
+		return _mesh_cache[key] as SphereMesh
+	var sphere := SphereMesh.new()
+	sphere.radius = r
+	sphere.height = r * 2.0
+	sphere.radial_segments = 20
+	sphere.rings = 12
+	_mesh_cache[key] = sphere
+	return sphere
+
+
+static func _unit_quad_mesh() -> QuadMesh:
+	if _mesh_cache.has("uquad"):
+		return _mesh_cache["uquad"] as QuadMesh
+	var q := QuadMesh.new()
+	q.size = Vector2.ONE
+	_mesh_cache["uquad"] = q
+	return q
 
 
 ## Curved 3D breaking wave crest ring with UV.x around loop, UV.y = base(0) to crest lip(1).
 static func breaking_crest_ring_mesh(radius: float, height: float, segments := 48) -> ArrayMesh:
+	var key := "bcrest_%.2f_%.2f_%d" % [snappedf(radius, 0.02), snappedf(height, 0.02), segments]
+	if _mesh_cache.has(key):
+		return _mesh_cache[key] as ArrayMesh
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var rows := 4
@@ -181,11 +220,16 @@ static func breaking_crest_ring_mesh(radius: float, height: float, segments := 4
 			st.set_uv(Vector2(u0, v1))
 			st.add_vertex(p01)
 	st.generate_normals()
-	return st.commit()
+	var mesh := st.commit()
+	_mesh_cache[key] = mesh
+	return mesh
 
 
 ## Sweeping 3D tidal arc for SorrowPulseSurge: smooth ground sheet + curling crest wall with UVs.
 static func tidal_fan_sheet_mesh(half_angle_rad: float, inner_r := 0.18, outer_r := 1.0, segments := 32) -> ArrayMesh:
+	var key := "tfans_%.3f_%.2f_%.2f_%d" % [half_angle_rad, inner_r, outer_r, segments]
+	if _mesh_cache.has(key):
+		return _mesh_cache[key] as ArrayMesh
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var rings := 5
@@ -218,10 +262,15 @@ static func tidal_fan_sheet_mesh(half_angle_rad: float, inner_r := 0.18, outer_r
 			st.set_uv(Vector2(u0, v1))
 			st.add_vertex(p01)
 	st.generate_normals()
-	return st.commit()
+	var mesh := st.commit()
+	_mesh_cache[key] = mesh
+	return mesh
 
 
 static func tidal_fan_crest_mesh(half_angle_rad: float, radius := 1.0, height := 0.92, segments := 36) -> ArrayMesh:
+	var key := "tfanc_%.3f_%.2f_%.2f_%d" % [half_angle_rad, radius, height, segments]
+	if _mesh_cache.has(key):
+		return _mesh_cache[key] as ArrayMesh
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var rows := 5
@@ -259,7 +308,9 @@ static func tidal_fan_crest_mesh(half_angle_rad: float, radius := 1.0, height :=
 			st.set_uv(Vector2(u0, v1))
 			st.add_vertex(p01)
 	st.generate_normals()
-	return st.commit()
+	var mesh := st.commit()
+	_mesh_cache[key] = mesh
+	return mesh
 
 
 ## Double-tapered razor-faceted obsidian crystal spear / shard aligned along -Z (forward) or +Y (up).
@@ -307,6 +358,9 @@ static func faceted_crystal_mesh(radius: float, length: float, sides := 6, along
 
 ## Flared open helical refraction column for Dual Boon bursts (UV.x = angle, UV.y = height).
 static func helical_pillar_mesh(bottom_r: float, top_r: float, height: float, segments := 36) -> ArrayMesh:
+	var key := "hpil_%.2f_%.2f_%.2f_%d" % [snappedf(bottom_r, 0.02), snappedf(top_r, 0.02), snappedf(height, 0.02), segments]
+	if _mesh_cache.has(key):
+		return _mesh_cache[key] as ArrayMesh
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var rows := 8
@@ -342,30 +396,40 @@ static func helical_pillar_mesh(bottom_r: float, top_r: float, height: float, se
 			st.set_uv(Vector2(u0, v1))
 			st.add_vertex(p01)
 	st.generate_normals()
-	return st.commit()
+	var mesh := st.commit()
+	_mesh_cache[key] = mesh
+	return mesh
 
 
 ## Tapered energy wake ribbon behind projectiles (crossed X-planes with smooth alpha fade).
 static func build_wake_ribbon(length: float, width: float, col: Color, emission_energy := 2.2) -> Node3D:
 	var root := Node3D.new()
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for plane_i in 2:
-		var ang := float(plane_i) * PI * 0.5
-		var side := Vector3(cos(ang), sin(ang), 0.0) * width
-		var tip := Vector3(0.0, 0.0, length)
-		var a := -side
-		var b := side
-		st.set_uv(Vector2(0.0, 0.0))
-		st.add_vertex(a)
-		st.set_uv(Vector2(1.0, 0.0))
-		st.add_vertex(b)
-		st.set_uv(Vector2(0.5, 1.0))
-		st.add_vertex(tip)
-	st.generate_normals()
+	var mesh_key := "wake_%.2f_%.3f" % [snappedf(length, 0.05), snappedf(width, 0.005)]
+	var ribbon_mesh: ArrayMesh
+	if _mesh_cache.has(mesh_key):
+		ribbon_mesh = _mesh_cache[mesh_key] as ArrayMesh
+	else:
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		for plane_i in 2:
+			var ang := float(plane_i) * PI * 0.5
+			var side := Vector3(cos(ang), sin(ang), 0.0) * width
+			var tip := Vector3(0.0, 0.0, length)
+			var a := -side
+			var b := side
+			st.set_uv(Vector2(0.0, 0.0))
+			st.add_vertex(a)
+			st.set_uv(Vector2(1.0, 0.0))
+			st.add_vertex(b)
+			st.set_uv(Vector2(0.5, 1.0))
+			st.add_vertex(tip)
+		st.generate_normals()
+		ribbon_mesh = st.commit()
+		_mesh_cache[mesh_key] = ribbon_mesh
 	var mesh_inst := MeshInstance3D.new()
-	mesh_inst.mesh = st.commit()
+	mesh_inst.mesh = ribbon_mesh
 	mesh_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var mat_key := "wake_%s_%.2f" % [col.to_html(false), snappedf(emission_energy, 0.1)]
 	var mat := make_material(SHADER_SORROW_CREST, {
 		"progress": 0.18,
 		"is_fan": 1.0,
@@ -374,7 +438,7 @@ static func build_wake_ribbon(length: float, width: float, col: Color, emission_
 		"crest_silver": col.lerp(Color.WHITE, 0.65),
 		"curl_strength": 0.04,
 		"intensity": emission_energy * 0.50,
-	})
+	}, mat_key)
 	mesh_inst.material_override = mat
 	root.add_child(mesh_inst)
 	return root
@@ -510,12 +574,13 @@ static func spawn_volumetric_burst(
 	flash_core.name = "BlastIgnitionCore"
 	flash_core.mesh = faceted_crystal_mesh(eff_r * 0.26, eff_r * 0.70, 6, true, 0.22)
 	flash_core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var flash_em := clampf((3.6 if preset == Preset.PHYSICAL_FLUID else 4.4) * intensity_scale, 2.0, 5.2)
 	flash_core.material_override = make_material(SHADER_CRYSTAL_PROJ, {
 		"obsidian_color": hot,
 		"vein_color": mid_warm,
 		"rim_color": Color(1.0, 0.99, 0.94, 1.0),
-		"emission_strength": clampf((3.6 if preset == Preset.PHYSICAL_FLUID else 4.4) * intensity_scale, 2.0, 5.2),
-	})
+		"emission_strength": flash_em,
+	}, "bcore_%s_%.1f" % [color.to_html(false), snappedf(flash_em, 0.2)])
 	root.add_child(flash_core)
 	root._flash_core = flash_core
 
@@ -526,6 +591,7 @@ static func spawn_volumetric_burst(
 		var l := OmniLight3D.new()
 		l.name = "BlastTransientLight"
 		l.shadow_enabled = false
+		l.light_volumetric_fog_energy = 0.0
 		l.light_color = color.lerp(Color(1.0, 0.58, 0.14), 0.38)
 		var size_factor := clampf(eff_r / 1.5, 0.65, 1.10)
 		root._light_base_energy = BLAST_LIGHT_ENERGY * size_factor * clampf(intensity_scale, 0.45, 1.25)
@@ -538,12 +604,7 @@ static func spawn_volumetric_burst(
 	# --- Layer 2a: Compact fractured obsidian-char & magma fissure inner core ---
 	var char_core := MeshInstance3D.new()
 	char_core.name = "BlastCharCore"
-	var sphere := SphereMesh.new()
-	sphere.radius = eff_r * 0.56
-	sphere.height = sphere.radius * 2.0
-	sphere.radial_segments = 20
-	sphere.rings = 12
-	char_core.mesh = sphere
+	char_core.mesh = _blast_sphere_mesh(eff_r * 0.56)
 	char_core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var char_mat := make_material(SHADER_VOLUMETRIC_BLAST, {
 		"progress": 0.0,
@@ -561,8 +622,7 @@ static func spawn_volumetric_burst(
 	root._char_mat = char_mat
 
 	# --- Layer 2b: 4 staggered rolling vfx_soot_smoke obsidian dark-anchor cards (2A <= 0.48) ---
-	var smoke_quad := QuadMesh.new()
-	smoke_quad.size = Vector2.ONE
+	var smoke_quad := _unit_quad_mesh()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = int(absf(origin.x * 193.0 + origin.z * 389.0 + eff_r * 97.0)) + 29
 	var smoke_opacity := clampf(BLAST_SMOKE_OPACITY_MAX * clampf(alpha_scale, 0.35, 1.0), 0.16, BLAST_SMOKE_OPACITY_MAX)

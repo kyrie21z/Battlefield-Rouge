@@ -11,19 +11,29 @@ static func launch(parent: Node3D, from: Vector3, direction: Vector3, owner_node
 	bullet.speed = speed_value
 	bullet.max_distance = 50.0
 	bullet.tint = Projectile.realm_tint(&"wrath")
-	if owner_node is CollisionObject3D:
-		bullet.exclude.append(owner_node.get_rid())
-	for box in owner_node.find_children("*", "Hitbox", true, false):
-		bullet.exclude.append((box as Hitbox).get_rid())
+	if is_instance_valid(owner_node):
+		if "_hitbox_rids" in owner_node and owner_node._hitbox_rids is Array and not owner_node._hitbox_rids.is_empty():
+			bullet.exclude = owner_node._hitbox_rids.duplicate()
+		elif owner_node.has_method("get_hitbox_rids"):
+			var cached_rids: Variant = owner_node.call("get_hitbox_rids")
+			if cached_rids is Array and not cached_rids.is_empty():
+				bullet.exclude = (cached_rids as Array).duplicate()
+		if bullet.exclude.is_empty():
+			if owner_node is CollisionObject3D:
+				bullet.exclude.append(owner_node.get_rid())
+			for box in owner_node.find_children("*", "Hitbox", true, false):
+				bullet.exclude.append((box as Hitbox).get_rid())
 	parent.add_child(bullet)
 	bullet.global_position = from
 	bullet.look_at(from + direction, Vector3.UP if absf(direction.y) < 0.99 else Vector3.FORWARD)
 	Events.projectile_registered.emit(bullet)
 	return bullet
 
+func _uses_default_projectile_visuals() -> bool:
+	return false
+
 func _ready() -> void:
 	super._ready()
-	EnemyVfxStyle.strip_plastic_projectile_visuals(self, Color(1.0, 0.28, 0.06), 1.45, 2.8)
 	var surge := EnemyVfxStyle.preset_surge()
 	var t_scale := EnemyVfxStyle.trail_scale()
 

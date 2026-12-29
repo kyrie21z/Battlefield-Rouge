@@ -21,8 +21,9 @@ const SHADER_BASTION_HALO := preload("res://assets/shaders/vfx_enemy_bastion_hal
 
 static var active_preset: Preset = _initial_preset()
 static var _mesh_cache: Dictionary = {}
+static var _mat_cache: Dictionary = {}
 
-const MAX_DEATH_FLASH_LIGHTS := 4
+const MAX_DEATH_FLASH_LIGHTS := 3
 const DEATH_FLASH_ENERGY := 5.8
 const DEATH_FLASH_RANGE := 5.4
 const DEATH_FLASH_DURATION := 0.12
@@ -84,6 +85,7 @@ static func attach_death_flash_light(
 	l._duration = maxf(duration, 0.04)
 	l._base_energy = energy * (1.20 if active_preset == Preset.CINEMATIC_SURGE else 1.0)
 	l.shadow_enabled = false
+	l.light_volumetric_fog_energy = 0.0
 	l.light_color = color
 	l.light_energy = l._base_energy
 	l.omni_range = light_range
@@ -126,22 +128,33 @@ static func debris_scale() -> float:
 	return 1.50 if active_preset == Preset.CINEMATIC_SURGE else 1.0
 
 
-## Hides the unshaded plastic capsule and blurry radial billboard created by
-## Projectile._ready() without editing weapons/projectile.gd. Retunes OmniLight3D.
+## Removes/hides placeholder visuals created by Projectile._ready() for custom
+## enemy projectiles and ensures any remaining OmniLight3D cannot pollute volumetric fog.
 static func strip_plastic_projectile_visuals(proj: Node3D, light_color: Color, light_energy := 1.15, light_range := 2.2) -> void:
 	for child in proj.get_children():
 		if child is MeshInstance3D:
 			(child as MeshInstance3D).visible = false
+			child.queue_free()
 		elif child is Sprite3D:
 			(child as Sprite3D).visible = false
+			child.queue_free()
 		elif child is OmniLight3D:
 			var light := child as OmniLight3D
+			light.shadow_enabled = false
+			light.light_volumetric_fog_energy = 0.0
 			light.light_color = light_color
 			light.light_energy = light_energy * (1.35 if active_preset == Preset.CINEMATIC_SURGE else 1.0)
 			light.omni_range = light_range * (1.28 if active_preset == Preset.CINEMATIC_SURGE else 1.0)
 
 
-static func make_projectile_material(realm_mode: int, core_tint: Color, rim_tint: Color, time_offset := 0.0) -> ShaderMaterial:
+static func make_projectile_material(realm_mode: int, core_tint: Color, rim_tint: Color, time_offset := 0.0, shared := true) -> ShaderMaterial:
+	var key := ""
+	if shared:
+		key = "proj_%d_%d_%s_%s_%.2f" % [
+			int(active_preset), realm_mode, core_tint.to_html(true), rim_tint.to_html(true), snappedf(time_offset, 0.05)
+		]
+		if _mat_cache.has(key):
+			return _mat_cache[key] as ShaderMaterial
 	var mat := ShaderMaterial.new()
 	mat.shader = SHADER_PROJECTILE
 	mat.set_shader_parameter("realm_mode", realm_mode)
@@ -149,10 +162,19 @@ static func make_projectile_material(realm_mode: int, core_tint: Color, rim_tint
 	mat.set_shader_parameter("core_tint", core_tint)
 	mat.set_shader_parameter("rim_tint", rim_tint)
 	mat.set_shader_parameter("time_offset", time_offset)
+	if shared:
+		_mat_cache[key] = mat
 	return mat
 
 
-static func make_trail_material(trail_mode: int, primary_color: Color, core_color: Color, time_offset := 0.0) -> ShaderMaterial:
+static func make_trail_material(trail_mode: int, primary_color: Color, core_color: Color, time_offset := 0.0, shared := true) -> ShaderMaterial:
+	var key := ""
+	if shared:
+		key = "trail_%d_%d_%s_%s_%.2f" % [
+			int(active_preset), trail_mode, primary_color.to_html(true), core_color.to_html(true), snappedf(time_offset, 0.05)
+		]
+		if _mat_cache.has(key):
+			return _mat_cache[key] as ShaderMaterial
 	var mat := ShaderMaterial.new()
 	mat.shader = SHADER_TRAIL
 	mat.set_shader_parameter("trail_mode", trail_mode)
@@ -160,6 +182,8 @@ static func make_trail_material(trail_mode: int, primary_color: Color, core_colo
 	mat.set_shader_parameter("primary_color", primary_color)
 	mat.set_shader_parameter("core_color", core_color)
 	mat.set_shader_parameter("time_offset", time_offset)
+	if shared:
+		_mat_cache[key] = mat
 	return mat
 
 
@@ -188,7 +212,14 @@ static func make_shatter_material(realm_mode: int, base_color: Color, core_color
 	return mat
 
 
-static func make_status_material(status_mode: int, primary_color: Color, rim_color: Color, intensity := 1.0) -> ShaderMaterial:
+static func make_status_material(status_mode: int, primary_color: Color, rim_color: Color, intensity := 1.0, shared := false) -> ShaderMaterial:
+	var key := ""
+	if shared:
+		key = "status_%d_%d_%s_%s_%.2f" % [
+			int(active_preset), status_mode, primary_color.to_html(true), rim_color.to_html(true), snappedf(intensity, 0.02)
+		]
+		if _mat_cache.has(key):
+			return _mat_cache[key] as ShaderMaterial
 	var mat := ShaderMaterial.new()
 	mat.shader = SHADER_STATUS
 	mat.set_shader_parameter("status_mode", status_mode)
@@ -196,6 +227,8 @@ static func make_status_material(status_mode: int, primary_color: Color, rim_col
 	mat.set_shader_parameter("primary_color", primary_color)
 	mat.set_shader_parameter("rim_color", rim_color)
 	mat.set_shader_parameter("intensity", intensity)
+	if shared:
+		_mat_cache[key] = mat
 	return mat
 
 
@@ -472,6 +505,32 @@ static func carved_halo_mesh(inner_r := 0.34, outer_r := 0.48, thickness := 0.08
 	return mesh
 
 
+## Cached SphereMesh for enemy projectile cores / orbs.
+static func sphere_mesh(radius := 0.165, height := 0.38, radial_segments := 18, rings := 10) -> SphereMesh:
+	var key := "sphere_%.3f_%.3f_%d_%d" % [radius, height, radial_segments, rings]
+	if _mesh_cache.has(key):
+		return _mesh_cache[key] as SphereMesh
+	var m := SphereMesh.new()
+	m.radius = radius
+	m.height = height
+	m.radial_segments = radial_segments
+	m.rings = rings
+	_mesh_cache[key] = m
+	return m
+
+
+## Cached PlaneMesh for ground ripples / shockwaves.
+static func ground_plane_mesh(radius: float) -> PlaneMesh:
+	var r := snappedf(maxf(radius, 0.05), 0.05)
+	var key := "plane_%.2f" % r
+	if _mesh_cache.has(key):
+		return _mesh_cache[key] as PlaneMesh
+	var plane := PlaneMesh.new()
+	plane.size = Vector2(r * 2.0, r * 2.0)
+	_mesh_cache[key] = plane
+	return plane
+
+
 ## Quick one-shot ground caustic splash / mist / ember burst that frees itself.
 ## Uses deterministic shader noise only (never calls global randf()).
 static func spawn_ground_ripple(parent: Node, point: Vector3, radius: float, wave_mode: int,
@@ -503,9 +562,7 @@ class GroundRippleFx extends MeshInstance3D:
 		process_mode = Node.PROCESS_MODE_PAUSABLE
 
 	func _ready() -> void:
-		var plane := PlaneMesh.new()
-		plane.size = Vector2(radius * 2.0, radius * 2.0)
-		mesh = plane
+		mesh = EnemyVfxStyle.ground_plane_mesh(radius)
 		_mat = EnemyVfxStyle.make_shockwave_material(wave_mode, primary_color, core_color, dark_color, 0.35)
 		_mat.set_shader_parameter("progress", 0.0)
 		material_override = _mat

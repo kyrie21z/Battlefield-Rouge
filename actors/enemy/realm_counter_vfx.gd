@@ -6,6 +6,12 @@ extends RefCounted
 ## primitives, zero global randf(), zero wall-clock reads).
 
 const BURST_DURATION := 0.72
+const MAX_COUNTER_LIGHTS := 2
+static var _active_counter_lights := 0
+
+
+static func active_counter_light_count() -> int:
+	return _active_counter_lights
 
 
 static func spawn_counter_burst(parent: Node, world_pos: Vector3, counter_id: StringName,
@@ -83,7 +89,7 @@ static func build_anchor_bell_prism() -> MeshInstance3D:
 	mesh.rings = 2
 	prism.mesh = mesh
 	prism.material_override = EnemyVfxStyle.make_status_material(
-		2, Color(0.96, 0.48, 0.04), Color(1.0, 0.80, 0.20), 1.18)
+		2, Color(0.96, 0.48, 0.04), Color(1.0, 0.80, 0.20), 1.18, true)
 	prism.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return prism
 
@@ -97,9 +103,26 @@ class CounterBurstFx extends Node3D:
 	var _crest_node: MeshInstance3D
 	var _shards: Array[Dictionary] = []
 	var _light: OmniLight3D
+	var _has_light_slot := false
 
 	func _init() -> void:
 		process_mode = Node.PROCESS_MODE_PAUSABLE
+
+	func _release_light() -> void:
+		if _has_light_slot:
+			_has_light_slot = false
+			RealmCounterVfx._active_counter_lights = maxi(RealmCounterVfx._active_counter_lights - 1, 0)
+		if is_instance_valid(_light):
+			_light.light_energy = 0.0
+			_light.visible = false
+		_light = null
+
+	func _exit_tree() -> void:
+		_release_light()
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			_release_light()
 
 	func _ready() -> void:
 		var y_surface := BoonVfxStyle.surface_y(get_parent(), spawn_origin, 0.05)
@@ -111,7 +134,7 @@ class CounterBurstFx extends Node3D:
 				light_color = Color(0.96, 0.74, 0.24)
 				_build_stasis_ring(2.3, ring_y_offset)
 				_build_spires(6, 0.95, 1.35, EnemyVfxStyle.make_status_material(
-					2, Color(0.86, 0.64, 0.22), Color(1.0, 0.94, 0.72), 1.35))
+					2, Color(0.86, 0.64, 0.22), Color(1.0, 0.94, 0.72), 1.35, true))
 			&"wrath_vs_sloth":
 				light_color = Color(1.0, 0.38, 0.12)
 				_build_shockwave_ring(2.6, ring_y_offset, 0,
@@ -132,12 +155,17 @@ class CounterBurstFx extends Node3D:
 				_build_shockwave_ring(2.0, ring_y_offset, 0,
 					Color(0.95, 0.8, 0.35), Color(1.0, 0.96, 0.85), Color(0.05, 0.04, 0.03))
 
-		_light = OmniLight3D.new()
-		_light.light_color = light_color
-		_light.light_energy = 2.4
-		_light.omni_range = 4.6
-		_light.position = Vector3(0.0, 1.2, 0.0)
-		add_child(_light)
+		if RealmCounterVfx._active_counter_lights < RealmCounterVfx.MAX_COUNTER_LIGHTS:
+			RealmCounterVfx._active_counter_lights += 1
+			_has_light_slot = true
+			_light = OmniLight3D.new()
+			_light.shadow_enabled = false
+			_light.light_volumetric_fog_energy = 0.0
+			_light.light_color = light_color
+			_light.light_energy = 2.4
+			_light.omni_range = 4.6
+			_light.position = Vector3(0.0, 1.2, 0.0)
+			add_child(_light)
 
 	func _build_stasis_ring(radius: float, y_offset: float) -> void:
 		var ring := MeshInstance3D.new()
@@ -159,9 +187,7 @@ class CounterBurstFx extends Node3D:
 	func _build_shockwave_ring(radius: float, y_offset: float, wave_mode: int,
 			primary: Color, core: Color, dark: Color) -> void:
 		var ring := MeshInstance3D.new()
-		var plane := PlaneMesh.new()
-		plane.size = Vector2(radius * 2.0, radius * 2.0)
-		ring.mesh = plane
+		ring.mesh = EnemyVfxStyle.ground_plane_mesh(radius)
 		_ring_mat = EnemyVfxStyle.make_shockwave_material(wave_mode, primary, core, dark, 0.15)
 		_ring_mat.set_shader_parameter("progress", 0.0)
 		_ring_mat.set_shader_parameter("wave_radius", radius)
@@ -252,7 +278,10 @@ class CounterBurstFx extends Node3D:
 			var s := 0.55 + burst_p * 1.15
 			_crest_node.scale = Vector3(s, maxf(0.15, 1.0 - burst_p * 0.55), s)
 		if is_instance_valid(_light):
-			_light.light_energy = maxf(0.0, 2.4 * (1.0 - burst_p))
+			if burst_p >= 1.0:
+				_release_light()
+			else:
+				_light.light_energy = maxf(0.0, 2.4 * (1.0 - burst_p))
 
 		for entry in _shards:
 			var node: MeshInstance3D = entry["node"]

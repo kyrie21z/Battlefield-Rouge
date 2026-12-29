@@ -17,16 +17,15 @@ uniform float erode_amount : hint_range(0.0, 1.0) = 0.68;
 uniform float arc_amount : hint_range(0.0, 2.5) = 0.72;
 uniform float soft_distance : hint_range(0.0, 1.5) = 0.20;
 
-uniform sampler2D depth_tex : hint_depth_texture, filter_linear_mipmap;
-
 void fragment() {
 	float u = clamp(UV.x, 0.0, 1.0); // 0 = old tail, 1 = leading blade
 	float v = clamp(UV.y, 0.0, 1.0); // 0 = hilt, 1 = razor tip
 
-	// Dual-frequency tear noise flowing backward along the slash wake
-	float n_low = vfx_fbm(vec2(u * 4.5 - TIME * 4.5, v * 3.0));
-	float n_high = vfx_fbm(vec2(u * 12.0 - TIME * 9.0, v * 8.0 + n_low * 1.4));
-	float slash_streaks = pow(vfx_ridged(vec2(u * 5.0 - TIME * 6.0, v * 11.0 + n_low * 0.8)), 3.2);
+	// Lightweight dual-frequency tear noise + ridged slash filaments (3 noise taps vs 9)
+	float n_low = vfx_vnoise(vec2(u * 4.5 - TIME * 4.5, v * 3.0));
+	float n_high = vfx_vnoise(vec2(u * 12.0 - TIME * 9.0, v * 8.0 + n_low * 1.4));
+	float streak_n = vfx_vnoise(vec2(u * 5.0 - TIME * 6.0, v * 11.0 + n_low * 0.8));
+	float slash_streaks = pow(1.0 - abs(streak_n * 2.0 - 1.0), 5.4);
 
 	// Razor-sharp leading tip band (v ~ 0.72..0.98) + eroded wispy wake toward root and tail
 	float tip_band = smoothstep(0.18, 0.86, v) * smoothstep(1.0, 0.91, v);
@@ -47,8 +46,7 @@ void fragment() {
 	rgb += dispersion_color.rgb * prism_rim * hdr_peak * 0.52;
 	rgb += core_color.rgb * slash_streaks * arc_amount * tail_env * 1.8;
 
-	float depth_fade = vfx_depth_soft(depth_tex, SCREEN_UV, FRAGCOORD.z, INV_PROJECTION_MATRIX, soft_distance);
-	float final_alpha = clamp((body + razor_edge * 0.85 + prism_rim * 0.55) * fade_alpha * depth_fade * COLOR.a, 0.0, 1.0);
+	float final_alpha = clamp((body + razor_edge * 0.85 + prism_rim * 0.55) * fade_alpha * COLOR.a, 0.0, 1.0);
 
 	ALBEDO = rgb * COLOR.rgb;
 	ALPHA = final_alpha;

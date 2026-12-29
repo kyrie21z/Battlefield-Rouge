@@ -226,8 +226,6 @@ func _update_pose() -> void:
 		var custom_shader: bool = active_mat != null and active_mat != entry.material and active_mat != entry.original_material
 		if fracture_level == 0 and not custom_shader:
 			continue
-		if not mesh_node.visible and not custom_shader:
-			continue
 		if not have_inv:
 			skeleton_from_world = _skeleton.global_transform.affine_inverse()
 			have_inv = true

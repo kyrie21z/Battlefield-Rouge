@@ -10,7 +10,9 @@ func check(label: String, passed: bool) -> void:
 	print("%s %s" % ["PASS" if passed else "FAIL",label])
 
 func frames(count: int) -> void:
-	for index in count: await get_tree().process_frame
+	for index in count:
+		await get_tree().physics_frame
+	await get_tree().process_frame
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS

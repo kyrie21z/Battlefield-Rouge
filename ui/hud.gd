@@ -72,15 +72,6 @@ var last_strike_shake := 0.0
 ## The reinforcement warning is one per zone.
 var _reinforcement_banner_shown := false
 var _back_buffer_copy: BackBufferCopy
-var _last_xhair_gap := -1.0
-var _last_xhair_show_lines := true
-var _last_xhair_focused := false
-var _last_xhair_overheated := false
-var _last_xhair_overheat_frac := -1.0
-var _last_xhair_thermal_warn := -1.0
-var _last_xhair_spin_charge := -1.0
-var _last_xhair_spin_ready := false
-var _xhair_drawn_once := false
 var _last_feedback_text := ""
 var _last_feedback_color := Color.TRANSPARENT
 
@@ -205,25 +196,7 @@ func _process(delta: float) -> void:
 	_crosshair.show_lines = not _player.is_aiming()
 	_crosshair.focused = _player.is_aiming()
 	_crosshair.sync_weapon_thermal(_player.weapon)
-	if not _xhair_drawn_once \
-			or absf(_crosshair.gap - _last_xhair_gap) > 0.05 \
-			or _crosshair.show_lines != _last_xhair_show_lines \
-			or _crosshair.focused != _last_xhair_focused \
-			or _crosshair.overheated != _last_xhair_overheated \
-			or absf(_crosshair.overheat_fraction - _last_xhair_overheat_frac) > 0.004 \
-			or absf(_crosshair.thermal_warning - _last_xhair_thermal_warn) > 0.004 \
-			or absf(_crosshair.spin_charge - _last_xhair_spin_charge) > 0.004 \
-			or _crosshair.spin_ready != _last_xhair_spin_ready:
-		_xhair_drawn_once = true
-		_last_xhair_gap = _crosshair.gap
-		_last_xhair_show_lines = _crosshair.show_lines
-		_last_xhair_focused = _crosshair.focused
-		_last_xhair_overheated = _crosshair.overheated
-		_last_xhair_overheat_frac = _crosshair.overheat_fraction
-		_last_xhair_thermal_warn = _crosshair.thermal_warning
-		_last_xhair_spin_charge = _crosshair.spin_charge
-		_last_xhair_spin_ready = _crosshair.spin_ready
-		_crosshair.queue_redraw()
+	_crosshair.queue_redraw()
 	_minimap.visible = not _player.health.is_dead() \
 		and _director.phase != ZoneDirector.Phase.BUFF_SELECT
 	mind_dust_badge.visible = _minimap.visible

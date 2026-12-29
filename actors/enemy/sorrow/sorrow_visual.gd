@@ -9,16 +9,68 @@ const WADE_NEXT := {
 	"RightUpLeg": "RightLeg", "RightLeg": "RightFoot", "RightFoot": "RightToe",
 }
 
+static var _shared_sorrow_mats: Dictionary = {}
+static var _corroder_base_mesh: ArrayMesh
+static var _drop_sphere_mesh: SphereMesh
+
 var regalia: Regalia
 var quiet := false
 var submerged := false
 var immersion := 0.0
 var drops: Node3D
 var _drop_nodes: Array[MeshInstance3D] = []
+var _drop_multimesh: MultiMeshInstance3D
+var _drop_count := 8
 var _drop_lifetime := 1.5
 var _emerge_pulse := 0.0
 var _was_submerged := false
 var _cast_recoil := 0.0
+var _head_bone := -1
+var _last_sorrow_cast := 0.0
+
+
+func _sorrow_palette() -> Dictionary:
+	if not _shared_sorrow_mats.is_empty():
+		return _shared_sorrow_mats
+	var crystal := CRYSTAL.duplicate() as ShaderMaterial
+	crystal.set_shader_parameter("base_color", Color(0.015, 0.14, 0.22))
+	crystal.set_shader_parameter("emission_color", Color(0.04, 0.48, 0.72))
+	crystal.set_shader_parameter("rim_color", Color(0.2, 0.7, 0.95))
+	crystal.set_shader_parameter("roughness_value", 0.15)
+	crystal.set_shader_parameter("inner_glow", 0.07)
+	crystal.set_shader_parameter("emission_strength", 0.10)
+	var light := _material(Color(0.16, 0.65, 0.83), 0.3, 0.16)
+	light.emission_enabled = true
+	light.emission = Color(0.08, 0.45, 0.65)
+	light.emission_energy_multiplier = 0.5
+	_shared_sorrow_mats = {
+		"crystal": crystal,
+		"metal": _material(Color(0.12, 0.28, 0.34), 0.6, 0.22),
+		"dark": _material(Color(0.015, 0.05, 0.07), 0.4, 0.18),
+		"light": light,
+	}
+	return _shared_sorrow_mats
+
+
+func _get_corroder_base_mesh() -> ArrayMesh:
+	if _corroder_base_mesh != null:
+		return _corroder_base_mesh
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var pool := CylinderMesh.new()
+	pool.top_radius = 0.55
+	pool.bottom_radius = 0.9
+	pool.height = 0.12
+	pool.radial_segments = 9
+	st.append_from(pool, 0, Transform3D(Basis.IDENTITY, Vector3(0.0, 0.18, 0.0)))
+	var taper := CylinderMesh.new()
+	taper.top_radius = 0.23
+	taper.bottom_radius = 0.64
+	taper.height = 0.68
+	taper.radial_segments = 7
+	st.append_from(taper, 0, Transform3D(Basis.IDENTITY, Vector3(0.0, 0.45, 0.0)))
+	_corroder_base_mesh = st.commit()
+	return _corroder_base_mesh
 
 
 func _build() -> void:
@@ -26,19 +78,30 @@ func _build() -> void:
 		return
 	_built = true
 	_auto_locomotion = false
-	_crystal = CRYSTAL.duplicate() as ShaderMaterial
-	_crystal.set_shader_parameter("base_color", Color(0.015, 0.14, 0.22))
-	_crystal.set_shader_parameter("emission_color", Color(0.04, 0.48, 0.72))
-	_crystal.set_shader_parameter("rim_color", Color(0.2, 0.7, 0.95))
-	_crystal.set_shader_parameter("roughness_value", 0.15)
-	_crystal.set_shader_parameter("inner_glow", 0.07)
+	var is_base: bool = (get_script() == SorrowVisual)
+	var palette := _sorrow_palette()
+	_metal = palette.metal
+	_dark = palette.dark
+	if is_base:
+		_crystal = palette.crystal
+		_light = palette.light
+		_crystal_shared = true
+		_light_shared = true
+	else:
+		_crystal = (palette.crystal as ShaderMaterial).duplicate() as ShaderMaterial
+		_light = (palette.light as StandardMaterial3D).duplicate() as StandardMaterial3D
 	model = BODY.instantiate() as Node3D
 	add_child(model)
+	_crystal_meshes.clear()
 	for child in model.find_children("*", "MeshInstance3D", true, false):
-		(child as MeshInstance3D).material_override = _crystal
+		var mi := child as MeshInstance3D
+		mi.material_override = _crystal
+		_crystal_meshes.append(mi)
 	for child in model.find_children("*", "Skeleton3D", true, false):
 		skeleton = child as Skeleton3D
 		break
+	if skeleton != null:
+		_head_bone = skeleton.find_bone("Head")
 	for child in model.find_children("*", "AnimationPlayer", true, false):
 		animation = child as AnimationPlayer
 		EnemyLocomotionRig.prepare_looping_library(animation, ["idle", "walk", "run"])
@@ -48,38 +111,18 @@ func _build() -> void:
 	_configure_locomotion()
 	_outfit = Node3D.new()
 	add_child(_outfit)
-	_metal = _material(Color(0.12, 0.28, 0.34), 0.6, 0.22)
-	_dark = _material(Color(0.015, 0.05, 0.07), 0.4, 0.18)
-	_light = _material(Color(0.16, 0.65, 0.83), 0.3, 0.16)
-	_light.emission_enabled = true
-	_light.emission = Color(0.08, 0.45, 0.65)
-	_light.emission_energy_multiplier = 0.5
 	if kind == 0:
 		for child in model.find_children("*", "MeshInstance3D", true, false):
 			var label := String(child.name).to_lower()
 			if "thigh" in label or "shin" in label or "hips" in label:
 				child.hide()
 		model.position.y = -0.35
-		var pool := MeshInstance3D.new()
-		var mesh := CylinderMesh.new()
-		mesh.top_radius = 0.55
-		mesh.bottom_radius = 0.9
-		mesh.height = 0.12
-		mesh.radial_segments = 9
-		pool.mesh = mesh
-		pool.material_override = _crystal
-		pool.position.y = 0.18
-		_outfit.add_child(pool)
-		var melt := MeshInstance3D.new()
-		var taper := CylinderMesh.new()
-		taper.top_radius = 0.23
-		taper.bottom_radius = 0.64
-		taper.height = 0.68
-		taper.radial_segments = 7
-		melt.mesh = taper
-		melt.material_override = _crystal
-		melt.position.y = 0.45
-		_outfit.add_child(melt)
+		var base := MeshInstance3D.new()
+		base.name = "CorroderBaseBatch"
+		base.mesh = _get_corroder_base_mesh()
+		base.material_override = _crystal
+		_outfit.add_child(base)
+		_crystal_meshes.append(base)
 		_pose_arms(false)
 	elif kind == 1:
 		_pose_arms(false)
@@ -94,6 +137,9 @@ func _build() -> void:
 		regalia = Regalia.new()
 		_outfit.add_child(regalia)
 		regalia.build(kind == 1)
+		for child in regalia.get_children():
+			if child is MeshInstance3D and String(child.name) in ["Tear", "Weights"]:
+				(child as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_outfit.transform = model.transform
 	skeleton.force_update_all_bone_transforms()
 	_update_bones()
@@ -313,22 +359,28 @@ func configure_drops(count: int, lifetime: float) -> void:
 	if drops == null:
 		return
 	_drop_lifetime = maxf(lifetime, 0.2)
+	_drop_count = maxi(count, 1)
 	for child in _drop_nodes:
 		if is_instance_valid(child):
 			child.queue_free()
 	_drop_nodes.clear()
-	var mesh := SphereMesh.new()
-	mesh.radius = 0.025
-	mesh.height = 0.07
-	mesh.radial_segments = 5
-	mesh.rings = 3
-	for i in maxi(count, 1):
-		var bead := MeshInstance3D.new()
-		bead.mesh = mesh
-		bead.material_override = _light
-		bead.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		drops.add_child(bead)
-		_drop_nodes.append(bead)
+	if _drop_sphere_mesh == null:
+		_drop_sphere_mesh = SphereMesh.new()
+		_drop_sphere_mesh.radius = 0.025
+		_drop_sphere_mesh.height = 0.07
+		_drop_sphere_mesh.radial_segments = 5
+		_drop_sphere_mesh.rings = 3
+	if not is_instance_valid(_drop_multimesh):
+		_drop_multimesh = MultiMeshInstance3D.new()
+		_drop_multimesh.name = "TearDropMultiMesh"
+		_drop_multimesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_drop_multimesh.material_override = _light
+		drops.add_child(_drop_multimesh)
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = _drop_sphere_mesh
+	mm.instance_count = _drop_count
+	_drop_multimesh.multimesh = mm
 
 
 func _process(delta: float) -> void:
@@ -384,19 +436,35 @@ func _process(delta: float) -> void:
 		)
 		_outfit.transform = model.transform
 		_pose_kneeling(_locomotion.gait_phase, _locomotion.move_blend)
-		if drops != null:
-			var head_idx := skeleton.find_bone("Head")
-			if head_idx >= 0:
-				drops.position = model.transform * skeleton.get_bone_global_pose(head_idx).origin + Vector3(0, -0.05, -0.08)
-			for i in _drop_nodes.size():
-				var cycle := fposmod(_time + float(i) * (_drop_lifetime / float(_drop_nodes.size())), _drop_lifetime)
+		if drops != null and is_instance_valid(_drop_multimesh) and _drop_multimesh.multimesh != null:
+			if _head_bone >= 0:
+				drops.position = model.transform * skeleton.get_bone_global_pose(_head_bone).origin + Vector3(0, -0.05, -0.08)
+			var mm := _drop_multimesh.multimesh
+			var step := _drop_lifetime / float(_drop_count)
+			for i in _drop_count:
+				var cycle := fposmod(_time + float(i) * step, _drop_lifetime)
 				var angle := float(i) * 1.618 * TAU
 				var spread := 0.06 + 0.08 * (cycle / _drop_lifetime)
-				_drop_nodes[i].position = Vector3(cos(angle) * spread, -0.3 * cycle - 0.7 * cycle * cycle, sin(angle) * spread)
+				mm.set_instance_transform(i, Transform3D(Basis.IDENTITY, Vector3(cos(angle) * spread, -0.3 * cycle - 0.7 * cycle * cycle, sin(angle) * spread)))
 	if regalia != null:
 		regalia.animate(_time, _cast, quiet)
-	_light.emission_energy_multiplier = 0.5 + _cast * 2.0
-	_crystal.set_shader_parameter("emission_strength", 0.10 + _cast * 0.4)
+	if not is_equal_approx(_cast, _last_sorrow_cast):
+		_last_sorrow_cast = _cast
+		if _cast > 0.001 or not _light_shared:
+			if _light_shared:
+				_light = _light.duplicate() as StandardMaterial3D
+				_light_shared = false
+				if is_instance_valid(_drop_multimesh):
+					_drop_multimesh.material_override = _light
+			_light.emission_energy_multiplier = 0.5 + _cast * 2.0
+		if _cast > 0.001 or not _crystal_shared:
+			if _crystal_shared:
+				_crystal = _crystal.duplicate() as ShaderMaterial
+				_crystal_shared = false
+				for mi in _crystal_meshes:
+					if is_instance_valid(mi):
+						mi.material_override = _crystal
+			_crystal.set_shader_parameter("emission_strength", 0.10 + _cast * 0.4)
 	_update_bones()
 
 

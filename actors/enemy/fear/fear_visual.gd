@@ -1,11 +1,14 @@
 class_name FearRealmVisual
 extends SlothVisual
 ## The same authored body becomes a hovering needle, stalking predator, or bounding hound.
+static var _shared_fear_crystal: ShaderMaterial
+static var _shared_fear_light: StandardMaterial3D
 var face_crystal: MeshInstance3D
 var ghost_count := 0
 var claws: Array[Node3D] = []
 var _claw_sides: Array[float] = []
 var _crawler_paw_lift := [0.0, 0.0]
+var _last_fear_cast := -1.0
 
 const CRAWLER_NEXT := {
 	"Hips": "Spine", "Spine": "Chest", "Chest": "Neck", "Neck": "Head",
@@ -16,6 +19,29 @@ const CRAWLER_NEXT := {
 }
 
 
+func _fear_crystal() -> ShaderMaterial:
+	if _shared_fear_crystal == null:
+		_shared_fear_crystal = CRYSTAL.duplicate() as ShaderMaterial
+		_shared_fear_crystal.set_shader_parameter("base_color", Color(0.115, 0.045, 0.23))
+		_shared_fear_crystal.set_shader_parameter("rim_color", Color(0.63, 0.38, 0.95))
+		_shared_fear_crystal.set_shader_parameter("emission_color", Color(0.35, 0.12, 0.66))
+		_shared_fear_crystal.set_shader_parameter("inner_glow", 0.06)
+		_shared_fear_crystal.set_shader_parameter("spec_color", Color(0.43, 0.37, 0.62))
+		_shared_fear_crystal.set_shader_parameter("emission_strength", 0.16)
+		_shared_fear_crystal.set_shader_parameter("rim_strength", 0.28)
+		_shared_fear_crystal.set_shader_parameter("roughness_value", 0.32)
+	return _shared_fear_crystal
+
+
+func _fear_light() -> StandardMaterial3D:
+	if _shared_fear_light == null:
+		_shared_fear_light = _material(Color(0.56, 0.26, 0.9), 0.3, 0.2)
+		_shared_fear_light.emission_enabled = true
+		_shared_fear_light.emission = Color(0.55, 0.2, 0.95)
+		_shared_fear_light.emission_energy_multiplier = 0.45
+	return _shared_fear_light
+
+
 func _build() -> void:
 	if _built:
 		return
@@ -23,20 +49,20 @@ func _build() -> void:
 	_auto_locomotion = false
 	# Convex cooking belongs to room loading, never to a killing shot.
 	FearShatter.prepare_templates()
-	_crystal = CRYSTAL.duplicate() as ShaderMaterial
-	_crystal.set_shader_parameter("base_color", Color(0.115, 0.045, 0.23))
-	_crystal.set_shader_parameter("rim_color", Color(0.63, 0.38, 0.95))
-	_crystal.set_shader_parameter("emission_color", Color(0.35, 0.12, 0.66))
-	_crystal.set_shader_parameter("inner_glow", 0.06)
-	_crystal.set_shader_parameter("spec_color", Color(0.43, 0.37, 0.62))
-	_crystal.set_shader_parameter("emission_strength", 0.16)
-	_crystal.set_shader_parameter("rim_strength", 0.28)
-	_crystal.set_shader_parameter("roughness_value", 0.32)
+	var is_base: bool = (get_script() == FearRealmVisual)
+	if is_base:
+		_crystal = _fear_crystal()
+		_crystal_shared = true
+	else:
+		_crystal = _fear_crystal().duplicate() as ShaderMaterial
 	model = BODY.instantiate() as Node3D
 	model.name = "FearCrystalBody"
 	add_child(model)
+	_crystal_meshes.clear()
 	for node in model.find_children("*", "MeshInstance3D", true, false):
-		(node as MeshInstance3D).material_override = _crystal
+		var mi := node as MeshInstance3D
+		mi.material_override = _crystal
+		_crystal_meshes.append(mi)
 	for node in model.find_children("*", "Skeleton3D", true, false):
 		skeleton = node as Skeleton3D
 		break
@@ -50,10 +76,7 @@ func _build() -> void:
 	_configure_locomotion()
 	_outfit = Node3D.new()
 	add_child(_outfit)
-	var light := _material(Color(0.56, 0.26, 0.9), 0.3, 0.2)
-	light.emission_enabled = true
-	light.emission = Color(0.55, 0.2, 0.95)
-	light.emission_energy_multiplier = 0.45
+	var light := _fear_light()
 	match kind:
 		0:
 			model.position.y = 0.45
@@ -61,6 +84,7 @@ func _build() -> void:
 			for limb in ["LeftArm", "RightArm", "LeftForeArm", "RightForeArm", "LeftUpLeg", "RightUpLeg", "LeftLeg", "RightLeg"]:
 				_pose_scale(limb, Vector3(0.52, 1.2, 0.52))
 			face_crystal = _plate(_outfit, Vector3(0, 1.73, -0.05), Vector3(0.26, 0.38, 0.26), light)
+			face_crystal.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			_outfit.transform = model.transform
 		1:
 			_pose_scale("Spine", Vector3(0.78, 1.06, 0.78))
@@ -76,8 +100,14 @@ func _build() -> void:
 				for finger in 3:
 					var claw := _plate(hand, Vector3((finger - 1) * 0.065, -0.03, -0.15), Vector3(0.045, 0.08, 0.38), _crystal)
 					claw.rotation.x = -0.4
+					claw.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 					var hook := _plate(hand, Vector3((finger - 1) * 0.065, -0.07, -0.29), Vector3(0.035, 0.15, 0.10), light)
 					hook.rotation.x = -0.55
+					hook.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				_batch_meshes(hand)
+				for child in hand.get_children():
+					if child is MeshInstance3D and (child as MeshInstance3D).material_override == _crystal:
+						_crystal_meshes.append(child as MeshInstance3D)
 	skeleton.force_update_all_bone_transforms()
 	_sync_claws()
 	FearShatter.prepare_for(self, _crystal)
@@ -324,9 +354,21 @@ func _pose_rotation(bone_name: String, value: Vector3) -> void:
 
 
 func set_cast(amount: float) -> void:
-	_cast = clampf(amount, 0.0, 1.0)
-	if _crystal != null:
-		_crystal.set_shader_parameter("rim_strength", 0.25 + _cast * 0.6)
+	var clamped := clampf(amount, 0.0, 1.0)
+	_cast = clamped
+	if _crystal == null or is_equal_approx(_last_fear_cast, _cast):
+		return
+	if _crystal_shared and _cast <= 0.001:
+		_last_fear_cast = _cast
+		return
+	if _crystal_shared:
+		_crystal = _crystal.duplicate() as ShaderMaterial
+		_crystal_shared = false
+		for mi in _crystal_meshes:
+			if is_instance_valid(mi):
+				mi.material_override = _crystal
+	_crystal.set_shader_parameter("rim_strength", 0.25 + _cast * 0.6)
+	_last_fear_cast = _cast
 
 
 func play_motion(motion: String) -> void:
@@ -399,7 +441,9 @@ func spawn_ghost() -> void:
 		0.23
 	)
 	for child in ghost.find_children("*", "MeshInstance3D", true, false):
-		(child as MeshInstance3D).material_override = material
+		var mi := child as MeshInstance3D
+		mi.material_override = material
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var tween := ghost.create_tween()
 	tween.tween_method(func(v: float) -> void:
 		if is_instance_valid(material):

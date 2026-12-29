@@ -3,31 +3,86 @@ extends SlothVisual
 ## Authored faceted additions follow the existing 24-bone crystal body.
 const GUARD_GEAR := preload("res://actors/enemy/wrath/wrath_guard_gear.gd")
 const GRIP := preload("res://actors/enemy/wrath/wrath_guard_grip.gd")
+static var _shared_wrath_mats: Dictionary = {}
+static var _shared_gun_crystal: ShaderMaterial
+static var _shared_gun_material: StandardMaterial3D
 var pressure := 0.0
 var telegraph := 0.0
 var _shield_seams: Array[StandardMaterial3D] = []
+var _seam_meshes: Array[MeshInstance3D] = []
+var _seams_shared := false
 var _last_shield_pressure := -1.0
 var _pages: Array[Node3D] = []
 var _tear_age := -1.0
 var _grip: GRIP
 var _base_pitch := 0.0
 var _prev_telegraph := 0.0
+var _last_light_energy := -1.0
+var _last_crystal_emission := -1.0
+
+
+func _wrath_palette() -> Dictionary:
+	if not _shared_wrath_mats.is_empty():
+		return _shared_wrath_mats
+	var crystal := CRYSTAL.duplicate() as ShaderMaterial
+	crystal.set_shader_parameter("base_color", Color(0.36, 0.025, 0.035))
+	crystal.set_shader_parameter("emission_color", Color(1.0, 0.055, 0.015))
+	crystal.set_shader_parameter("rim_color", Color(0.92, 0.18, 0.08))
+	crystal.set_shader_parameter("roughness_value", 0.26)
+	crystal.set_shader_parameter("inner_glow", 0.06)
+	crystal.set_shader_parameter("emission_strength", 0.10)
+	var light := _material(Color(1.0, 0.075, 0.015), 0.25, 0.25)
+	light.emission_enabled = true
+	light.emission = Color(1.0, 0.035, 0.008)
+	light.emission_energy_multiplier = 0.8
+	var seams: Array[StandardMaterial3D] = []
+	for _row in 3:
+		var seam := _material(Color("432628"), 0.02, 0.49)
+		seam.emission_enabled = true
+		seam.emission = Color("ff6b25")
+		seam.emission_energy_multiplier = 0.0
+		seams.append(seam)
+	_shared_wrath_mats = {
+		"crystal": crystal,
+		"metal": _material(Color(0.86, 0.82, 0.78), 0.35, 0.26),
+		"dark": _material(Color(0.10, 0.015, 0.025), 0.4, 0.26),
+		"light": light,
+		"hide": _material(Color("563831"), 0.03, 0.83),
+		"copper": _material(Color("b5835a"), 0.48, 0.54),
+		"stock": _material(Color("665045"), 0.29, 0.66),
+		"glaze": _material(Color("e9d8c8"), 0.08, 0.48),
+		"fired": _material(Color("b0998c"), 0.10, 0.67),
+		"binding": _material(Color("584041"), 0.52, 0.57),
+		"seams": seams,
+	}
+	return _shared_wrath_mats
 
 func _build() -> void:
 	if _built:
 		return
 	_built = true
 	_auto_locomotion = false
-	_crystal = CRYSTAL.duplicate() as ShaderMaterial
-	_crystal.set_shader_parameter("base_color", Color(0.36, 0.025, 0.035))
-	_crystal.set_shader_parameter("emission_color", Color(1.0, 0.055, 0.015))
-	_crystal.set_shader_parameter("rim_color", Color(0.92, 0.18, 0.08))
-	_crystal.set_shader_parameter("roughness_value", 0.26)
-	_crystal.set_shader_parameter("inner_glow", 0.06)
+	var is_base: bool = (get_script() == WrathVisual)
+	var palette := _wrath_palette()
+	_metal = palette.metal
+	_dark = palette.dark
+	if is_base:
+		_crystal = palette.crystal
+		_light = palette.light
+		_crystal_shared = true
+		_light_shared = true
+		_last_crystal_emission = 0.10
+		_last_light_energy = 0.8
+	else:
+		_crystal = (palette.crystal as ShaderMaterial).duplicate() as ShaderMaterial
+		_light = (palette.light as StandardMaterial3D).duplicate() as StandardMaterial3D
 	model = BODY.instantiate() as Node3D
 	add_child(model)
+	_crystal_meshes.clear()
 	for child in model.find_children("*", "MeshInstance3D", true, false):
-		(child as MeshInstance3D).material_override = _crystal
+		var mi := child as MeshInstance3D
+		mi.material_override = _crystal
+		_crystal_meshes.append(mi)
 	for child in model.find_children("*", "Skeleton3D", true, false):
 		skeleton = child as Skeleton3D
 		break
@@ -40,12 +95,6 @@ func _build() -> void:
 	_outfit = Node3D.new()
 	_outfit.name = "FracturedSilhouette"
 	add_child(_outfit)
-	_metal = _material(Color(0.86, 0.82, 0.78), 0.35, 0.26)
-	_dark = _material(Color(0.10, 0.015, 0.025), 0.4, 0.26)
-	_light = _material(Color(1.0, 0.075, 0.015), 0.25, 0.25)
-	_light.emission_enabled = true
-	_light.emission = Color(1.0, 0.035, 0.008)
-	_light.emission_energy_multiplier = 1.2
 	var actor := get_parent() as WrathRealmEnemy
 	var guard := actor != null and not actor.is_boss
 	if guard and kind != WrathRealmEnemy.Variant.READER:
@@ -77,9 +126,15 @@ func _build() -> void:
 			_plate(blade, Vector3.ZERO, Vector3(0.70, 0.19, 0.24), _dark)
 			for i in 6:
 				_spike(blade, Vector3(-0.3 + i * 0.12, 0, -0.08), Vector3(-0.27 + i * 0.12, 0, -0.42), 0.10)
+			_batch_meshes(blade)
 		_base_pitch = -0.18
 		model.rotation.x = _base_pitch
 		model.scale = Vector3(1.05, 1.12, 1.0)
+	_light_meshes.clear()
+	for child in _outfit.find_children("*", "MeshInstance3D", true, false):
+		var mi := child as MeshInstance3D
+		if mi.material_override == _light:
+			_light_meshes.append(mi)
 	_outfit.transform = model.transform
 	play_motion("idle")
 	if animation != null:
@@ -96,23 +151,31 @@ func _equip(parent: Node3D, mesh: Mesh, label: String) -> MeshInstance3D:
 	return part
 
 func _build_guard_clothes() -> void:
+	var palette := _wrath_palette()
 	var shoulders := _follow("Chest", "KilnMantle")
 	var belt := _follow("Hips", "SplitApron")
 	_equip(shoulders, GUARD_GEAR.garment(kind, true), "LayeredHide")
 	_equip(belt, GUARD_GEAR.garment(kind, false), "LeatherPanels")
-	var hide := _material(Color("563831"), 0.03, 0.83)
-	var copper := _material(Color("b5835a"), 0.48, 0.54)
+	var hide: StandardMaterial3D = palette.hide
+	var copper: StandardMaterial3D = palette.copper
 	var band := _torus(belt, Vector3(0, 1.06, 0.0), 0.23, 0.033, hide)
 	band.scale.z = 0.76
-	_plate(belt, Vector3(0.03, 1.065, -0.196), Vector3(0.105, 0.087, 0.042), copper)
+	band.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var buckle := _plate(belt, Vector3(0.03, 1.065, -0.196), Vector3(0.105, 0.087, 0.042), copper)
+	buckle.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var sash := _plate(shoulders, Vector3(0.025, 1.37, -0.161), Vector3(0.088, 0.49, 0.049), hide)
 	sash.rotation.z = -0.65
+	sash.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	if kind == 2:
 		var cross_strap := _plate(shoulders, Vector3(-0.02, 1.37, -0.183), Vector3(0.084, 0.48, 0.046), hide)
 		cross_strap.rotation.z = 0.65
+		cross_strap.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	elif kind == 1:
 		var collar := _torus(shoulders, Vector3(0, 1.61, 0.015), 0.196, 0.043, copper)
 		collar.scale.z = 0.78
+		collar.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_batch_meshes(shoulders)
+	_batch_meshes(belt)
 	# One shoulder carries the lance yoke. The shield bearer wears two shorter caps.
 	if kind != 2:
 		for prefix in (["Left"] if kind == 0 else ["Left", "Right"]):
@@ -123,7 +186,7 @@ func _build_guard_clothes() -> void:
 			_plate(pivot, joint + Vector3.UP * 0.041, Vector3(0.33, 0.21, 0.35), _metal)
 
 func _build_lance(shoulder: Node3D) -> void:
-	var stock := _material(Color("665045"), 0.29, 0.66)
+	var stock: StandardMaterial3D = _wrath_palette().stock
 	var shaft := Node3D.new()
 	shaft.name = "BarbedKilnLance"
 	shaft.rotation.y = PI * 0.5
@@ -138,6 +201,7 @@ func _build_lance(shoulder: Node3D) -> void:
 	_plate(shoulder, Vector3(-0.30, 1.62, -0.01), Vector3(0.38, 0.22, 0.37), stock)
 	for side: float in [-1.0, 1.0]:
 		_spike(shoulder, Vector3(side * 0.24, 1.60, 0.13), Vector3(side * 0.46, 1.81, 0.36), 0.083)
+	_batch_subtree_into(shoulder)
 
 func _build_rip_saw(mount: Node3D, axis: Vector3) -> void:
 	var edge := Vector3.FORWARD.slide(axis).normalized()
@@ -147,20 +211,23 @@ func _build_rip_saw(mount: Node3D, axis: Vector3) -> void:
 	for x: float in [-0.19, 0.04]:
 		var cuff := _torus(mount, Vector3(x, -0.03, 0), 0.106, 0.021, _metal)
 		cuff.rotation.z = PI * 0.5
+		cuff.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	for sign_z: float in [-1.0, 1.0]:
 		_line(mount, Vector3(0.02, 0.025, sign_z * 0.062),
 			Vector3(0.32, 0.025, sign_z * 0.062), 0.012, _light)
+	_batch_meshes(mount)
 
 func _build_pressure_shield() -> void:
+	var palette := _wrath_palette()
 	var shield := _follow("Spine", "PressureShield")
 	_grip = GRIP.new()
 	_grip.anchor = "Spine"
 	_grip.left = Vector3(-0.27, 1.14, -0.05)
 	_grip.right = Vector3(0.27, 1.14, -0.05)
 	skeleton.add_child(_grip)
-	var glaze := _material(Color("e9d8c8"), 0.08, 0.48)
-	var fired := _material(Color("b0998c"), 0.10, 0.67)
-	var binding := _material(Color("584041"), 0.52, 0.57)
+	var glaze: StandardMaterial3D = palette.glaze
+	var fired: StandardMaterial3D = palette.fired
+	var binding: StandardMaterial3D = palette.binding
 	_plate(shield, Vector3(0, 0.99, -0.33), Vector3(1.22, 1.02, 0.29), _dark)
 	# A raised regulator and vented spine connect the six plates. The charge
 	# seams remain visible on each side, and the grips sit behind the shield.
@@ -178,11 +245,10 @@ func _build_pressure_shield() -> void:
 		var collar := _plate(shield, Vector3(side * 0.5, 1.39, -0.29), Vector3(0.29, 0.39, 0.24), fired)
 		collar.rotation.z = side * -0.29
 
+	var shared_seams: Array[StandardMaterial3D] = palette.seams
+	_seams_shared = true
 	for row in 3:
-		var seam := _material(Color("432628"), 0.02, 0.49)
-		seam.emission_enabled = true
-		seam.emission = Color("ff6b25")
-		seam.emission_energy_multiplier = 0.0
+		var seam := shared_seams[row]
 		_shield_seams.append(seam)
 		for side in [-1.0, 1.0]:
 			var tile := Node3D.new()
@@ -198,14 +264,26 @@ func _build_pressure_shield() -> void:
 			_line(tile, shoulder, split, 0.009, seam)
 			_line(tile, split, Vector3(side * 0.118, -0.118, -0.078), 0.009, seam)
 			_line(tile, split, Vector3(side * 0.139, 0.105, -0.070), 0.006, seam)
+	_batch_subtree_into(shield)
+	_seam_meshes.resize(_shield_seams.size())
+	for child in shield.get_children():
+		if child is MeshInstance3D:
+			var mi := child as MeshInstance3D
+			var idx := _shield_seams.find(mi.material_override)
+			if idx >= 0:
+				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				_seam_meshes[idx] = mi
 
 func _build_reader() -> void:
 	var chest := _follow("Chest", "FoldedGazette")
 	for side: float in [-1.0, 1.0]:
 		var lapel := _plate(chest, Vector3(side * 0.11, 1.47, -0.126), Vector3(0.093, 0.29, 0.045), _dark)
 		lapel.rotation.z = -side * 0.42
+		lapel.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var tie := _plate(chest, Vector3(0, 1.45, -0.16), Vector3(0.082, 0.32, 0.038), _dark)
 	tie.rotation.z = 0.13
+	tie.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_batch_meshes(chest)
 	# 左手报纸，右手侧枪：报纸完好时它照样开枪，只是慢；报纸碎了射速翻倍。
 	var page := _equip(chest, GUARD_GEAR.newspaper(-1), "GazetteLeft")
 	page.position = Vector3(0, 1.40, -0.30)
@@ -331,14 +409,15 @@ func _outward_mesh(mesh: Mesh) -> Mesh:
 var _gun_crystal: ShaderMaterial
 
 func gun_crystal() -> ShaderMaterial:
-	if _gun_crystal == null:
-		_gun_crystal = _crystal.duplicate() as ShaderMaterial
+	if _shared_gun_crystal == null:
+		_shared_gun_crystal = _crystal.duplicate() as ShaderMaterial
 		# 枪的面片比身体小，同样的辉光会糊成白色，整体压暗后再给一点内部光。
-		_gun_crystal.set_shader_parameter("base_color", Color(0.22, 0.015, 0.02))
-		_gun_crystal.set_shader_parameter("emission_color", Color(0.28, 0.02, 0.008))
-		_gun_crystal.set_shader_parameter("rim_color", Color(0.55, 0.10, 0.05))
-		_gun_crystal.set_shader_parameter("emission_strength", 0.04)
-		_gun_crystal.set_shader_parameter("inner_glow", 0.02)
+		_shared_gun_crystal.set_shader_parameter("base_color", Color(0.22, 0.015, 0.02))
+		_shared_gun_crystal.set_shader_parameter("emission_color", Color(0.28, 0.02, 0.008))
+		_shared_gun_crystal.set_shader_parameter("rim_color", Color(0.55, 0.10, 0.05))
+		_shared_gun_crystal.set_shader_parameter("emission_strength", 0.04)
+		_shared_gun_crystal.set_shader_parameter("inner_glow", 0.02)
+	_gun_crystal = _shared_gun_crystal
 	return _gun_crystal
 
 
@@ -360,7 +439,7 @@ func muzzle_position() -> Vector3:
 
 
 func gun_material() -> Material:
-	if _gun_material == null:
+	if _shared_gun_material == null:
 		# 小怪同款水晶观感：暗红底 + 强边缘光 + 清漆高光 + 半透。
 		# 必须双面（这批 OBJ 法线不统一），所以用水晶 shader 会过曝，改用可调材质。
 		var mat := StandardMaterial3D.new()
@@ -378,7 +457,8 @@ func gun_material() -> Material:
 		mat.emission = Color(0.85, 0.10, 0.03)
 		mat.emission_energy_multiplier = 0.35
 		mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-		_gun_material = mat
+		_shared_gun_material = mat
+	_gun_material = _shared_gun_material
 	return _gun_material
 
 func tear_paper() -> void:
@@ -414,6 +494,14 @@ func _update_shield_pressure() -> void:
 	if _shield_seams.is_empty() or is_equal_approx(_last_shield_pressure, pressure):
 		return
 	_last_shield_pressure = pressure
+	if _seams_shared and pressure <= 0.001:
+		return
+	if _seams_shared:
+		_seams_shared = false
+		for row in _shield_seams.size():
+			_shield_seams[row] = _shield_seams[row].duplicate() as StandardMaterial3D
+			if row < _seam_meshes.size() and is_instance_valid(_seam_meshes[row]):
+				_seam_meshes[row].material_override = _shield_seams[row]
 	for row in _shield_seams.size():
 		var level := smoothstep(0.04, 0.90, pressure * _shield_seams.size() - row)
 		_shield_seams[row].albedo_color = Color("432628").lerp(Color("ff922f"), level)
@@ -428,6 +516,7 @@ func _spike(parent: Node3D, start: Vector3, end: Vector3, radius: float) -> void
 	var node := MeshInstance3D.new()
 	node.mesh = mesh
 	node.material_override = _light
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(node)
 	node.position = (start + end) * 0.5
 	node.quaternion = Quaternion(Vector3.UP, (end - start).normalized())
@@ -536,10 +625,28 @@ func _process(delta: float) -> void:
 	_outfit.transform = model.transform
 	_update_bones()
 	_update_sidearm()
-	_light.emission_energy_multiplier = 0.8 + pressure * 3.0 + (0.9 if _tear_age >= 0.0 else 0.0) + telegraph * (1.0 + sin(_time * 16.0))
+	var target_light := 0.8 + pressure * 3.0 + (0.9 if _tear_age >= 0.0 else 0.0) + telegraph * (1.0 + sin(_time * 16.0))
+	if absf(target_light - _last_light_energy) > 0.002:
+		if _light_shared:
+			_light = _light.duplicate() as StandardMaterial3D
+			_light_shared = false
+			for mi in _light_meshes:
+				if is_instance_valid(mi):
+					mi.material_override = _light
+		_light.emission_energy_multiplier = target_light
+		_last_light_energy = target_light
 	# 报纸碎了之后整体更红更亮：自发光与那盏内部光一起抬上去。
 	var torn_boost := 0.70 if _tear_age >= 0.0 else 0.0
-	_crystal.set_shader_parameter("emission_strength", 0.10 + pressure * 0.6 + torn_boost)
+	var target_emission := 0.10 + pressure * 0.6 + torn_boost
+	if absf(target_emission - _last_crystal_emission) > 0.002:
+		if _crystal_shared:
+			_crystal = _crystal.duplicate() as ShaderMaterial
+			_crystal_shared = false
+			for mi in _crystal_meshes:
+				if is_instance_valid(mi):
+					mi.material_override = _crystal
+		_crystal.set_shader_parameter("emission_strength", target_emission)
+		_last_crystal_emission = target_emission
 	if not _pages.is_empty():
 		_update_reader(dt, actor as WrathRealmEnemy)
 	_update_shield_pressure()

@@ -6,14 +6,28 @@ extends Node
 signal opened
 signal closed
 signal config_changed
+signal roadshow_state_changed(state: int)
+
+enum RoadshowState {
+	INACTIVE,
+	STAGE_1_ACTIVE,
+	STAGE_1_PORTAL_READY,
+	STAGE_1_FALLEN,
+	STAGE_2_ACTIVE,
+	STAGE_2_FALLEN,
+	COMPLETED,
+}
 
 const LAYER_INDEX := 75
+const TITLE_SCENE_PATH := "res://ui/game_start.tscn"
 
 var config: ShowcaseConfig = ShowcaseConfig.new()
 var preset_store: ShowcasePresetStore = ShowcasePresetStore.new()
 var capture_requests: int = 0
+var roadshow_state: int = RoadshowState.INACTIVE
 
 var _layer: CanvasLayer
+var _roadshow_overlay: RoadshowDemoOverlay
 var _ui: ShowcaseConsoleUI
 var _open: bool = false
 var _was_paused: bool = false
@@ -22,6 +36,7 @@ var _teleporting: bool = false
 var _applying_config: bool = false
 var _last_scene_id: int = 0
 var _bound_player: Player
+var _bound_roadshow_stage: RealmStage
 
 
 func _ready() -> void:
@@ -31,6 +46,11 @@ func _ready() -> void:
 	_layer.layer = LAYER_INDEX
 	_layer.process_mode = Node.PROCESS_MODE_ALWAYS
 	add_child(_layer)
+
+	_roadshow_overlay = RoadshowDemoOverlay.new()
+	_roadshow_overlay.name = "RoadshowDemoOverlay"
+	_roadshow_overlay.setup(self)
+	_layer.add_child(_roadshow_overlay)
 
 	_ui = ShowcaseConsoleUI.new()
 	_ui.name = "ShowcaseConsoleUI"
@@ -44,6 +64,7 @@ func _ready() -> void:
 
 
 func _exit_tree() -> void:
+	_unbind_roadshow_stage()
 	_unbind_live_player()
 	var tree := get_tree()
 	if tree != null and tree.node_added.is_connected(_on_tree_node_added):
@@ -115,6 +136,15 @@ func _input(event: InputEvent) -> void:
 	if not key.pressed or key.echo:
 		return
 	var code := key.physical_keycode if key.physical_keycode != KEY_NONE else key.keycode
+	if code == KEY_F9:
+		if _open and _ui != null and _ui.has_text_input_focus():
+			return
+		if key.ctrl_pressed:
+			start_roadshow_stage(2)
+		else:
+			start_roadshow_demo()
+		get_viewport().set_input_as_handled()
+		return
 	if code == KEY_F10:
 		toggle()
 		get_viewport().set_input_as_handled()
@@ -137,6 +167,21 @@ func _input(event: InputEvent) -> void:
 					or event.is_action_pressed("toggle_debug") \
 					or code == KEY_F8:
 				get_viewport().set_input_as_handled()
+		return
+	if roadshow_state == RoadshowState.STAGE_1_FALLEN or roadshow_state == RoadshowState.STAGE_2_FALLEN:
+		if code == KEY_R:
+			retry_current_roadshow_stage()
+			get_viewport().set_input_as_handled()
+			return
+		if code == KEY_ESCAPE:
+			exit_roadshow_to_title()
+			get_viewport().set_input_as_handled()
+			return
+	elif roadshow_state == RoadshowState.COMPLETED:
+		if code == KEY_ESCAPE:
+			exit_roadshow_to_title()
+			get_viewport().set_input_as_handled()
+			return
 
 
 func _process(_delta: float) -> void:
@@ -149,8 +194,11 @@ func _process(_delta: float) -> void:
 		if cur_id != _last_scene_id:
 			_last_scene_id = cur_id
 			_ensure_top_input_order()
-			if config.active and not _teleporting:
-				_reapply_after_scene_entry.call_deferred(cur_id)
+			if not _teleporting:
+				if cur.scene_file_path == TITLE_SCENE_PATH and is_roadshow_active():
+					exit_roadshow_mode(true)
+				elif config.active:
+					_reapply_after_scene_entry.call_deferred(cur_id)
 	if not config.active:
 		return
 	var live_player := ShowcaseRuntime.find_player(tree)
@@ -259,6 +307,260 @@ func get_ui() -> ShowcaseConsoleUI:
 	return _ui
 
 
+func get_roadshow_overlay() -> RoadshowDemoOverlay:
+	return _roadshow_overlay
+
+
+func is_roadshow_active() -> bool:
+	return roadshow_state != RoadshowState.INACTIVE
+
+
+func roadshow_stage_number() -> int:
+	match roadshow_state:
+		RoadshowState.STAGE_1_ACTIVE, RoadshowState.STAGE_1_PORTAL_READY, RoadshowState.STAGE_1_FALLEN:
+			return 1
+		RoadshowState.STAGE_2_ACTIVE, RoadshowState.STAGE_2_FALLEN, RoadshowState.COMPLETED:
+			return 2
+		_:
+			return 0
+
+
+func roadshow_status_text() -> String:
+	match roadshow_state:
+		RoadshowState.STAGE_1_ACTIVE:
+			return "路演进行中 · 关 1 愤怒喷子（HP×1.4）"
+		RoadshowState.STAGE_1_PORTAL_READY:
+			return "路演关 1 已清空 · 等待穿门进关 2"
+		RoadshowState.STAGE_1_FALLEN:
+			return "路演关 1 阵亡 · 按 R 原地重开"
+		RoadshowState.STAGE_2_ACTIVE:
+			return "路演进行中 · 关 2 恐惧首领手枪（HP×1.0）"
+		RoadshowState.STAGE_2_FALLEN:
+			return "路演关 2 阵亡 · 按 R 原地重开"
+		RoadshowState.COMPLETED:
+			return "路演演示完成 · 按 F9 再打一轮"
+		_:
+			return "热键：F9 一键关 1 连打 · Ctrl+F9 直达关 2 Boss"
+
+
+func _set_roadshow_state(next_state: int) -> void:
+	if roadshow_state == next_state:
+		return
+	roadshow_state = next_state
+	roadshow_state_changed.emit(roadshow_state)
+
+
+func _bind_roadshow_stage(stage: RealmStage) -> void:
+	_unbind_roadshow_stage()
+	if not is_instance_valid(stage):
+		return
+	_bound_roadshow_stage = stage
+	if not stage.exit_doors_unlocked.is_connected(_on_roadshow_exit_doors_unlocked):
+		stage.exit_doors_unlocked.connect(_on_roadshow_exit_doors_unlocked)
+	if not stage.exit_requested.is_connected(_on_roadshow_exit_requested):
+		stage.exit_requested.connect(_on_roadshow_exit_requested)
+	if not stage.stage_cleared.is_connected(_on_roadshow_stage_cleared):
+		stage.stage_cleared.connect(_on_roadshow_stage_cleared)
+	if not stage.player_fallen.is_connected(_on_roadshow_player_fallen):
+		stage.player_fallen.connect(_on_roadshow_player_fallen)
+	if not stage.title_requested.is_connected(_on_roadshow_title_requested):
+		stage.title_requested.connect(_on_roadshow_title_requested)
+
+
+func _unbind_roadshow_stage() -> void:
+	if is_instance_valid(_bound_roadshow_stage):
+		if _bound_roadshow_stage.exit_doors_unlocked.is_connected(_on_roadshow_exit_doors_unlocked):
+			_bound_roadshow_stage.exit_doors_unlocked.disconnect(_on_roadshow_exit_doors_unlocked)
+		if _bound_roadshow_stage.exit_requested.is_connected(_on_roadshow_exit_requested):
+			_bound_roadshow_stage.exit_requested.disconnect(_on_roadshow_exit_requested)
+		if _bound_roadshow_stage.stage_cleared.is_connected(_on_roadshow_stage_cleared):
+			_bound_roadshow_stage.stage_cleared.disconnect(_on_roadshow_stage_cleared)
+		if _bound_roadshow_stage.player_fallen.is_connected(_on_roadshow_player_fallen):
+			_bound_roadshow_stage.player_fallen.disconnect(_on_roadshow_player_fallen)
+		if _bound_roadshow_stage.title_requested.is_connected(_on_roadshow_title_requested):
+			_bound_roadshow_stage.title_requested.disconnect(_on_roadshow_title_requested)
+	_bound_roadshow_stage = null
+
+
+func start_roadshow_demo() -> void:
+	start_roadshow_stage(1)
+
+
+func start_roadshow_stage(stage_number: int) -> void:
+	var target_stage := 2 if stage_number == 2 else 1
+	var preset := ShowcaseConfig.roadshow_preset_for_stage(target_stage)
+	if not ResourceLoader.exists(preset.stage_path):
+		_refresh_ui("路演关卡不存在：" + preset.stage_path)
+		return
+	_unbind_roadshow_stage()
+	config = preset
+	config.active = true
+	MetaProgression.set_showcase_sandbox(true)
+	if is_instance_valid(_roadshow_overlay):
+		_roadshow_overlay.set_mode(RoadshowDemoOverlay.Mode.HIDDEN)
+	_set_roadshow_state(RoadshowState.STAGE_2_ACTIVE if target_stage == 2 else RoadshowState.STAGE_1_ACTIVE)
+	_teleporting = true
+	if _open:
+		close(true)
+	_do_teleport.call_deferred(preset.stage_path, false, target_stage)
+
+
+func start_roadshow_demo_and_wait() -> bool:
+	return await start_roadshow_stage_and_wait(1)
+
+
+func start_roadshow_stage_and_wait(stage_number: int) -> bool:
+	var target_stage := 2 if stage_number == 2 else 1
+	var expected_path := ShowcaseConfig.roadshow_preset_for_stage(target_stage).stage_path
+	if expected_path.is_empty() or not ResourceLoader.exists(expected_path):
+		return false
+	start_roadshow_stage(target_stage)
+	return await _wait_for_teleport(expected_path)
+
+
+func retry_current_roadshow_stage() -> void:
+	var stage_num := roadshow_stage_number()
+	if stage_num <= 0:
+		return
+	start_roadshow_stage(stage_num)
+
+
+func retry_current_roadshow_stage_and_wait() -> bool:
+	var stage_num := roadshow_stage_number()
+	if stage_num <= 0:
+		return false
+	return await start_roadshow_stage_and_wait(stage_num)
+
+
+func exit_roadshow_mode(release_sandbox := false) -> void:
+	_unbind_roadshow_stage()
+	if is_instance_valid(_roadshow_overlay):
+		_roadshow_overlay.set_mode(RoadshowDemoOverlay.Mode.HIDDEN)
+	var tree := get_tree()
+	var stage := ShowcaseRuntime.find_realm_stage(tree) if tree != null else null
+	if stage != null:
+		stage.configure_roadshow_mode(0)
+	_set_roadshow_state(RoadshowState.INACTIVE)
+	if release_sandbox:
+		_unbind_live_player()
+		config = ShowcaseConfig.new()
+		config.active = false
+		Engine.time_scale = 1.0
+		MetaProgression.set_showcase_sandbox(false)
+	_refresh_ui("已退出路演演示模式")
+	config_changed.emit()
+
+
+func exit_roadshow_to_title() -> void:
+	if _teleporting:
+		return
+	_unbind_roadshow_stage()
+	if is_instance_valid(_roadshow_overlay):
+		_roadshow_overlay.set_mode(RoadshowDemoOverlay.Mode.HIDDEN)
+	_set_roadshow_state(RoadshowState.INACTIVE)
+	_unbind_live_player()
+	config = ShowcaseConfig.new()
+	config.active = false
+	HitStop.restore()
+	Engine.time_scale = 1.0
+	MetaProgression.set_showcase_sandbox(false)
+	_teleporting = true
+	if _open:
+		close(true)
+	_do_exit_to_title.call_deferred()
+
+
+func exit_roadshow_to_title_and_wait() -> bool:
+	exit_roadshow_to_title()
+	return await _wait_for_teleport(TITLE_SCENE_PATH)
+
+
+func _do_exit_to_title() -> void:
+	var tree := get_tree()
+	if tree == null:
+		_teleporting = false
+		return
+	HitStop.restore()
+	RunState.clear_fixture()
+	RunDirector.active = false
+	tree.paused = false
+	var err := tree.change_scene_to_file(TITLE_SCENE_PATH)
+	if err != OK:
+		_teleporting = false
+		return
+	await tree.process_frame
+	await tree.process_frame
+	_ensure_top_input_order()
+	var cur := tree.current_scene
+	if is_instance_valid(cur):
+		_last_scene_id = cur.get_instance_id()
+	if DisplayServer.get_name() != "headless":
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	_teleporting = false
+	_refresh_ui("已退出路演模式并返回标题页")
+	config_changed.emit()
+
+
+func _wait_for_teleport(expected_path: String) -> bool:
+	var tree := get_tree()
+	var guard := 0
+	while _teleporting and guard < 180:
+		await tree.process_frame
+		guard += 1
+	return not _teleporting and ShowcaseRuntime.current_stage_path(tree) == expected_path
+
+
+func _on_roadshow_exit_doors_unlocked(stage: RealmStage, _doors: Array) -> void:
+	if stage != _bound_roadshow_stage or roadshow_state != RoadshowState.STAGE_1_ACTIVE:
+		return
+	_set_roadshow_state(RoadshowState.STAGE_1_PORTAL_READY)
+	if is_instance_valid(_roadshow_overlay):
+		_roadshow_overlay.set_mode(
+			RoadshowDemoOverlay.Mode.PORTAL_HINT,
+			1,
+			ShowcaseConfig.ROADSHOW_STAGE1_PORTAL_LABEL
+		)
+	_refresh_ui("关 1 已清空 · 穿门进入关 2（恐惧首领 · 残响手枪）")
+
+
+func _on_roadshow_exit_requested(stage: RealmStage, _door: Dictionary) -> void:
+	if stage != _bound_roadshow_stage or _teleporting:
+		return
+	if roadshow_state == RoadshowState.STAGE_1_PORTAL_READY or roadshow_state == RoadshowState.STAGE_1_ACTIVE:
+		start_roadshow_stage(2)
+
+
+func _on_roadshow_stage_cleared(stage: RealmStage) -> void:
+	if stage != _bound_roadshow_stage or roadshow_state != RoadshowState.STAGE_2_ACTIVE:
+		return
+	_set_roadshow_state(RoadshowState.COMPLETED)
+	if is_instance_valid(_roadshow_overlay):
+		_roadshow_overlay.set_mode(RoadshowDemoOverlay.Mode.COMPLETED, 2)
+	if DisplayServer.get_name() != "headless":
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	_refresh_ui("路演演示完成 · 按 F9 再打一轮 / Esc 返回标题")
+
+
+func _on_roadshow_player_fallen(stage: RealmStage, _cause: StringName) -> void:
+	if stage != _bound_roadshow_stage:
+		return
+	var stage_num := roadshow_stage_number()
+	if stage_num <= 0:
+		return
+	_set_roadshow_state(RoadshowState.STAGE_2_FALLEN if stage_num == 2 else RoadshowState.STAGE_1_FALLEN)
+	if is_instance_valid(_roadshow_overlay):
+		_roadshow_overlay.set_mode(RoadshowDemoOverlay.Mode.FALLEN, stage_num)
+	if DisplayServer.get_name() != "headless":
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	_refresh_ui("路演演示关 %d 阵亡 · 按 R 原地重开本关" % stage_num)
+
+
+func _on_roadshow_title_requested(stage: RealmStage) -> void:
+	if stage != _bound_roadshow_stage:
+		return
+	exit_roadshow_to_title()
+
+
 func _activate_and_apply(apply_fn: Callable, toast := "") -> void:
 	config.active = true
 	MetaProgression.set_showcase_sandbox(true)
@@ -310,6 +612,10 @@ func _collect_telemetry() -> Dictionary:
 		"hp_text": hp_text,
 		"shield_text": shield_text,
 		"ammo_text": ammo_text,
+		"roadshow_active": is_roadshow_active(),
+		"roadshow_state": roadshow_state,
+		"roadshow_stage": roadshow_stage_number(),
+		"roadshow_status": roadshow_status_text(),
 	}
 
 
@@ -474,6 +780,12 @@ func clear_boons() -> void:
 
 
 func apply_builtin_preset(preset_key: String) -> void:
+	if preset_key == ShowcaseConfig.ROADSHOW_STAGE1_PRESET_KEY:
+		start_roadshow_stage(1)
+		return
+	if preset_key == ShowcaseConfig.ROADSHOW_STAGE2_PRESET_KEY:
+		start_roadshow_stage(2)
+		return
 	var preset: ShowcaseConfig
 	var title := ""
 	if preset_key == "wrath_gatling":
@@ -654,16 +966,21 @@ func teleport_to_stage(scene_path: String, is_pride_boss := false) -> void:
 	if not ShowcaseConfig.is_known_stage_path(scene_path) or not ResourceLoader.exists(scene_path):
 		_refresh_ui("目标关卡不在白名单或不存在：" + scene_path)
 		return
+	if is_roadshow_active():
+		_unbind_roadshow_stage()
+		if is_instance_valid(_roadshow_overlay):
+			_roadshow_overlay.set_mode(RoadshowDemoOverlay.Mode.HIDDEN)
+		_set_roadshow_state(RoadshowState.INACTIVE)
 	config.active = true
 	config.stage_path = scene_path
 	MetaProgression.set_showcase_sandbox(true)
 	_teleporting = true
 	if _open:
 		close(true)
-	_do_teleport.call_deferred(scene_path, is_pride_boss)
+	_do_teleport.call_deferred(scene_path, is_pride_boss, 0)
 
 
-func _do_teleport(scene_path: String, is_pride_boss: bool) -> void:
+func _do_teleport(scene_path: String, is_pride_boss: bool, roadshow_stage: int = 0) -> void:
 	var tree := get_tree()
 	if tree == null:
 		_teleporting = false
@@ -688,11 +1005,20 @@ func _do_teleport(scene_path: String, is_pride_boss: bool) -> void:
 			await tree.process_frame
 	_applying_config = true
 	ShowcaseRuntime.apply_all(tree, config)
+	if roadshow_stage > 0:
+		ShowcaseRuntime.heal_player_full(tree)
+		ShowcaseRuntime.refill_ammo_and_charges(tree)
 	_applying_config = false
 	_bind_live_player(ShowcaseRuntime.find_player(tree))
+	if roadshow_stage > 0:
+		var stage := ShowcaseRuntime.find_realm_stage(tree)
+		if stage != null:
+			stage.configure_roadshow_mode(roadshow_stage, ShowcaseConfig.ROADSHOW_STAGE1_PORTAL_LABEL)
+			_bind_roadshow_stage(stage)
 	if DisplayServer.get_name() != "headless":
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	_teleporting = false
+	_refresh_ui()
 	config_changed.emit()
 
 
@@ -701,12 +1027,7 @@ func teleport_to_stage_and_wait(scene_path: String, is_pride_boss := false) -> b
 	if scene_path.is_empty() or not ResourceLoader.exists(scene_path):
 		return false
 	teleport_to_stage(scene_path, is_pride_boss)
-	var tree := get_tree()
-	var guard := 0
-	while _teleporting and guard < 120:
-		await tree.process_frame
-		guard += 1
-	return not _teleporting and ShowcaseRuntime.current_stage_path(tree) == scene_path
+	return await _wait_for_teleport(scene_path)
 
 
 # ---------------------------------------------------------------------------
@@ -792,6 +1113,10 @@ func import_config_from_clipboard(enter_stage := false) -> Dictionary:
 
 
 func reset_all_overrides() -> void:
+	_unbind_roadshow_stage()
+	if is_instance_valid(_roadshow_overlay):
+		_roadshow_overlay.set_mode(RoadshowDemoOverlay.Mode.HIDDEN)
+	_set_roadshow_state(RoadshowState.INACTIVE)
 	_unbind_live_player()
 	config = ShowcaseConfig.new()
 	config.active = false
@@ -799,6 +1124,9 @@ func reset_all_overrides() -> void:
 	MetaProgression.set_showcase_sandbox(false)
 	var tree := get_tree()
 	if tree != null:
+		var stage := ShowcaseRuntime.find_realm_stage(tree)
+		if stage != null:
+			stage.configure_roadshow_mode(0)
 		ShowcaseRuntime.apply_enemies(tree, config)
 		ShowcaseRuntime.apply_player_assists(tree, config)
 		ShowcaseRuntime.apply_hud_visibility(tree, config)

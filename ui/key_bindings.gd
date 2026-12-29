@@ -15,7 +15,7 @@ const REBINDABLE := [
 	["inspect_build", "心智矩阵"],
 	["shield", "护盾"], ["throw_magazine", "心智脉冲"], ["interact", "交互（增益台）"],
 ]
-const RESERVED_KEYS := [KEY_ESCAPE, KEY_F3, KEY_QUOTELEFT, KEY_F10]
+const RESERVED_KEYS := [KEY_ESCAPE, KEY_F3, KEY_QUOTELEFT, KEY_F9, KEY_F10]
 const RESERVED_BUTTONS := [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN,
 	MOUSE_BUTTON_WHEEL_LEFT, MOUSE_BUTTON_WHEEL_RIGHT]
 

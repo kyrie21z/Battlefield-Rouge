@@ -357,6 +357,21 @@ class RewardShaderWarmup extends Node3D:
 		if _frames >= 4:
 			queue_free()
 
+const ROADSHOW_PORTAL_WALK_RADIUS := 1.85
+const ROADSHOW_PORTAL_WALK_GUARD_SEC := 0.35
+
+var roadshow_demo_stage: int = 0
+var roadshow_portal_label: String = ""
+var _roadshow_portal_walk_guard: float = 0.0
+
+
+func configure_roadshow_mode(stage_number: int, portal_label := "") -> void:
+	roadshow_demo_stage = clampi(stage_number, 0, 2)
+	roadshow_portal_label = portal_label
+	if roadshow_demo_stage > 0 and is_instance_valid(hud) and is_instance_valid(hud.pause_menu):
+		hud.pause_menu.configure_exit_button(true, "退出路演演示，不写入正式存档")
+
+
 func _init() -> void:
 	process_mode = Node.PROCESS_MODE_PAUSABLE
 
@@ -1221,6 +1236,17 @@ func _physics_process(delta: float) -> void:
 		_sync_rift_portal_state()
 	if is_instance_valid(player) and (is_instance_valid(keepsake_box) or exit_ready):
 		_sync_interact_focus()
+	if roadshow_demo_stage == 1 and exit_ready and not transitioning and is_instance_valid(player):
+		if _roadshow_portal_walk_guard > 0.0:
+			_roadshow_portal_walk_guard = maxf(0.0, _roadshow_portal_walk_guard - delta)
+		elif not exit_door_entries.is_empty():
+			var door_node := exit_door_entries[0].get("node") as Node3D
+			if is_instance_valid(door_node):
+				var delta_pos := player.global_position - door_node.global_position
+				var flat_dist := Vector2(delta_pos.x, delta_pos.z).length()
+				if flat_dist <= ROADSHOW_PORTAL_WALK_RADIUS and absf(delta_pos.y) <= 2.4:
+					_commit_door_choice(0)
+					return
 	if _crossed_wave_threshold():
 		_spawn_wave(_waves_spawned)
 		if not has_pending_waves() and not shop_room and not exit_ready and not is_instance_valid(rift_portal) and not is_instance_valid(keepsake_box) \
@@ -1351,13 +1377,37 @@ func _trigger_combat_room_clear() -> void:
 	combat_room_cleared.emit(self, payload)
 	stage_cleared.emit(self)
 	if not hitstop_started:
-		_spawn_talent_orb()
+		if roadshow_demo_stage == 1:
+			_open_roadshow_stage1_portal()
+		else:
+			_spawn_talent_orb()
 
 
 func _on_clear_hitstop_finished() -> void:
 	if orb_spawn_state != OrbSpawnState.IMPACT_HOLD or fallen or not is_inside_tree():
 		return
-	_spawn_talent_orb()
+	if roadshow_demo_stage == 1:
+		_open_roadshow_stage1_portal()
+	else:
+		_spawn_talent_orb()
+
+
+func _open_roadshow_stage1_portal() -> void:
+	if fallen or transitioning or exit_ready:
+		return
+	cleared = true
+	orb_spawn_state = OrbSpawnState.NONE
+	_roadshow_portal_walk_guard = ROADSHOW_PORTAL_WALK_GUARD_SEC
+	var label := roadshow_portal_label if not roadshow_portal_label.is_empty() else "穿门进入关 2 · 恐惧首领（残响手枪）"
+	configure_exit_doors([{
+		"index": 0,
+		"room_index": room_index + 1,
+		"room_type": "boss",
+		"reward_type": -1,
+		"is_miniboss": false,
+		"label": label,
+	}])
+	_unlock_gate(label)
 
 
 func _finish_boss_defeat() -> void:
@@ -1407,7 +1457,10 @@ func _finish_boss_defeat() -> void:
 	_boss_impact_holding = boss_hitstop_started
 	realm_defeated.emit(self)
 	if not boss_hitstop_started:
-		_spawn_boss_shard()
+		if roadshow_demo_stage == 2:
+			_complete_roadshow_boss_clear()
+		else:
+			_spawn_boss_shard()
 
 
 func _spawn_boss_shard() -> void:
@@ -1431,7 +1484,17 @@ func _on_boss_clear_hitstop_finished() -> void:
 	if not _boss_impact_holding or fallen or not is_inside_tree():
 		return
 	_boss_impact_holding = false
-	_spawn_boss_shard()
+	if roadshow_demo_stage == 2:
+		_complete_roadshow_boss_clear()
+	else:
+		_spawn_boss_shard()
+
+
+func _complete_roadshow_boss_clear() -> void:
+	if cleared or fallen:
+		return
+	cleared = true
+	stage_cleared.emit(self)
 
 func _on_shard_collected(value: int) -> void:
 	if value != realm or cleared or fallen:
@@ -3279,7 +3342,7 @@ func _commit_door_choice(door_index: int) -> bool:
 				label.modulate = Color(0.45, 0.47, 0.52, 0.78)
 				label.visible = true
 	exit_requested.emit(self, chosen_door)
-	if not campaign and get_tree().current_scene == self:
+	if not campaign and roadshow_demo_stage == 0 and get_tree().current_scene == self:
 		_standalone_next.call_deferred()
 	return true
 
@@ -3528,7 +3591,7 @@ func _on_death_shatter_completed() -> void:
 	HitStop.restore()
 	Engine.time_scale = 1.0
 	hub_requested.emit(self)
-	if not campaign and is_inside_tree() and get_tree().current_scene == self and hub_requested.get_connections().is_empty():
+	if not campaign and roadshow_demo_stage == 0 and is_inside_tree() and get_tree().current_scene == self and hub_requested.get_connections().is_empty():
 		var hub_scene := load("res://levels/stasis_hub/stasis_hub.tscn") as PackedScene
 		if hub_scene != null:
 			var hub := hub_scene.instantiate() as StasisHub
@@ -3541,7 +3604,13 @@ func _on_death_shatter_completed() -> void:
 
 func objective_text() -> String:
 	if fallen:
+		if roadshow_demo_stage > 0:
+			return "路演演示阵亡 · 按 R 原地重开本关"
 		return "心智破碎 · 回归静滞之门"
+	if roadshow_demo_stage == 1 and exit_ready:
+		return "关 1 清空 · 穿门进入关 2（恐惧首领）"
+	if roadshow_demo_stage == 2 and cleared:
+		return "路演演示完成 · 按 F9 再打一轮"
 	if transitioning:
 		return "穿越门扉…"
 	if rift_room:

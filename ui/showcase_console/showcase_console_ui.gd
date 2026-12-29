@@ -183,7 +183,7 @@ func _build() -> void:
 
 	# Footer hint & live toast bar
 	var footer_info := CrystalModalOrnaments.create_footer_hint_bar(
-		"热键：` 或 F10 随时呼出/关闭控制台  ·  所有改动即时生效  ·  方案独立存 user://showcase_presets.json"
+		"热键：` / F10 控制台  ·  F9 一键路演连打（关1→关2）  ·  Ctrl+F9 直达关2恐惧Boss  ·  零污染正式存档"
 	)
 	var footer_bar := footer_info["bar"] as Control
 	_footer_label = footer_info["label"] as Label
@@ -218,7 +218,11 @@ func refresh_all(config: ShowcaseConfig, telemetry: Dictionary, presets: Array[D
 		return
 	var wspec := WeaponCatalog.get_spec(config.weapon_id)
 	var stage_name := str(telemetry.get("stage_title", "--"))
-	_status_pill.text = "%s  ·  %s Lv%d  ·  锤 %d  ·  祝福 %d" % [
+	var roadshow_prefix := ""
+	if bool(telemetry.get("roadshow_active", false)):
+		roadshow_prefix = "[路演 关%d]  " % int(telemetry.get("roadshow_stage", 1))
+	_status_pill.text = "%s%s  ·  %s Lv%d  ·  锤 %d  ·  祝福 %d" % [
+		roadshow_prefix,
 		stage_name,
 		wspec.display_name if wspec != null else config.weapon_id,
 		config.weapon_level,
@@ -229,5 +233,5 @@ func refresh_all(config: ShowcaseConfig, telemetry: Dictionary, presets: Array[D
 	ShowcaseTabBoons.refresh(_boons_refs, _console, config)
 	ShowcaseTabEnemiesPlayer.refresh_enemies(_enemies_refs, config, telemetry)
 	ShowcaseTabEnemiesPlayer.refresh_player(_player_refs, config, telemetry)
-	ShowcaseTabStagesPresets.refresh_stages(_stages_refs, str(telemetry.get("stage_path", "")))
+	ShowcaseTabStagesPresets.refresh_stages(_stages_refs, str(telemetry.get("stage_path", "")), telemetry)
 	ShowcaseTabStagesPresets.refresh_presets(_presets_refs, _console, presets)

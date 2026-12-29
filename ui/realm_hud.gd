@@ -200,10 +200,12 @@ func _ready() -> void:
 	pause_menu.configure_exit_button(stage.campaign, "进度已保存至本房间起点")
 	pause_menu.return_to_title_requested.connect(stage.request_title)
 	pause_menu.opened.connect(room_clear_feedback.cancel)
+	pause_menu.visibility_changed.connect(_sync_back_buffer_copy)
 
 	inspector = preload("res://ui/codex/build_inspector.tscn").instantiate() as BuildInspector
 	inspector.player = stage.player
 	_root.add_child(inspector)
+	inspector.visibility_changed.connect(_sync_back_buffer_copy)
 
 	stage.player.boons.changed.connect(_refresh_boons)
 	if stage.player.boons.has_signal("rift_changed"):
@@ -1149,15 +1151,20 @@ func _process(delta: float) -> void:
 			(_stasis.material as ShaderMaterial).set_shader_parameter("amount", _stasis_strength)
 	_update_panic_feedback(delta, player, selecting)
 	_update_lethargy_feedback(player, selecting)
+	_sync_back_buffer_copy()
+	if "unbuffered" in player.health and player.health.get("unbuffered"):
+		vitals.delayed_health = player.health.health
+		vitals._trail.reset(player.health.health)
+
+
+func _sync_back_buffer_copy() -> void:
 	var needs_bbc := (is_instance_valid(room_clear_feedback) and room_clear_feedback.visible) \
 		or (_monochrome != null and _monochrome.visible) \
 		or (_stasis != null and _stasis.visible) \
 		or (_panic_overlay != null and _panic_overlay.visible) \
-		or (is_instance_valid(pause_menu) and pause_menu.visible)
+		or (is_instance_valid(pause_menu) and pause_menu.visible) \
+		or (is_instance_valid(inspector) and inspector.visible)
 	CrystalStyle.set_back_buffer_copy_enabled(_back_buffer_copy, needs_bbc)
-	if "unbuffered" in player.health and player.health.get("unbuffered"):
-		vitals.delayed_health = player.health.health
-		vitals._trail.reset(player.health.health)
 
 
 func _damaged(amount: float, _part: Hitbox.BodyPart, source: Node) -> void:

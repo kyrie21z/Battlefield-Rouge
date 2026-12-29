@@ -45,7 +45,11 @@ void fragment() {
 		vec2 folded = p + vec2(shear, cross_warp) * 1.8;
 		float base_plate = noise_at(folded);
 		float cam_dist = distance(CAMERA_POSITION_WORLD, world_pos);
-		float detail_n = cam_dist < 42.0 ? noise_at(folded * 3.1) : shear;
+		float detail_n = shear;
+		if (cam_dist < 44.0) {
+			float far_blend = smoothstep(36.0, 44.0, cam_dist);
+			detail_n = mix(noise_at(folded * 3.1), shear, far_blend);
+		}
 		float plate = base_plate * 0.76 + detail_n * 0.24;
 		float grain = mix(base_plate, detail_n, 0.72);
 		float channel = abs(plate - 0.53);

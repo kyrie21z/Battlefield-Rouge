@@ -31,6 +31,11 @@ func _init() -> void:
 	process_mode = Node.PROCESS_MODE_PAUSABLE
 
 
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE:
+		_release_slots()
+
+
 func _exit_tree() -> void:
 	_release_slots()
 

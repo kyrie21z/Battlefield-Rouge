@@ -145,6 +145,7 @@ func _ready() -> void:
 	inspector = preload("res://ui/codex/build_inspector.tscn").instantiate() as BuildInspector
 	inspector.player = _player
 	$PauseLayer.add_child(inspector)
+	inspector.visibility_changed.connect(_sync_back_buffer_copy)
 	if MusicDirector.enabled():
 		music = MusicDirector.new()
 		music.name = "Music"
@@ -154,7 +155,8 @@ func _ready() -> void:
 	# decides again once the menu closes.
 	_pause_menu.visibility_changed.connect(func() -> void:
 		if _pause_menu.visible:
-			_banner.set_hidden(true))
+			_banner.set_hidden(true)
+		_sync_back_buffer_copy())
 	_director.capture_point.struck.connect(_on_capture_struck)
 	_director.capture_point.fractured.connect(_on_capture_fractured)
 	_director.capture_point.captured.connect(_on_capture_captured)
@@ -204,8 +206,13 @@ func _process(delta: float) -> void:
 	_ability_bar.sync_visibility()
 	_banner.set_hidden(_player.health.is_dead() \
 		or _director.phase == ZoneDirector.Phase.BUFF_SELECT)
+	_sync_back_buffer_copy()
+
+
+func _sync_back_buffer_copy() -> void:
 	var needs_bbc := (is_instance_valid(_boss_health) and _boss_health.visible) \
-		or (is_instance_valid(_pause_menu) and _pause_menu.visible)
+		or (is_instance_valid(_pause_menu) and _pause_menu.visible) \
+		or (is_instance_valid(inspector) and inspector.visible)
 	CrystalStyle.set_back_buffer_copy_enabled(_back_buffer_copy, needs_bbc)
 
 

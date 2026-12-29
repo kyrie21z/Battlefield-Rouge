@@ -25,6 +25,11 @@ var _kin_ang: Array[Vector3] = []
 var _slots_claimed := false
 
 
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE:
+		_release_slots()
+
+
 func _exit_tree() -> void:
 	_release_slots()
 

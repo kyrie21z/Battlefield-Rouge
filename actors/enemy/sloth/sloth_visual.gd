@@ -111,14 +111,13 @@ func _build() -> void:
 	_metal = palette.metal
 	_edge = palette.edge
 	_dark = palette.dark
+	_lining = (palette.lining as ShaderMaterial).duplicate() as ShaderMaterial
 	if is_base:
-		_lining = palette.lining
 		_light = palette.light
 		_crystal = palette.crystal
 		_light_shared = true
 		_crystal_shared = true
 	else:
-		_lining = (palette.lining as ShaderMaterial).duplicate() as ShaderMaterial
 		_light = (palette.light as StandardMaterial3D).duplicate() as StandardMaterial3D
 		_crystal = (palette.crystal as ShaderMaterial).duplicate() as ShaderMaterial
 	model = BODY.instantiate() as Node3D
@@ -219,13 +218,18 @@ func set_cast(amount: float) -> void:
 						mi.material_override = _light
 			_light.emission_energy_multiplier = 0.35 + _cast * 0.8
 		if _cast > 0.001 or not _crystal_shared:
-			if _crystal_shared:
-				_crystal = _crystal.duplicate() as ShaderMaterial
-				_crystal_shared = false
-				for mi in _crystal_meshes:
-					if is_instance_valid(mi):
-						mi.material_override = _crystal
+			_ensure_unique_crystal()
 			_crystal.set_shader_parameter("emission_strength", 0.12 + _cast * 0.10)
+
+
+func _ensure_unique_crystal() -> void:
+	if not _crystal_shared or _crystal == null:
+		return
+	_crystal = _crystal.duplicate() as ShaderMaterial
+	_crystal_shared = false
+	for mi in _crystal_meshes:
+		if is_instance_valid(mi):
+			mi.material_override = _crystal
 
 
 func _build_staff() -> void:
@@ -317,9 +321,9 @@ func _process(delta: float) -> void:
 	_time += eff_dt
 	if _cloth != null:
 		_cloth.set_shader_parameter("visual_time", _time)
-	if _lining != null:
-		_lining.set_shader_parameter("visual_time", _time)
 	if not _dead:
+		if _lining != null:
+			_lining.set_shader_parameter("visual_time", _time)
 		_locomotion.step(get_parent() as Node3D, delta)
 		_sync_sloth_animation(time_scale, stunned)
 		if _auto_locomotion and model != null and _outfit != null:
@@ -342,6 +346,7 @@ func _process(delta: float) -> void:
 			var wave := sin(PI * (1.0 - _evade_left / 0.25))
 			position = _evade_origin + Vector3.RIGHT * wave * 0.24 * _evade_sign
 			rotation.z = _evade_rotation + wave * 0.08 * _evade_sign
+			_ensure_unique_crystal()
 			_crystal.set_shader_parameter("rim_strength", 0.55 + wave * 0.95)
 			if _evade_left <= 0.0:
 				position = _evade_origin

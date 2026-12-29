@@ -13,7 +13,7 @@ static var _cached_rift_mat: ShaderMaterial
 static var _active_rigid := 0
 static var _active_bursts := 0
 
-var pieces: Array[RigidBody3D] = []
+var pieces: Array[Node3D] = []
 var elapsed := 0.0
 var started := false
 var _material: ShaderMaterial
@@ -27,6 +27,11 @@ var _kin_vel: Array[Vector3] = []
 var _kin_ang: Array[Vector3] = []
 var _floor_y := 0.04
 var _slots_claimed := false
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE:
+		_release_slots()
 
 
 func _exit_tree() -> void:
@@ -48,7 +53,7 @@ static func prepare_for(visual: Node3D, source: ShaderMaterial) -> FearShatter:
 	burst.prepare(source)
 	# Boss visual (non-SlothVisual, e.g. FearOculusVisual) iterates prepared.pieces directly.
 	if not (visual is SlothVisual):
-		burst._materialize_remaining()
+		burst._materialize_remaining(true)
 	visual.set_meta(RESERVE_KEY, burst)
 	visual.tree_exiting.connect(burst._discard_unused, CONNECT_ONE_SHOT)
 	return burst
@@ -125,7 +130,17 @@ func prepare(_source: ShaderMaterial) -> void:
 	set_physics_process(false)
 
 
-func _materialize_remaining() -> void:
+func _make_kinematic_piece(index: int) -> MeshInstance3D:
+	var entry: Dictionary = SlothShatter._templates[index]
+	var mesh := MeshInstance3D.new()
+	mesh.mesh = entry.mesh
+	mesh.material_override = _material
+	mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mesh)
+	return mesh
+
+
+func _materialize_remaining(force_all_rigid: bool = false) -> void:
 	if _materialized:
 		return
 	_materialized = true
@@ -133,7 +148,10 @@ func _materialize_remaining() -> void:
 	_rigid_count = clampi(MAX_GLOBAL_RIGID - _active_rigid, 1, MAX_RIGID_PER_BURST)
 	for index in range(1, SlothShatter._templates.size()):
 		if pieces[index] == null:
-			pieces[index] = _make_piece(index, index < _rigid_count)
+			if force_all_rigid or index < _rigid_count:
+				pieces[index] = _make_piece(index, index < _rigid_count)
+			else:
+				pieces[index] = _make_kinematic_piece(index)
 
 
 func release(_source: ShaderMaterial, _flash := true) -> void:
@@ -151,20 +169,24 @@ func release(_source: ShaderMaterial, _flash := true) -> void:
 		_floor_y = minf(0.04, global_position.y)
 		for index in range(_rigid_count, pieces.size()):
 			var piece := pieces[index]
-			if piece != null:
-				_kin_vel.append(piece.linear_velocity)
-				_kin_ang.append(piece.angular_velocity)
-				piece.linear_velocity = Vector3.ZERO
-				piece.angular_velocity = Vector3.ZERO
+			if piece is RigidBody3D:
+				var rb := piece as RigidBody3D
+				_kin_vel.append(rb.linear_velocity)
+				_kin_ang.append(rb.angular_velocity)
+				rb.linear_velocity = Vector3.ZERO
+				rb.angular_velocity = Vector3.ZERO
+			elif piece != null:
+				_kin_vel.append(Vector3.ZERO)
+				_kin_ang.append(Vector3.ZERO)
 	started = true
 	show()
 	set_physics_process(true)
 	for index in mini(_rigid_count, pieces.size()):
-		var piece := pieces[index]
-		if piece != null:
-			piece.collision_mask = CollisionLayers.WORLD
-			piece.freeze = false
-			piece.sleeping = false
+		var rb := pieces[index] as RigidBody3D
+		if rb != null:
+			rb.collision_mask = CollisionLayers.WORLD
+			rb.freeze = false
+			rb.sleeping = false
 
 
 func build(visual: SlothVisual, point: Vector3, direction: Vector3) -> void:
@@ -189,15 +211,18 @@ func build(visual: SlothVisual, point: Vector3, direction: Vector3) -> void:
 		var scatter := Vector3(sin(index * 2.4) * 1.4, 1.1 + cos(index) * 0.4, cos(index * 2.4) * 1.4)
 		var vel := (xf.origin - point).normalized() * (3.2 + 0.85 * surge) + dir * 2.0 + scatter
 		var ang := Vector3(cos(index), sin(index * 2.2), 0.7) * 5.2
-		if index < _rigid_count:
-			piece.collision_mask = CollisionLayers.WORLD
-			piece.freeze = false
-			piece.sleeping = false
-			piece.linear_velocity = vel
-			piece.angular_velocity = ang
+		if index < _rigid_count and piece is RigidBody3D:
+			var rb := piece as RigidBody3D
+			rb.collision_mask = CollisionLayers.WORLD
+			rb.freeze = false
+			rb.sleeping = false
+			rb.linear_velocity = vel
+			rb.angular_velocity = ang
 		else:
-			piece.collision_mask = CollisionLayers.NONE
-			piece.freeze = true
+			if piece is RigidBody3D:
+				var rb := piece as RigidBody3D
+				rb.collision_mask = CollisionLayers.NONE
+				rb.freeze = true
 			_kin_vel.append(vel)
 			_kin_ang.append(ang)
 	centroid /= maxf(float(SlothShatter._templates.size()), 1.0)
@@ -272,13 +297,14 @@ func _physics_process(delta: float) -> void:
 		_release_slots()
 		hide()
 		for piece in pieces:
-			if is_instance_valid(piece):
-				piece.freeze = true
-				piece.collision_mask = CollisionLayers.NONE
+			if is_instance_valid(piece) and piece is RigidBody3D:
+				var rb := piece as RigidBody3D
+				rb.freeze = true
+				rb.collision_mask = CollisionLayers.NONE
 	# Spread destruction too: several simultaneous kills must not free 280
-	# rigid bodies in a single combat frame.
+	# shard nodes in a single combat frame.
 	for index in mini(8, pieces.size()):
-		var piece := pieces.pop_back() as RigidBody3D
+		var piece := pieces.pop_back() as Node3D
 		if is_instance_valid(piece):
 			piece.queue_free()
 	if pieces.is_empty():

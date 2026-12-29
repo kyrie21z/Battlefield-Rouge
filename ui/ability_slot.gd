@@ -46,6 +46,24 @@ var _pulse := 0.0
 var _slab: ColorRect
 var _well_groove: ColorRect
 var _mini_bar: ColorRect
+var _visual_dirty := true
+var _last_display_state := -1
+var _last_active := false
+var _last_cooling := false
+var _last_parry_flash := false
+var _last_cd_frac := -1.0
+var _last_cd_ceil := -1
+var _last_stored_rounds := -1
+var _last_stored_cap := -1
+var _last_stored_vis := false
+var _last_count_text := ""
+var _last_shield_counter := false
+var _last_shield_charge := -1.0
+var _last_shield_active := -1.0
+var _last_accent := Color.TRANSPARENT
+var _last_pulse_mode := false
+var _last_icon: Texture2D
+var _last_size := Vector2(-1.0, -1.0)
 
 
 func _ready() -> void:
@@ -87,14 +105,54 @@ func advance(delta: float) -> void:
 				_sync_resonance()
 	display_state = _compute_display_state()
 	var next_visible := should_display()
-	if visible != next_visible:
+	var vis_changed := visible != next_visible
+	if vis_changed:
 		visible = next_visible
+		_visual_dirty = true
 	var parent_node := get_parent()
 	if parent_node is AbilityStatusTray:
 		(parent_node as AbilityStatusTray).sync_visibility()
 	if next_visible:
-		_sync_visuals()
-		queue_redraw()
+		var cd_ceil := ceili(cooldown_seconds) if cooling else 0
+		var dirty := _visual_dirty or parry_flash \
+			or display_state != _last_display_state \
+			or active != _last_active \
+			or cooling != _last_cooling \
+			or parry_flash != _last_parry_flash \
+			or absf(cooldown_fraction - _last_cd_frac) > 0.004 \
+			or cd_ceil != _last_cd_ceil \
+			or stored_rounds != _last_stored_rounds \
+			or stored_capacity != _last_stored_cap \
+			or stored_visible != _last_stored_vis \
+			or count_text != _last_count_text \
+			or shield_counter_mode != _last_shield_counter \
+			or absf(shield_charge_fraction - _last_shield_charge) > 0.004 \
+			or absf(shield_active_fraction - _last_shield_active) > 0.004 \
+			or accent_color != _last_accent \
+			or pulse_mode != _last_pulse_mode \
+			or current_icon != _last_icon \
+			or not size.is_equal_approx(_last_size)
+		if dirty:
+			_visual_dirty = false
+			_last_display_state = display_state
+			_last_active = active
+			_last_cooling = cooling
+			_last_parry_flash = parry_flash
+			_last_cd_frac = cooldown_fraction
+			_last_cd_ceil = cd_ceil
+			_last_stored_rounds = stored_rounds
+			_last_stored_cap = stored_capacity
+			_last_stored_vis = stored_visible
+			_last_count_text = count_text
+			_last_shield_counter = shield_counter_mode
+			_last_shield_charge = shield_charge_fraction
+			_last_shield_active = shield_active_fraction
+			_last_accent = accent_color
+			_last_pulse_mode = pulse_mode
+			_last_icon = current_icon
+			_last_size = size
+			_sync_visuals()
+			queue_redraw()
 
 
 func _compute_display_state() -> DisplayState:
@@ -302,6 +360,7 @@ func _ensure_visuals() -> void:
 			"accent": accent_color,
 			"crack_seed": 4.1 + float(mode) * 1.7,
 			"inner_groove_alpha": 0.28,
+			"no_refract": true,
 		})
 	if not is_instance_valid(_well_groove):
 		_well_groove = CrystalStyle.create_crystal_groove(
@@ -400,7 +459,8 @@ func _sync_visuals() -> void:
 func _draw() -> void:
 	if not should_display():
 		return
-	_sync_visuals()
+	if not is_instance_valid(_slab):
+		_sync_visuals()
 	var box := Rect2(0.0, 0.0, maxf(size.x, COMPACT_SIZE.x), maxf(size.y, COMPACT_SIZE.y))
 	var slot_accent := accent_color if (pulse_mode or mode == Mode.RESONANCE or mode == Mode.SHIELD) else CrystalStyle.MUTED_BRONZE_LIGHT
 

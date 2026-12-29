@@ -189,49 +189,114 @@ func advance(delta: float) -> void:
 	dash_charges = player.dash_charges()
 	dash_max_charges = player.dash_max_charges()
 	dash_recharge_fraction = player.dash_recharge_fraction()
-	_sync_revives()
-	_sync_visuals()
-	queue_redraw()
+	var revives_changed := _sync_revives()
+	var animating := low_hp_tier != LowHpState.Tier.NONE or hurt_flash > 0.001 or absf(hurt_shake_offset) > 0.001
+	var dirty := _visual_dirty or revives_changed or animating \
+		or not is_equal_approx(displayed_health, _last_displayed_hp) \
+		or not is_equal_approx(delayed_health, _last_delayed_hp) \
+		or not is_equal_approx(max_health, _last_max_hp) \
+		or health_number != _last_hp_num \
+		or low_hp_tier != _last_low_hp_tier \
+		or shield_visible != _last_shield_vis \
+		or shield_counter_mode != _last_shield_counter \
+		or absf(shield_fraction - _last_shield_frac) > 0.002 \
+		or absf(shield_amount - _last_shield_amt) > 0.05 \
+		or shield_source != _last_shield_src \
+		or dash_charges != _last_dash_charges \
+		or dash_max_charges != _last_dash_max \
+		or absf(dash_recharge_fraction - _last_dash_frac) > 0.004 \
+		or not size.is_equal_approx(_last_size)
+	if dirty:
+		_visual_dirty = false
+		_last_displayed_hp = displayed_health
+		_last_delayed_hp = delayed_health
+		_last_max_hp = max_health
+		_last_hp_num = health_number
+		_last_low_hp_tier = low_hp_tier
+		_last_shield_vis = shield_visible
+		_last_shield_counter = shield_counter_mode
+		_last_shield_frac = shield_fraction
+		_last_shield_amt = shield_amount
+		_last_shield_src = shield_source
+		_last_dash_charges = dash_charges
+		_last_dash_max = dash_max_charges
+		_last_dash_frac = dash_recharge_fraction
+		_last_size = size
+		_sync_visuals()
+		queue_redraw()
 
 
-func _sync_revives() -> void:
+var _visual_dirty := true
+var _last_displayed_hp := -1.0
+var _last_delayed_hp := -1.0
+var _last_max_hp := -1.0
+var _last_hp_num := -1
+var _last_low_hp_tier := -1
+var _last_shield_vis := false
+var _last_shield_counter := false
+var _last_shield_frac := -1.0
+var _last_shield_amt := -1.0
+var _last_shield_src := &""
+var _last_dash_charges := -1
+var _last_dash_max := -1
+var _last_dash_frac := -1.0
+var _last_size := Vector2(-1.0, -1.0)
+var _last_revive_sig := -1
+var _cached_hp_text := ""
+var _cached_hp_text_w := 0.0
+var _cached_dash_text := ""
+var _cached_dash_text_w := 0.0
+
+
+func _sync_revives() -> bool:
+	var def_max := MetaProgression.defiance_charges_max() if MetaProgression != null else 0
+	var def_rem := MetaProgression.defiance_remaining() if MetaProgression != null else 0
+	var stubborn_on := MetaProgression != null and MetaProgression.mirror_rank("stubborn_ember") > 0
+	var stubborn_used := MetaProgression.stubborn_ember_used_in_room if MetaProgression != null else false
+	var anchor_on := MetaProgression != null and MetaProgression.equipped_keepsake == "anchor_watch" \
+		and MetaProgression.is_keepsake_unlocked("anchor_watch")
+	var anchor_used := MetaProgression.anchor_watch_used if MetaProgression != null else false
+	var extra := maxi(0, player.boons.rift.extra_defiance_charges) \
+		if (player != null and player.boons != null and player.boons.rift != null) else 0
+	var sig := def_max | (def_rem << 4) | ((1 if stubborn_on else 0) << 8) \
+		| ((1 if stubborn_used else 0) << 9) | ((1 if anchor_on else 0) << 10) \
+		| ((1 if anchor_used else 0) << 11) | (extra << 12)
+	if sig == _last_revive_sig:
+		return false
+	_last_revive_sig = sig
 	revive_pips.clear()
 	if MetaProgression != null:
-		var def_max := MetaProgression.defiance_charges_max()
-		var def_rem := MetaProgression.defiance_remaining()
 		for i in def_max:
 			revive_pips.append({
 				"kind": "defiance",
 				"available": i < def_rem,
 				"icon_id": "mirror_defiance",
 			})
-		if MetaProgression.mirror_rank("stubborn_ember") > 0:
+		if stubborn_on:
 			revive_pips.append({
 				"kind": "stubborn_ember",
-				"available": not MetaProgression.stubborn_ember_used_in_room,
+				"available": not stubborn_used,
 				"icon_id": "mirror_stubborn_ember",
 			})
-		if MetaProgression.equipped_keepsake == "anchor_watch" \
-				and MetaProgression.is_keepsake_unlocked("anchor_watch"):
+		if anchor_on:
 			revive_pips.append({
 				"kind": "anchor_watch",
-				"available": not MetaProgression.anchor_watch_used,
+				"available": not anchor_used,
 				"icon_id": "mirror_defiance",
 			})
-	if player != null and player.boons != null and player.boons.rift != null:
-		var extra := maxi(0, player.boons.rift.extra_defiance_charges)
-		for _j in extra:
-			revive_pips.append({
-				"kind": "rift_defiance",
-				"available": true,
-				"icon_id": "mirror_defiance",
-			})
+	for _j in extra:
+		revive_pips.append({
+			"kind": "rift_defiance",
+			"available": true,
+			"icon_id": "mirror_defiance",
+		})
 	revive_max_count = revive_pips.size()
 	var rem := 0
 	for pip in revive_pips:
 		if bool(pip["available"]):
 			rem += 1
 	revive_remaining_count = rem
+	return true
 
 
 func _load_icons() -> void:
@@ -398,7 +463,8 @@ func _sync_visuals() -> void:
 
 func _draw() -> void:
 	_load_icons()
-	_sync_visuals()
+	if not is_instance_valid(_hp_groove):
+		_sync_visuals()
 	var m := _layout_metrics()
 	var hp_rect: Rect2 = m["hp_rect"]
 	var pulse := _tier_pulse()
@@ -473,7 +539,10 @@ func _draw() -> void:
 		-1.0,
 		true
 	)
-	var hp_text_w := mono_hp.get_string_size(hp_text, HORIZONTAL_ALIGNMENT_LEFT, -1, hp_font_px).x
+	if hp_text != _cached_hp_text:
+		_cached_hp_text = hp_text
+		_cached_hp_text_w = mono_hp.get_string_size(hp_text, HORIZONTAL_ALIGNMENT_LEFT, -1, hp_font_px).x
+	var hp_text_w := _cached_hp_text_w
 
 	# 3D dash_wing icon + intuitive dash charge count ("2 / 2") right next to HP
 	if dash_max_charges > 0:
@@ -508,7 +577,10 @@ func _draw() -> void:
 			true
 		)
 		if dash_charges < dash_max_charges:
-			var dash_w := mono_hp.get_string_size(dash_text, HORIZONTAL_ALIGNMENT_LEFT, -1, dash_font_px).x
+			if dash_text != _cached_dash_text:
+				_cached_dash_text = dash_text
+				_cached_dash_text_w = mono_hp.get_string_size(dash_text, HORIZONTAL_ALIGNMENT_LEFT, -1, dash_font_px).x
+			var dash_w := _cached_dash_text_w
 			var bar_rect := Rect2(dash_text_x, hp_rect.end.y + 3.0, maxf(dash_w, 34.0), 3.0)
 			draw_rect(bar_rect.grow(0.8), BAR_FRAME_OUTER, true)
 			var fill_w := bar_rect.size.x * clampf(dash_recharge_fraction, 0.0, 1.0)

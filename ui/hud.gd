@@ -71,6 +71,18 @@ var _strike_text_left := 0.0
 var last_strike_shake := 0.0
 ## The reinforcement warning is one per zone.
 var _reinforcement_banner_shown := false
+var _back_buffer_copy: BackBufferCopy
+var _last_xhair_gap := -1.0
+var _last_xhair_show_lines := true
+var _last_xhair_focused := false
+var _last_xhair_overheated := false
+var _last_xhair_overheat_frac := -1.0
+var _last_xhair_thermal_warn := -1.0
+var _last_xhair_spin_charge := -1.0
+var _last_xhair_spin_ready := false
+var _xhair_drawn_once := false
+var _last_feedback_text := ""
+var _last_feedback_color := Color.TRANSPARENT
 
 @onready var _crosshair: Crosshair = $Crosshair
 @onready var _hitmarker: Label = $Hitmarker
@@ -99,7 +111,7 @@ var _reinforcement_banner_shown := false
 
 
 func _ready() -> void:
-	CrystalStyle.ensure_back_buffer_copy(self, 0)
+	_back_buffer_copy = CrystalStyle.ensure_back_buffer_copy(self, 0, false)
 	_player = get_tree().get_first_node_in_group("player") as Player
 	_base_sensitivity = _player.mouse_sensitivity
 	settings = GameSettings.new()
@@ -193,7 +205,25 @@ func _process(delta: float) -> void:
 	_crosshair.show_lines = not _player.is_aiming()
 	_crosshair.focused = _player.is_aiming()
 	_crosshair.sync_weapon_thermal(_player.weapon)
-	_crosshair.queue_redraw()
+	if not _xhair_drawn_once \
+			or absf(_crosshair.gap - _last_xhair_gap) > 0.05 \
+			or _crosshair.show_lines != _last_xhair_show_lines \
+			or _crosshair.focused != _last_xhair_focused \
+			or _crosshair.overheated != _last_xhair_overheated \
+			or absf(_crosshair.overheat_fraction - _last_xhair_overheat_frac) > 0.004 \
+			or absf(_crosshair.thermal_warning - _last_xhair_thermal_warn) > 0.004 \
+			or absf(_crosshair.spin_charge - _last_xhair_spin_charge) > 0.004 \
+			or _crosshair.spin_ready != _last_xhair_spin_ready:
+		_xhair_drawn_once = true
+		_last_xhair_gap = _crosshair.gap
+		_last_xhair_show_lines = _crosshair.show_lines
+		_last_xhair_focused = _crosshair.focused
+		_last_xhair_overheated = _crosshair.overheated
+		_last_xhair_overheat_frac = _crosshair.overheat_fraction
+		_last_xhair_thermal_warn = _crosshair.thermal_warning
+		_last_xhair_spin_charge = _crosshair.spin_charge
+		_last_xhair_spin_ready = _crosshair.spin_ready
+		_crosshair.queue_redraw()
 	_minimap.visible = not _player.health.is_dead() \
 		and _director.phase != ZoneDirector.Phase.BUFF_SELECT
 	mind_dust_badge.visible = _minimap.visible
@@ -201,6 +231,9 @@ func _process(delta: float) -> void:
 	_ability_bar.sync_visibility()
 	_banner.set_hidden(_player.health.is_dead() \
 		or _director.phase == ZoneDirector.Phase.BUFF_SELECT)
+	var needs_bbc := (is_instance_valid(_boss_health) and _boss_health.visible) \
+		or (is_instance_valid(_pause_menu) and _pause_menu.visible)
+	CrystalStyle.set_back_buffer_copy_enabled(_back_buffer_copy, needs_bbc)
 
 
 ## Pushes the settings into the crosshair and the player's mouse look. The
@@ -380,10 +413,18 @@ func _place_buffs() -> void:
 
 func _refresh_combat_feedback() -> void:
 	var traits := _player.combat_traits
-	_combat_feedback.visible = traits.feedback_remaining > 0.0 and not traits.feedback.is_empty()
-	_combat_feedback.text = traits.feedback
-	_combat_feedback.add_theme_color_override("font_color",
-		PlayerShield.ACCENT if traits.feedback.contains("护盾") else Color("73f1ff"))
+	var vis := traits.feedback_remaining > 0.0 and not traits.feedback.is_empty()
+	if _combat_feedback.visible != vis:
+		_combat_feedback.visible = vis
+	if not vis:
+		return
+	if traits.feedback != _last_feedback_text:
+		_last_feedback_text = traits.feedback
+		_combat_feedback.text = traits.feedback
+	var fb_col := PlayerShield.ACCENT if traits.feedback.contains("护盾") else Color("73f1ff")
+	if fb_col != _last_feedback_color:
+		_last_feedback_color = fb_col
+		_combat_feedback.add_theme_color_override("font_color", fb_col)
 	_combat_feedback.modulate.a = clampf(traits.feedback_remaining / 0.25, 0.0, 1.0)
 
 
@@ -429,6 +470,7 @@ func _refresh_rift_strip() -> void:
 			"pad_right": 14.0,
 			"pad_top": 5.0,
 			"pad_bottom": 5.0,
+			"no_refract": true,
 		})
 		var lbl := CrystalStyle.make_etched_label(RiftManager.format_curse_hud_line(entry), 13, Color("d8cce8"), 700)
 		pill.add_child(lbl)

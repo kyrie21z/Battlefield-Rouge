@@ -90,7 +90,9 @@ void fragment() {
 
 	vec3 v_world = normalize(CAMERA_POSITION_WORLD - v_world_pos);
 	float cam_dist = distance(CAMERA_POSITION_WORLD, v_world_pos);
-	float detail_fade = 1.0 - smoothstep(28.0, 78.0, cam_dist);
+	float pom_fade = 1.0 - smoothstep(14.0, 21.0, cam_dist);
+	float near_detail = 1.0 - smoothstep(18.0, 28.0, cam_dist);
+	float detail_fade = 1.0 - smoothstep(22.0, 52.0, cam_dist);
 
 	// Analytic world-space box-face bevels & carved architectural reveal frames
 	vec3 dpdx = dFdx(v_world_pos);
@@ -139,14 +141,13 @@ void fragment() {
 		}
 	}
 
-	// 5-step Parallax Occlusion Mapping for masonry seams & micro-relief depth
+	// 5-step Parallax Occlusion Mapping gated to near camera distance (<= 21m)
 	vec2 tile_size = is_floor ? vec2(2.8, 2.8) : vec2(2.35, 1.18);
-	vec2 v_tan = vec2(dot(v_world, t_axis), dot(v_world, b_axis));
-	float v_dot_n = max(abs(dot(v_world, nw)), 0.25);
-	vec2 pom_dir = (v_tan / v_dot_n) * (is_floor ? 0.048 : 0.038) * detail_fade;
-
 	vec2 p_pom = p2;
-	if (detail_fade > 0.05) {
+	if (pom_fade > 0.01) {
+		vec2 v_tan = vec2(dot(v_world, t_axis), dot(v_world, b_axis));
+		float v_dot_n = max(abs(dot(v_world, nw)), 0.25);
+		vec2 pom_dir = (v_tan / v_dot_n) * (is_floor ? 0.048 : 0.038) * pom_fade;
 		float layer_step = 0.20;
 		float cur_depth = 0.0;
 		vec2 d_uv = pom_dir * layer_step;
@@ -163,17 +164,21 @@ void fragment() {
 		p_pom = cur_p;
 	}
 
-	// Sample 512px seamless multi-frequency PBR mineral maps
+	// Sample 512px seamless mineral maps; skip micro detail fetches beyond near range
 	vec2 uv_fine = p_pom * 0.32;
-	vec2 uv_micro = p_pom * 1.15;
 	vec3 n_map1 = texture(micro_normal_tex, uv_fine).rgb * 2.0 - 1.0;
-	vec3 n_map2 = texture(micro_normal_tex, uv_micro).rgb * 2.0 - 1.0;
-	vec2 micro_n_xy = (n_map1.xy * 0.65 + n_map2.xy * 0.45) * (is_floor ? 0.42 : 0.56);
-
+	vec2 micro_n_raw = n_map1.xy * 0.65;
 	float h_fine = texture(micro_height_tex, uv_fine).r;
-	float h_micro = texture(micro_height_tex, uv_micro).r;
 	float vein_val = texture(mineral_vein_tex, p_pom * 0.14).r;
-	float micro_grain = (h_micro - 0.5) * 0.06;
+	float micro_grain = 0.0;
+	if (pom_fade > 0.01) {
+		vec2 uv_micro = p_pom * 1.15;
+		vec3 n_map2 = texture(micro_normal_tex, uv_micro).rgb * 2.0 - 1.0;
+		float h_micro = texture(micro_height_tex, uv_micro).r;
+		micro_n_raw += n_map2.xy * (0.45 * pom_fade);
+		micro_grain = (h_micro - 0.5) * (0.06 * pom_fade);
+	}
+	vec2 micro_n_xy = micro_n_raw * (is_floor ? 0.42 : 0.56);
 
 	// Architectural slabs & recessed mortar joints
 	vec2 tc = p_pom / tile_size;
@@ -199,7 +204,7 @@ void fragment() {
 	float fissure = 0.0;
 	float crack_hf = 1.0;
 
-	if (crack_density > 0.01) {
+	if (crack_density > 0.01 && near_detail > 0.01) {
 		vec2 local_m = f * tile_size;
 		float r0 = hash21(cell + vec2(11.3, 4.7));
 		float r1 = hash21(cell + vec2(27.9, 13.1));
@@ -249,16 +254,19 @@ void fragment() {
 		float aa_c = max(fwidth(min_d), 0.002);
 		float w_core = mix(0.0022, 0.0085, tip_taper);
 		crack_core = 1.0 - smoothstep(w_core * 0.35, w_core + aa_c, min_d);
-		fissure = clamp(max(crack_core, branch_crack * 0.82), 0.0, 1.0);
-		crack_hf = smoothstep(0.0, 0.022, min_d);
+		fissure = clamp(max(crack_core, branch_crack * 0.82), 0.0, 1.0) * near_detail;
+		crack_hf = mix(1.0, smoothstep(0.0, 0.022, min_d), near_detail);
 	}
 
-	// View-dependent micro-crystal mineral flecks
-	vec2 fleck_cell = floor(p_pom * 36.0);
-	float fleck_seed = hash21(fleck_cell);
-	vec3 fleck_n = normalize(nw + (vec3(hash21(fleck_cell + 1.7), hash21(fleck_cell + 9.3), hash21(fleck_cell + 5.1)) - 0.5) * 0.9);
-	float sparkle_spec = pow(max(dot(reflect(-v_world, fleck_n), normalize(sun_direction)), 0.0), 42.0);
-	float sparkle = step(0.86, fleck_seed) * sparkle_spec * detail_fade;
+	// View-dependent micro-crystal mineral flecks (near range only)
+	float sparkle = 0.0;
+	if (pom_fade > 0.01) {
+		vec2 fleck_cell = floor(p_pom * 36.0);
+		float fleck_seed = hash21(fleck_cell);
+		vec3 fleck_n = normalize(nw + (vec3(hash21(fleck_cell + 1.7), hash21(fleck_cell + 9.3), hash21(fleck_cell + 5.1)) - 0.5) * 0.9);
+		float sparkle_spec = pow(max(dot(reflect(-v_world, fleck_n), normalize(sun_direction)), 0.0), 42.0);
+		sparkle = step(0.86, fleck_seed) * sparkle_spec * pom_fade;
+	}
 
 	// Architectural floor obsidian runners & geometric arena brass inlays
 	float court_obsidian = 0.0;

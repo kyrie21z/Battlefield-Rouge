@@ -273,7 +273,7 @@ static func configure_environment(env: Environment, cfg: Dictionary) -> void:
 	env.ssao_power = 1.32
 	env.ssao_detail = 0.85
 	env.ssao_light_affect = 0.20
-	env.ssil_enabled = true
+	env.ssil_enabled = cfg.get("ssil_enabled", false)
 	env.ssil_radius = 4.6
 	env.ssil_intensity = 0.90
 	env.ssr_enabled = cfg.get("ssr_enabled", false)
@@ -297,7 +297,7 @@ static func configure_environment(env: Environment, cfg: Dictionary) -> void:
 		env.volumetric_fog_emission = cfg["volumetric_fog_emission"]
 		env.volumetric_fog_emission_energy = cfg.get("volumetric_fog_emission_energy", 0.14)
 	env.volumetric_fog_anisotropy = cfg.get("volumetric_fog_anisotropy", 0.70)
-	env.volumetric_fog_length = cfg.get("volumetric_fog_length", 105.0)
+	env.volumetric_fog_length = cfg.get("volumetric_fog_length", 64.0)
 	env.adjustment_enabled = true
 	env.adjustment_contrast = cfg.get("adjustment_contrast", 1.10)
 	env.adjustment_saturation = cfg.get("adjustment_saturation", 1.04)

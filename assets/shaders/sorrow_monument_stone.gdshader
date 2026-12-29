@@ -130,7 +130,9 @@ void fragment() {
 
 	vec3 v_world = normalize(CAMERA_POSITION_WORLD - v_world_pos);
 	float cam_dist = distance(CAMERA_POSITION_WORLD, v_world_pos);
-	float detail_fade = 1.0 - smoothstep(32.0, 92.0, cam_dist);
+	float pom_fade = 1.0 - smoothstep(14.0, 22.0, cam_dist);
+	float near_detail = 1.0 - smoothstep(18.0, 28.0, cam_dist);
+	float detail_fade = 1.0 - smoothstep(24.0, 56.0, cam_dist);
 
 	// Analytic world-space box-face bevels & carved architectural reveal frames
 	vec3 dpdx = dFdx(v_world_pos);
@@ -179,14 +181,13 @@ void fragment() {
 		}
 	}
 
-	// 5-step Parallax Occlusion Mapping for masonry seams & chiseled depth
+	// 5-step Parallax Occlusion Mapping gated to near camera distance (<= 22m)
 	vec2 tile_size = is_floor ? vec2(2.6, 2.6) : vec2(2.30, 1.15);
-	vec2 v_tan = vec2(dot(v_world, t_axis), dot(v_world, b_axis));
-	float v_dot_n = max(abs(dot(v_world, nw)), 0.25);
-	vec2 pom_dir = (v_tan / v_dot_n) * (is_floor ? 0.048 : 0.040) * detail_fade;
-
 	vec2 p_pom = p2;
-	if (detail_fade > 0.05) {
+	if (pom_fade > 0.01) {
+		vec2 v_tan = vec2(dot(v_world, t_axis), dot(v_world, b_axis));
+		float v_dot_n = max(abs(dot(v_world, nw)), 0.25);
+		vec2 pom_dir = (v_tan / v_dot_n) * (is_floor ? 0.048 : 0.040) * pom_fade;
 		float layer_step = 0.20;
 		float cur_depth = 0.0;
 		vec2 d_uv = pom_dir * layer_step;
@@ -203,17 +204,21 @@ void fragment() {
 		p_pom = cur_p;
 	}
 
-	// Sample 512px seamless multi-frequency PBR mineral maps
+	// Sample 512px seamless mineral maps; skip micro detail fetches beyond near range
 	vec2 uv_fine = p_pom * 0.34;
-	vec2 uv_micro = p_pom * 1.20;
 	vec3 n_map1 = texture(micro_normal_tex, uv_fine).rgb * 2.0 - 1.0;
-	vec3 n_map2 = texture(micro_normal_tex, uv_micro).rgb * 2.0 - 1.0;
-	vec2 micro_n_xy = (n_map1.xy * 0.68 + n_map2.xy * 0.48) * (is_floor ? 0.44 : 0.60);
-
+	vec2 micro_n_raw = n_map1.xy * 0.68;
 	float h_fine = texture(micro_height_tex, uv_fine).r;
-	float h_micro = texture(micro_height_tex, uv_micro).r;
 	float vein_val = texture(mineral_vein_tex, p_pom * 0.14).r;
-	float micro_grain = (h_micro - 0.5) * 0.065;
+	float micro_grain = 0.0;
+	if (pom_fade > 0.01) {
+		vec2 uv_micro = p_pom * 1.20;
+		vec3 n_map2 = texture(micro_normal_tex, uv_micro).rgb * 2.0 - 1.0;
+		float h_micro = texture(micro_height_tex, uv_micro).r;
+		micro_n_raw += n_map2.xy * (0.48 * pom_fade);
+		micro_grain = (h_micro - 0.5) * (0.065 * pom_fade);
+	}
+	vec2 micro_n_xy = micro_n_raw * (is_floor ? 0.44 : 0.60);
 
 	// Architectural slabs & recessed mortar joints
 	vec2 tc = p_pom / tile_size;
@@ -239,7 +244,7 @@ void fragment() {
 	float fissure = 0.0;
 	float crack_hf = 1.0;
 
-	if (crack_density > 0.01) {
+	if (crack_density > 0.01 && near_detail > 0.01) {
 		vec2 local_m = f * tile_size;
 		float r0 = hash21(cell + vec2(11.3, 4.7));
 		float r1 = hash21(cell + vec2(27.9, 13.1));
@@ -289,16 +294,19 @@ void fragment() {
 		float aa_c = max(fwidth(min_d), 0.002);
 		float w_core = mix(0.0022, 0.0085, tip_taper);
 		crack_core = 1.0 - smoothstep(w_core * 0.35, w_core + aa_c, min_d);
-		fissure = clamp(max(crack_core, branch_crack * 0.82), 0.0, 1.0);
-		crack_hf = smoothstep(0.0, 0.022, min_d);
+		fissure = clamp(max(crack_core, branch_crack * 0.82), 0.0, 1.0) * near_detail;
+		crack_hf = mix(1.0, smoothstep(0.0, 0.022, min_d), near_detail);
 	}
 
-	// View-dependent micro-crystal mineral flecks
-	vec2 fleck_cell = floor(p_pom * 36.0);
-	float fleck_seed = hash21(fleck_cell);
-	vec3 fleck_n = normalize(nw + (vec3(hash21(fleck_cell + 1.7), hash21(fleck_cell + 9.3), hash21(fleck_cell + 5.1)) - 0.5) * 0.9);
-	float sparkle_spec = pow(max(dot(reflect(-v_world, fleck_n), normalize(sun_direction)), 0.0), 42.0);
-	float sparkle = step(0.87, fleck_seed) * sparkle_spec * detail_fade;
+	// View-dependent micro-crystal mineral flecks (near range only)
+	float sparkle = 0.0;
+	if (pom_fade > 0.01) {
+		vec2 fleck_cell = floor(p_pom * 36.0);
+		float fleck_seed = hash21(fleck_cell);
+		vec3 fleck_n = normalize(nw + (vec3(hash21(fleck_cell + 1.7), hash21(fleck_cell + 9.3), hash21(fleck_cell + 5.1)) - 0.5) * 0.9);
+		float sparkle_spec = pow(max(dot(reflect(-v_world, fleck_n), normalize(sun_direction)), 0.0), 42.0);
+		sparkle = step(0.87, fleck_seed) * sparkle_spec * pom_fade;
+	}
 
 	// Architectural floor obsidian runners & geometric arena metal inlays
 	float court_obsidian = 0.0;
@@ -333,28 +341,42 @@ void fragment() {
 
 	// === Physical Tidal Waterline Wetness & Vertical Rain-Erosion Runoff ===
 	float h_above_water = v_world_pos.y - water_level;
-	float wave_lap = (vnoise(v_world_pos.xz * 1.15 + vec2(0.0, v_world_pos.y * 0.5)) - 0.5) * 0.22
-		+ (h_fine - 0.5) * 0.14;
-	float tidal_soak = (1.0 - smoothstep(-0.08, wet_band_height, h_above_water + wave_lap)) * wetness;
-	float meniscus = exp(-pow((h_above_water + wave_lap * 0.40) * 5.2, 2.0)) * wetness;
+	float tidal_soak = 0.0;
+	float meniscus = 0.0;
+	if (wetness > 0.01) {
+		if (h_above_water <= -0.40) {
+			tidal_soak = wetness;
+		} else if (h_above_water < wet_band_height + 0.35) {
+			float wave_lap = (vnoise(v_world_pos.xz * 1.15 + vec2(0.0, v_world_pos.y * 0.5)) - 0.5) * 0.22
+				+ (h_fine - 0.5) * 0.14;
+			tidal_soak = (1.0 - smoothstep(-0.08, wet_band_height, h_above_water + wave_lap)) * wetness;
+			meniscus = exp(-pow((h_above_water + wave_lap * 0.40) * 5.2, 2.0)) * wetness;
+		}
+	}
 
-	// Vertical rain-runoff streaks on vertical/steep faces (confined below 5.5m, subtle damp matte patina)
+	// Vertical rain-runoff streaks on vertical/steep faces (confined below 5.8m, skip noise outside band)
 	float vert_face = 1.0 - smoothstep(0.55, 0.90, abs_n.y);
 	float not_underside = smoothstep(-0.35, 0.05, nw.y);
-	vec2 streak_coord = vec2((abs_n.x > abs_n.z ? v_world_pos.z : v_world_pos.x), v_world_pos.y);
-	float s1 = vnoise(vec2(streak_coord.x * 3.8, streak_coord.y * 0.28));
-	float s2 = vnoise(vec2(streak_coord.x * 11.5 + 7.1, streak_coord.y * 0.55));
-	float runoff_raw = smoothstep(0.52, 0.86, s1 * 0.65 + s2 * 0.35);
 	float runoff_height = smoothstep(5.8, 0.35, h_above_water) * smoothstep(-0.08, 0.25, h_above_water);
-	float rain_streak = runoff_raw * runoff_height * vert_face * not_underside * rain_streak_strength * wetness;
+	float runoff_mask = runoff_height * vert_face * not_underside * rain_streak_strength * wetness;
+	float rain_streak = 0.0;
+	if (runoff_mask > 0.005) {
+		vec2 streak_coord = vec2((abs_n.x > abs_n.z ? v_world_pos.z : v_world_pos.x), v_world_pos.y);
+		float s1 = vnoise(vec2(streak_coord.x * 3.8, streak_coord.y * 0.28));
+		float s2 = vnoise(vec2(streak_coord.x * 11.5 + 7.1, streak_coord.y * 0.55));
+		float runoff_raw = smoothstep(0.52, 0.86, s1 * 0.65 + s2 * 0.35);
+		rain_streak = runoff_raw * runoff_mask;
+	}
 	// Horizontal top surfaces collect only mild damp darkening (keep matte stone character)
 	float top_damp = smoothstep(0.72, 0.94, nw.y) * smoothstep(0.48, 0.84, h_fine) * 0.18 * wetness;
 
-	float total_wet = clamp(max(tidal_soak, max(rain_streak * 0.45, top_damp)), 0.0, 1.0);
-
-	// Subtle, fine-grain shallow-water caustic shimmer strictly hugging the meniscus
+	// Subtle, fine-grain shallow-water caustic shimmer strictly hugging the meniscus & near distance
 	float caustic_band = smoothstep(-0.32, 0.01, h_above_water) * (1.0 - smoothstep(0.03, 0.36, h_above_water));
-	float caustic_pat = eval_caustic(v_world_pos.xz + vec2(v_world_pos.y * 0.45), TIME) * caustic_band * wetness * caustic_strength;
+	float caustic_pat = 0.0;
+	if (caustic_band > 0.005 && wetness > 0.01 && caustic_strength > 0.005 && cam_dist < 30.0) {
+		float caustic_dist_fade = 1.0 - smoothstep(20.0, 30.0, cam_dist);
+		caustic_pat = eval_caustic(v_world_pos.xz + vec2(v_world_pos.y * 0.45), TIME) * caustic_band * wetness * caustic_strength * caustic_dist_fade;
+	}
 
 	vec3 albedo;
 	float roughness;

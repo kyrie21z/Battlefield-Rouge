@@ -22,6 +22,7 @@ uniform vec4 whirlpools[3];
 uniform float whirlpool_lifetime = 15.0;
 uniform float whirlpool_depth = 0.60;
 varying vec3 water_pos;
+varying vec3 world_pos;
 
 // Derivative of a damped concentric wave packet; normals bend the actual
 // reflected image, rather than painting a bright decal on a flat mirror.
@@ -78,6 +79,7 @@ void vertex() {
 		}
 	}
 	water_pos = VERTEX;
+	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 }
 
 void fragment() {
@@ -87,12 +89,23 @@ void fragment() {
 		waves += ring(water_pos.xz - ripples[i].xy, clock - ripples[i].z, ripples[i].w, 2.1, 2.4);
 	}
 	if (rain_enabled) {
-		vec2 cell = floor(water_pos.xz / RAIN_CELL + rain_grid * 0.5);
-		for (int x = -1; x <= 1; x++) {
-			for (int z = -1; z <= 1; z++) {
-				vec2 near_cell = cell + vec2(float(x), float(z));
-				if (all(greaterThanEqual(near_cell, vec2(0.0))) && all(lessThan(near_cell, rain_grid))) {
-					waves += ring(water_pos.xz - rain_point(near_cell), rain_phase(near_cell, clock) - RAIN_FALL, rain_strength, 0.65, RAIN_RING);
+		float cam_dist = distance(CAMERA_POSITION_WORLD, world_pos);
+		float rain_fade = 1.0 - smoothstep(16.0, 26.0, cam_dist);
+		if (rain_fade > 0.01) {
+			float eff_rain = rain_strength * rain_fade;
+			vec2 cell = floor(water_pos.xz / RAIN_CELL + rain_grid * 0.5);
+			for (int x = -1; x <= 1; x++) {
+				for (int z = -1; z <= 1; z++) {
+					vec2 near_cell = cell + vec2(float(x), float(z));
+					if (all(greaterThanEqual(near_cell, vec2(0.0))) && all(lessThan(near_cell, rain_grid))) {
+						float age = rain_phase(near_cell, clock) - RAIN_FALL;
+						if (age >= 0.0 && age < RAIN_RING) {
+							vec2 off = water_pos.xz - rain_point(near_cell);
+							if (dot(off, off) < 2.1) {
+								waves += ring(off, age, eff_rain, 0.65, RAIN_RING);
+							}
+						}
+					}
 				}
 			}
 		}

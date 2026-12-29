@@ -39,7 +39,8 @@ func _flat_surface(title: String, bounds: Vector4, top: float, parent: Node3D, m
 	floor_mesh.set_meta("surface_top",top)
 	if mass:
 		# Structural faces stay below the only visible top face.
-		_box(center-Vector3(0,1.0,0),Vector3(dimensions.x,1.6,dimensions.z),"base",parent)
+		var under := _box(center-Vector3(0,1.0,0),Vector3(dimensions.x,1.6,dimensions.z),"base",parent)
+		under.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return floor_mesh
 
 func _inclined_box(title: String, a: Vector3, b: Vector3, width: float, thickness: float, material: String, parent: Node3D, solid: bool) -> MeshInstance3D:
@@ -117,7 +118,8 @@ func _room_floor() -> void:
 		_parapet(Vector3(side*19.7,0,0),Vector3(0.6,0,48),g)
 		_parapet(Vector3(0,0,side*23.7),Vector3(40,0,0.6),g)
 		for z in [-18.0,0.0,18.0]:
-			_box(Vector3(side*18,-6,z),Vector3(1.5,11,2),"dark",g)
+			var pier := _box(Vector3(side*18,-6,z),Vector3(1.5,11,2),"dark",g)
+			pier.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 func _room_arcade() -> void:
 	var g := _room_group("Arcade")
@@ -173,6 +175,7 @@ func _room_arcade() -> void:
 		for i in range(3):
 			var slab := _box(Vector3(side*(43+i*2),8+i*2.2,-43),Vector3(2.5,0.9,6),"chalk",g)
 			slab.rotation_degrees.z = side*(9-i*3)
+	_batch_static_meshes(g, GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, _floater_keep_map())
 
 func _cover(at: Vector3, size: Vector3, material: String, title: String) -> void:
 	var g := room_geometry.get_node("Covers") as Node3D
@@ -182,7 +185,8 @@ func _cover(at: Vector3, size: Vector3, material: String, title: String) -> void
 	piece.set_meta("cover_role","partial" if size.y<1.7 else "full")
 	piece.set_meta("cover_height",size.y)
 	_cover_markers(at,size)
-	_box(at+Vector3(0,size.y*0.5+0.035,0),Vector3(size.x+0.12,0.07,size.z+0.12),"ivory",g)
+	var cap := _box(at+Vector3(0,size.y*0.5+0.035,0),Vector3(size.x+0.12,0.07,size.z+0.12),"ivory",g)
+	cap.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 func _room_covers() -> void:
 	_room_group("Covers")
@@ -226,6 +230,7 @@ func _room_quiet_court() -> void:
 		light.light_energy = 3.8
 		light.omni_range = 10
 		g.add_child(light)
+	_batch_static_meshes(g, GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, _floater_keep_map())
 
 func _room_horizon() -> void:
 	var g := _group("HorizonPrecincts")
@@ -251,3 +256,4 @@ func _room_horizon() -> void:
 	for side in [-1.0,1.0]:
 		_box(Vector3(side*24,24,-310),Vector3(5,48,6),"chalk",g)
 	_box(Vector3(0,49,-310),Vector3(52,3,6),"ivory",g)
+	_batch_static_meshes(g, GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)

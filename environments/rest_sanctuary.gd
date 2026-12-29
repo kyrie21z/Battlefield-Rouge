@@ -156,6 +156,7 @@ func _ensure_rift_sanctuary() -> void:
 	floor_slab.mesh = disc
 	floor_slab.position = Vector3(0.0, 0.05, 0.0)
 	floor_slab.material_override = basalt_mat
+	floor_slab.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	node.add_child(floor_slab)
 
 	var inlay_disc := MeshInstance3D.new()
@@ -168,6 +169,7 @@ func _ensure_rift_sanctuary() -> void:
 	inlay_disc.mesh = inlay
 	inlay_disc.position = Vector3(0.0, 0.058, 0.0)
 	inlay_disc.material_override = crystal_mat
+	inlay_disc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	node.add_child(inlay_disc)
 
 	# 8 crisp brushed-metal octagonal edge hairlines.
@@ -180,6 +182,7 @@ func _ensure_rift_sanctuary() -> void:
 		bar.position = Vector3(cos(ang) * 3.58, 0.125, sin(ang) * 3.58)
 		bar.rotation.y = -ang
 		bar.material_override = metal_mat
+		bar.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		node.add_child(bar)
 
 	# Faceted obsidian crystal monolith clusters framing the quiet transition chamber.
@@ -204,6 +207,7 @@ func _ensure_rift_sanctuary() -> void:
 		flank.material_override = crystal_mat
 		flank.position = Vector3(0.55 if i % 2 == 0 else -0.55, 0.0, 0.22)
 		flank.rotation = Vector3(deg_to_rad(20.0), 0.7, deg_to_rad(-18.0 if i % 2 == 0 else 18.0))
+		flank.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		cluster.add_child(flank)
 
 	var env := get_node_or_null("WorldEnvironment") as WorldEnvironment
@@ -259,6 +263,7 @@ func _ensure_shop_gallery() -> void:
 	slab.mesh = slab_mesh
 	slab.position = Vector3(0.0, 0.015, -0.5)
 	slab.material_override = runner_mat
+	slab.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	gallery.add_child(slab)
 
 	for side_z in [-2.72, 1.72]:
@@ -268,6 +273,7 @@ func _ensure_shop_gallery() -> void:
 		bar.mesh = bar_mesh
 		bar.position = Vector3(0.0, 0.02, side_z)
 		bar.material_override = trim_mat
+		bar.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		gallery.add_child(bar)
 
 	var header := Label3D.new()
@@ -394,7 +400,7 @@ func _build_walls() -> void:
 		for side in [-1.0, 1.0]:
 			var center := Vector3(side * 7.0, 2.5, end * 15.0)
 			_solid("EndWall%d_%d" % [int(end), int(side)], center, Vector3(8.0, 5.0, 0.45), _stone, false)
-		_visual("EndLintel%d" % int(end), Vector3(0, 4.3, end * 15.0), Vector3(6.4, 0.9, 0.5), _stone)
+		_visual("EndLintel%d" % int(end), Vector3(0, 4.3, end * 15.0), Vector3(6.4, 0.9, 0.5), _stone, null, true)
 
 
 func _build_colonnade() -> void:
@@ -409,8 +415,8 @@ func _build_colonnade() -> void:
 
 func _build_ceiling() -> void:
 	for z in [10.5, 5.0, -0.5, -6.0, -11.5]:
-		_visual("Beam%s" % z, Vector3(0, 5.2, z), Vector3(20.4, 0.38, 0.55), _stone)
-	_visual("SpineBeam", Vector3(0, 5.5, 0), Vector3(0.5, 0.32, 27.0), _stone)
+		_visual("Beam%s" % z, Vector3(0, 5.2, z), Vector3(20.4, 0.38, 0.55), _stone, null, true)
+	_visual("SpineBeam", Vector3(0, 5.5, 0), Vector3(0.5, 0.32, 27.0), _stone, null, true)
 	for end in [1.0, -1.0]:
 		_visual("ArchBand%d" % int(end), Vector3(0, 4.92, end * 11.6), Vector3(20.4, 0.26, 0.42), _stone)
 
@@ -578,6 +584,7 @@ func _build_altar() -> void:
 	lower.mesh = lower_mesh
 	lower.position.y = 0.08
 	lower.material_override = _stone
+	lower.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	altar.add_child(lower)
 
 	var middle := MeshInstance3D.new()
@@ -589,6 +596,7 @@ func _build_altar() -> void:
 	middle.mesh = middle_mesh
 	middle.position.y = 0.28
 	middle.material_override = _stone
+	middle.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	altar.add_child(middle)
 
 	var upper := MeshInstance3D.new()
@@ -786,7 +794,7 @@ func _solid(node_name: String, center: Vector3, size: Vector3, material: Materia
 
 
 ## Visual-only architecture: never joins the navigation group, never blocks a ray.
-func _visual(node_name: String, center: Vector3, size: Vector3, material: Material, parent: Node3D = null) -> MeshInstance3D:
+func _visual(node_name: String, center: Vector3, size: Vector3, material: Material, parent: Node3D = null, cast_shadow := false) -> MeshInstance3D:
 	var mesh := MeshInstance3D.new()
 	mesh.name = node_name
 	var box := BoxMesh.new()
@@ -794,6 +802,6 @@ func _visual(node_name: String, center: Vector3, size: Vector3, material: Materi
 	mesh.mesh = box
 	mesh.material_override = material
 	mesh.position = center
-	mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if cast_shadow else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	(parent if parent != null else self).add_child(mesh)
 	return mesh

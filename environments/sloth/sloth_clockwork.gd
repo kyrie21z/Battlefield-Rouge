@@ -305,21 +305,49 @@ func _bell(parent: Node3D, point: Vector3) -> void:
 	_mesh(parent, "Clapper", clapper, _iron, point + Vector3.DOWN * 1.08)
 
 
+const _CLOCKWORK_CLOUD_META_KEY := &"sloth_clockwork_cloud_noise_tex"
+static var _clockwork_cloud_ref: WeakRef
+
+
+static func _shared_clockwork_cloud_noise() -> Texture2D:
+	if DisplayServer.get_name() == "headless":
+		var stub: Texture2D = _clockwork_cloud_ref.get_ref() if _clockwork_cloud_ref != null else null
+		if stub == null:
+			stub = ImageTexture.create_from_image(Image.create(2, 2, false, Image.FORMAT_RGBA8))
+			_clockwork_cloud_ref = weakref(stub)
+		return stub
+	var main_loop := Engine.get_main_loop()
+	var cache_host: Node = null
+	if main_loop is SceneTree and (main_loop as SceneTree).root != null:
+		cache_host = (main_loop as SceneTree).root
+		if cache_host.has_meta(_CLOCKWORK_CLOUD_META_KEY):
+			var cached: Variant = cache_host.get_meta(_CLOCKWORK_CLOUD_META_KEY)
+			if cached is Texture2D:
+				return cached as Texture2D
+	var texture: NoiseTexture2D = _clockwork_cloud_ref.get_ref() if _clockwork_cloud_ref != null else null
+	if texture == null:
+		var noise := FastNoiseLite.new()
+		noise.seed = 9327
+		noise.frequency = 0.028
+		texture = NoiseTexture2D.new()
+		texture.width = 128
+		texture.height = 128
+		texture.seamless = true
+		texture.noise = noise
+		_clockwork_cloud_ref = weakref(texture)
+	if cache_host != null:
+		cache_host.set_meta(_CLOCKWORK_CLOUD_META_KEY, texture)
+	return texture
+
+
 func _build_clouds() -> void:
 	var plane := PlaneMesh.new()
 	plane.size = Vector2(2600, 2600)
-	var noise := FastNoiseLite.new()
-	noise.seed = 9327
-	noise.frequency = 0.028
-	var texture := NoiseTexture2D.new()
-	texture.width = 128
-	texture.height = 128
-	texture.seamless = true
-	texture.noise = noise
 	var mat := ShaderMaterial.new()
 	mat.shader = preload("res://environments/sloth/cloud_sea.gdshader")
-	mat.set_shader_parameter("cloud_noise", texture)
-	_mesh(self, "SeaOfClouds", plane, mat, Vector3(0, -24, 0))
+	mat.set_shader_parameter("cloud_noise", _shared_clockwork_cloud_noise())
+	var clouds := _mesh(self, "SeaOfClouds", plane, mat, Vector3(0, -24, 0))
+	clouds.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 
 func _process(delta: float) -> void:

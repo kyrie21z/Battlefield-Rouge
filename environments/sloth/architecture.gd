@@ -2,6 +2,8 @@ extends Node3D
 ## Runtime Sloth architecture. Built before the director's synchronous nav bake.
 ## Rendering uses a private fixed seed; it never consumes gameplay randomness.
 const STONE = preload("res://environments/sloth/stone.gdshader")
+const _CLOUD_NOISE_META_KEY := &"sloth_arch_cloud_noise_tex"
+static var _cloud_noise_ref: WeakRef
 var mats: Dictionary = {}
 var environment: Environment
 var halo: Node3D
@@ -104,7 +106,7 @@ func _ring(at: Vector3, radius: float, thickness: float, material: String, paren
 	var t := TorusMesh.new()
 	t.inner_radius = radius - thickness * 0.5
 	t.outer_radius = radius + thickness * 0.5
-	t.rings = 128
+	t.rings = 64
 	t.ring_segments = 8
 	var mi := _mesh(t,at,material,parent)
 	if thickness < 0.2:
@@ -131,6 +133,108 @@ func _lighting() -> void:
 	add_child(sun)
 	MonumentOptics.add_reflection_probe(self)
 
+static func _shared_cloud_noise() -> Texture2D:
+	if DisplayServer.get_name() == "headless":
+		var stub: Texture2D = _cloud_noise_ref.get_ref() if _cloud_noise_ref != null else null
+		if stub == null:
+			stub = ImageTexture.create_from_image(Image.create(2, 2, false, Image.FORMAT_RGBA8))
+			_cloud_noise_ref = weakref(stub)
+		return stub
+	var main_loop := Engine.get_main_loop()
+	var cache_host: Node = null
+	if main_loop is SceneTree and (main_loop as SceneTree).root != null:
+		cache_host = (main_loop as SceneTree).root
+		if cache_host.has_meta(_CLOUD_NOISE_META_KEY):
+			var cached: Variant = cache_host.get_meta(_CLOUD_NOISE_META_KEY)
+			if cached is Texture2D:
+				return cached as Texture2D
+	var texture: NoiseTexture2D = _cloud_noise_ref.get_ref() if _cloud_noise_ref != null else null
+	if texture == null:
+		var noise := FastNoiseLite.new()
+		noise.seed = 11042026
+		noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+		noise.frequency = 0.014
+		noise.fractal_octaves = 5
+		texture = NoiseTexture2D.new()
+		texture.width = 512
+		texture.height = 512
+		texture.seamless = true
+		texture.noise = noise
+		_cloud_noise_ref = weakref(texture)
+	if cache_host != null:
+		cache_host.set_meta(_CLOUD_NOISE_META_KEY, texture)
+	return texture
+
+func _floater_keep_map() -> Dictionary:
+	var keep: Dictionary = {}
+	for entry in floaters:
+		var node: Variant = entry.get("node")
+		if node is Node:
+			keep[node] = true
+			if node is GeometryInstance3D:
+				(node as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return keep
+
+func _collect_batchable_meshes(node: Node, rel_xform: Transform3D, keep_nodes: Dictionary, out: Array[Dictionary]) -> void:
+	for child in node.get_children():
+		if keep_nodes.has(child):
+			continue
+		if not (child is Node3D):
+			continue
+		var child_3d := child as Node3D
+		var next_xform := rel_xform * child_3d.transform
+		if child is MeshInstance3D:
+			var mi := child as MeshInstance3D
+			if mi.visible and mi.mesh != null and mi.material_override != null and mi.get_child_count() == 0:
+				out.append({"node": mi, "xform": next_xform})
+				continue
+		_collect_batchable_meshes(child_3d, next_xform, keep_nodes, out)
+
+func _batch_static_meshes(root: Node3D, shadow_mode: GeometryInstance3D.ShadowCastingSetting, keep_nodes: Dictionary = {}) -> void:
+	var items: Array[Dictionary] = []
+	_collect_batchable_meshes(root, Transform3D.IDENTITY, keep_nodes, items)
+	if items.is_empty():
+		return
+	var by_mat: Dictionary = {}
+	for item in items:
+		var mi: MeshInstance3D = item["node"]
+		var mat: Material = mi.material_override
+		if not by_mat.has(mat):
+			by_mat[mat] = []
+		(by_mat[mat] as Array).append(item)
+	var batch_idx := 0
+	for mat in by_mat.keys():
+		var group_items: Array = by_mat[mat]
+		if group_items.size() == 1:
+			var single_mi: MeshInstance3D = group_items[0]["node"]
+			single_mi.cast_shadow = shadow_mode
+			continue
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		for entry in group_items:
+			var mi: MeshInstance3D = entry["node"]
+			var xform: Transform3D = entry["xform"]
+			st.append_from(mi.mesh, 0, xform)
+		var merged := MeshInstance3D.new()
+		merged.name = "Batched_%d" % batch_idx
+		batch_idx += 1
+		merged.mesh = st.commit()
+		merged.material_override = mat
+		merged.cast_shadow = shadow_mode
+		root.add_child(merged)
+		for entry in group_items:
+			var old_mi: MeshInstance3D = entry["node"]
+			var parent := old_mi.get_parent()
+			if parent != null:
+				parent.remove_child(old_mi)
+			old_mi.queue_free()
+	for child in root.get_children():
+		if keep_nodes.has(child):
+			continue
+		if child.get_class() == "Node3D" and child.get_child_count() == 0:
+			root.remove_child(child)
+			child.queue_free()
+
 func _clouds() -> void:
 	var g := _group("CloudSea")
 	var p := PlaneMesh.new()
@@ -141,17 +245,7 @@ func _clouds() -> void:
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var mat := ShaderMaterial.new()
 	mat.shader = preload("res://environments/sloth/cloud_sea.gdshader")
-	var noise := FastNoiseLite.new()
-	noise.seed = 11042026
-	noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
-	noise.frequency = 0.014
-	noise.fractal_octaves = 5
-	var texture := NoiseTexture2D.new()
-	texture.width = 512
-	texture.height = 512
-	texture.seamless = true
-	texture.noise = noise
-	mat.set_shader_parameter("cloud_noise",texture)
+	mat.set_shader_parameter("cloud_noise", _shared_cloud_noise())
 	mi.material_override = mat
 	g.add_child(mi)
 
@@ -178,6 +272,8 @@ func _bridge() -> void:
 	_box(Vector3(0,22.5,98),Vector3(29,2.8,5),"ivory",g)
 	_box(Vector3(0,20.95,100.55),Vector3(24,0.09,0.12),"bronze",g)
 	_box(Vector3(0,0.1,113.5),Vector3(14,0.2,1),"dark",g,true)
+	paving.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_batch_static_meshes(g, GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, {paving: true})
 
 func _sanctuary_surround() -> void:
 	var g := _group("SanctuarySurround")
@@ -226,6 +322,7 @@ func _sanctuary_surround() -> void:
 		_box(Vector3(side*56.7,0.55,5),Vector3(0.6,1.1,24),"chalk",g,true)
 		for z in [-6.7,16.7]:
 			_box(Vector3(side*47,0.55,z),Vector3(20,1.1,0.6),"chalk",g,true)
+	_batch_static_meshes(g, GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, _floater_keep_map())
 
 func _boss_arena() -> void:
 	var g := _group("Sanctuary")
@@ -238,7 +335,7 @@ func _boss_arena() -> void:
 	for i in range(3):
 		_cylinder(Vector3(0,0.075+i*0.15,0),10.5-i*0.65,0.15,"ivory",g)
 	# Smooth collision follows the shallow steps, so walking never needs a jump.
-	var ramp := _cylinder(Vector3(0,0.23,0),11.3,0.46,"ivory",g,false,8.9)
+	var ramp := _cylinder(Vector3(0,0.23,0),11.3,0.46,"ivory",g,false,8.9,24)
 	ramp.name = "DaisWalkRamp"
 	ramp.add_to_group("WalkableFloors")
 	# This entire low dais is walkable relief, not an obstacle. Its continuous
@@ -251,15 +348,35 @@ func _boss_arena() -> void:
 	ramp.create_trimesh_collision()
 	ramp.visible = false
 	_ring(Vector3(0,0.48,0),8.7,0.07,"bronze",g)
-	_cylinder(Vector3(0,0.5,0),3.8,0.12,"dark",g)
+	_cylinder(Vector3(0,0.5,0),3.8,0.12,"dark",g,false,-1.0,32)
 	_ring(Vector3(0,0.58,0),3.55,0.065,"cold",g)
 
 	# The continuous short rim visibly ends the combat disk; the huge bridge,
 	# outer terraces and halo beyond it remain scenery at their original scale.
+	var rim_box := BoxMesh.new()
+	rim_box.size = Vector3(3.35, 0.68, 0.6)
+	var rim_mm := MultiMesh.new()
+	rim_mm.transform_format = MultiMesh.TRANSFORM_3D
+	rim_mm.mesh = rim_box
+	rim_mm.instance_count = 48
+	var rim_mmi := MultiMeshInstance3D.new()
+	rim_mmi.name = "ArenaRim"
+	rim_mmi.multimesh = rim_mm
+	rim_mmi.material_override = mats["chalk"]
+	g.add_child(rim_mmi)
+	var rim_body := StaticBody3D.new()
+	rim_body.name = "ArenaRimCollider"
+	var rim_shape := BoxShape3D.new()
+	rim_shape.size = Vector3(3.35, 0.68, 0.6)
 	for i in range(48):
 		var a := TAU*i/48.0
-		var edge := _box(Vector3(sin(a)*24.7,0.34,cos(a)*24.7),Vector3(3.35,0.68,0.6),"chalk",g,true)
-		edge.rotation.y = a
+		var xform := Transform3D(Basis(Vector3.UP, a), Vector3(sin(a)*24.7,0.34,cos(a)*24.7))
+		rim_mm.set_instance_transform(i, xform)
+		var col := CollisionShape3D.new()
+		col.shape = rim_shape
+		col.transform = xform
+		rim_body.add_child(col)
+	g.add_child(rim_body)
 	_ring(Vector3(0,0.03,0),23.8,0.08,"bronze",g)
 
 func _great_halo() -> void:
@@ -294,6 +411,10 @@ func _great_halo() -> void:
 			var slab := _box(Vector3(side*(34+j*4),29+j*6,-49-j*3),Vector3(7,1.2,5),"ivory",g)
 			slab.rotation_degrees = Vector3(j*2,side*j*7,side*6)
 			floaters.append({"node":slab,"origin":slab.position,"phase":float(j+2)})
+	_batch_static_meshes(halo, GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
+	var halo_keep := _floater_keep_map()
+	halo_keep[halo] = true
+	_batch_static_meshes(g, GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, halo_keep)
 
 func _rest_garden() -> void:
 	var g := _group("QuietCourt")
@@ -323,6 +444,7 @@ func _rest_garden() -> void:
 	for z in [-5.5,5.5]:
 		_box(center+Vector3(-5,4,z),Vector3(0.8,8,0.8),"chalk",g,true)
 		_box(center+Vector3(5,4,z),Vector3(0.8,8,0.8),"chalk",g,true)
+	_batch_static_meshes(g, GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, _floater_keep_map())
 
 func _distant_architecture() -> void:
 	var g := _group("FloatingPrecincts")
@@ -358,6 +480,7 @@ func _distant_architecture() -> void:
 	for side in [-1.0,1.0]:
 		for j in range(19):
 			_box(Vector3(side*(62+j*2),5+j*1.45,32-j*2),Vector3(9,0.6,2.5),"ivory",g)
+	_batch_static_meshes(g, GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
 
 func _register_navigation(parent: Node) -> void:
 	# Only real movement collision enters Recast. Floating art has no body and
@@ -366,7 +489,8 @@ func _register_navigation(parent: Node) -> void:
 		var body := parent as StaticBody3D
 		var visual := body.get_parent() as MeshInstance3D
 		var walkable := visual != null and visual.is_in_group("WalkableFloors")
-		if visual != null and not visual.visible and not walkable:
+		var is_boundary: bool = bool(body.get_meta("player_boundary", false)) or (visual != null and not visual.visible and not walkable)
+		if is_boundary:
 			body.collision_layer = CollisionLayers.BOUNDARY
 			body.collision_mask = CollisionLayers.ACTORS
 		else:
@@ -419,8 +543,15 @@ func _boss_combat_covers() -> void:
 
 func _boss_safety() -> void:
 	var g := _group("PlayerRim")
+	var body := StaticBody3D.new()
+	body.name = "PlayerRimBoundary"
+	body.set_meta("player_boundary", true)
+	var shape := BoxShape3D.new()
+	shape.size = Vector3(3.45, 30.0, 0.14)
 	for i in range(48):
 		var a := TAU*i/48.0
-		var barrier := _box(Vector3(sin(a)*24.9,15,cos(a)*24.9),Vector3(3.45,30,0.14),"chalk",g,true)
-		barrier.rotation.y = a
-		barrier.visible = false
+		var col := CollisionShape3D.new()
+		col.shape = shape
+		col.transform = Transform3D(Basis(Vector3.UP, a), Vector3(sin(a)*24.9,15,cos(a)*24.9))
+		body.add_child(col)
+	g.add_child(body)

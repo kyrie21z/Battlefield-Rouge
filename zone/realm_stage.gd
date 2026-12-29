@@ -368,8 +368,11 @@ var _roadshow_portal_walk_guard: float = 0.0
 func configure_roadshow_mode(stage_number: int, portal_label := "") -> void:
 	roadshow_demo_stage = clampi(stage_number, 0, 2)
 	roadshow_portal_label = portal_label
-	if roadshow_demo_stage > 0 and is_instance_valid(hud) and is_instance_valid(hud.pause_menu):
-		hud.pause_menu.configure_exit_button(true, "退出路演演示，不写入正式存档")
+	if is_instance_valid(hud) and is_instance_valid(hud.pause_menu):
+		if roadshow_demo_stage > 0:
+			hud.pause_menu.configure_exit_button(true, "退出路演演示，不写入正式存档")
+		else:
+			hud.pause_menu.configure_exit_button(campaign, "进度已保存至本房间起点")
 
 
 func _init() -> void:

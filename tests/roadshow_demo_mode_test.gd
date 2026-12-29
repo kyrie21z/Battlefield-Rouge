@@ -156,6 +156,9 @@ func _test_builtin_presets_exact() -> void:
 
 func _test_pinned_ui_and_reserved_hotkeys() -> void:
 	_check("KEY_F9 is protected in KeyBindings.RESERVED_KEYS", KeyBindings.RESERVED_KEYS.has(KEY_F9))
+	_check("ShowcaseConsole CanvasLayer sits above PlayerDeathShatter layer 95",
+		ShowcaseConsole._layer != null and ShowcaseConsole._layer.layer > 95,
+		str(ShowcaseConsole._layer.layer) if ShowcaseConsole._layer != null else "null")
 	var ui := ShowcaseConsole.get_ui()
 	_check("ShowcaseConsoleUI exists", ui != null)
 	if ui != null:
@@ -202,14 +205,18 @@ func _test_stage1_launch_and_retry() -> void:
 		not enemies.is_empty() and is_equal_approx(enemies[0].showcase_hp_scale, 1.4),
 		str(enemies[0].showcase_hp_scale) if not enemies.is_empty() else "no enemies")
 
-	# Simulate player death in Stage 1 -> must NOT return to StasisHub, R retries Stage 1 keeping chain state
+	# Simulate player death in Stage 1 -> must NOT return to StasisHub even after death shatter finishes
 	player.health.apply_true_damage(99999.0, null, &"test_fatal")
 	await _frames(4)
+	if stage != null and stage.has_method("_on_death_shatter_completed"):
+		stage._on_death_shatter_completed()
+	await _frames(2)
 	_check("Stage 1 death sets STAGE_1_FALLEN",
 		ShowcaseConsole.roadshow_state == ShowcaseConsole.RoadshowState.STAGE_1_FALLEN)
-	_check("Stage 1 death shows FALLEN retry overlay",
-		ShowcaseConsole.get_roadshow_overlay().current_mode() == RoadshowDemoOverlay.Mode.FALLEN)
-	_check("Stage 1 death does not bounce to StasisHub",
+	_check("Stage 1 death shows FALLEN retry overlay above fade layer",
+		ShowcaseConsole.get_roadshow_overlay().current_mode() == RoadshowDemoOverlay.Mode.FALLEN
+		and ShowcaseConsole._layer.layer > 95)
+	_check("Stage 1 death does not bounce to StasisHub after shatter completes",
 		ShowcaseRuntime.current_stage_path(tree) == "res://maps/realms/wrath_1.tscn")
 
 	ShowcaseConsole._input(_key_event(KEY_R, false))
@@ -313,9 +320,19 @@ func _test_stage2_retry_and_boss_clear() -> void:
 		not is_instance_valid(stage2.shard) and not is_instance_valid(stage2.keepsake_box))
 	_check("Stage 2 boss defeat transitions to COMPLETED",
 		ShowcaseConsole.roadshow_state == ShowcaseConsole.RoadshowState.COMPLETED)
+	_check("Stage 2 boss defeat pauses tree so player cannot fall into abyss",
+		tree.paused)
 	_check("Stage 2 boss defeat displays restrained completion banner",
 		ShowcaseConsole.get_roadshow_overlay().current_mode() == RoadshowDemoOverlay.Mode.COMPLETED
 		and ShowcaseConsole.get_roadshow_overlay().visible)
+	# Verify COMPLETED state cannot be overwritten by a late death callback & Tab does not open BuildInspector
+	ShowcaseConsole._on_roadshow_player_fallen(stage2, &"void")
+	_check("COMPLETED state ignores late player_fallen callbacks",
+		ShowcaseConsole.roadshow_state == ShowcaseConsole.RoadshowState.COMPLETED)
+	ShowcaseConsole._input(_key_event(KEY_TAB, false))
+	await _frames(2)
+	_check("BuildInspector stays closed while COMPLETED banner is visible",
+		stage2.hud == null or stage2.hud.inspector == null or not stage2.hud.inspector.visible)
 
 
 func _test_ctrl_f9_and_exit_cleanup() -> void:
@@ -333,12 +350,21 @@ func _test_ctrl_f9_and_exit_cleanup() -> void:
 		ok_manual and not ShowcaseConsole.is_roadshow_active()
 		and not ShowcaseConsole.get_roadshow_overlay().visible)
 
-	# Re-enter Stage 2 and exit cleanly to title screen
+	# Re-enter Stage 2, apply non-roadshow preset -> must exit roadshow mode cleanly
 	var reentered := await ShowcaseConsole.start_roadshow_stage_and_wait(2)
 	_check("start_roadshow_stage_and_wait(2) succeeds", reentered and ShowcaseConsole.is_roadshow_active())
+	ShowcaseConsole.apply_builtin_preset("wrath_gatling")
+	_check("Applying non-roadshow preset exits roadshow state cleanly", not ShowcaseConsole.is_roadshow_active())
+
+	# Re-enter Stage 2 and exit cleanly to title screen (with allow_cli_bypass == false)
+	var reentered2 := await ShowcaseConsole.start_roadshow_stage_and_wait(2)
+	_check("Re-entering Stage 2 succeeds", reentered2 and ShowcaseConsole.is_roadshow_active())
 	var back_title := await ShowcaseConsole.exit_roadshow_to_title_and_wait()
-	_check("Exit roadshow to title loads game_start.tscn & releases sandbox",
+	var title_scene := tree.current_scene
+	_check("Exit roadshow to title loads game_start.tscn with allow_cli_bypass == false & releases sandbox",
 		back_title
+		and title_scene != null
+		and title_scene.get("allow_cli_bypass") == false
 		and not ShowcaseConsole.is_roadshow_active()
 		and not ShowcaseConsole.config.active
 		and not MetaProgression.showcase_no_persist)

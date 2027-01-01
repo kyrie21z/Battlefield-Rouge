@@ -450,3 +450,19 @@
 ## 2026-12-13 沉没回廊扩建
 
 - 悲伤第二关的前庭、中央环廊、后殿水道构成 72 × 108 米的战场。出生点到门扉 96.5 米。西侧前廊高 1.6 米，东侧后廊高 2.1 米，均可从两端上下。普通战在 z < 9 和 z < −22 时分别触发第二、三波。[场景与路线验证](docs/proof/sorrow-grand-archive/README.md)
+
+## 结课冲刺与交付系统（#528–#538）
+
+| 术语 | 代码 / 路径 | 含义 |
+| --- | --- | --- |
+| Windows 发布打包脚本 | `tools/export_windows.sh` | #528 引入的跨平台 Windows x86_64 导出与校验脚本；支持默认分离 `.pck` 或 `--embed-pck` 单文件 `Mind Freak.exe`，自动排除开发测试目录并保留 `fixtures/`。 |
+| 三预设存档槽 | `MetaSaveSlots` / `SaveSlotsModal` | #529 引入的三槽位存档管理（非独立 autoload）：**档案 I·从零开始**（`user://meta_progression.json`）、**档案 II·进阶体验**（5 枪全解锁 + 320 碎屑 / 6 锚点 + 3 心锚）、**档案 III·全解锁体验**（满级武器/形态/16 圣镜/8 三星心锚/70 赐福/全档案），索引存于 `meta_active_slot.json`。 |
+| 新手引导会话 | `OnboardingSession` / `OnboardingCatalog` | #530 引入的轻量引导层：偏好独立持久化于 `user://onboarding_prefs.cfg`，配合 `OnboardingChoiceModal`（首次新开二选一）、`CrownHintBanner` 与门/球通俗副标题降低上手门槛。 |
+| 单调 1-2-3-3 波次曲线 | `RealmEncounter` | #531 确立的四战斗槽递进波次结构（1 波 → 2 波 → 3 波 → 3 波），同步调优 Depth 1 首领护盾减半与 `obsidian_pistol` / `rifle` 手感。 |
+| 护盾塔常显血条 | `SlothShieldPylon` | #531 为怠惰领域护盾塔新增的常显晶体血条（标签「护盾塔」），明确提示优先转火目标。 |
+| 徒手序章入场 | `OpeningSequence` → `StasisHub` | #532 调整开场序章保持徒手状态进入静滞之门大厅，由玩家在武器陈列廊亲自拾取黑晶武器后再穿门出征。 |
+| 独立 5 步 3D 教学演练场 | `TutorialArena` / `TutorialState` / `TutorialHUD` | #533 与 #535 实现的独立 3D 教学场景（`levels/tutorial/tutorial_arena.tscn`）：按「移动跳跃 → 射击换弹 → 闪避无敌帧 → 近战与心智脉冲 → 4 大概念 3D 底座（重铸锤/共振/活力/裂隙）」推进；移除弃用的 G 护盾教学、门控 Q 共振，支持 `F8` 跳过。 |
+| 遗留原型资源清理 | PR `#534` | 清理未引用的旧原型增益 `.tres`、废弃着色器（`crown_glare.gdshader` / `kintsugi.gdshader`）与 `BoonReplacePrompt`。 |
+| 展演控制台 | `ShowcaseConsole` / `ShowcaseConfig` / `ShowcasePresetStore` | #536 引入的局内实时调优系统（`` ` `` 或 `F10`，`CanvasLayer 98`），含 `loadout`/`boons`/`enemies`/`player`/`stages`/`presets` 六大 Tab，方案隔离存储于 `user://showcase_presets.json`，不污染正式三槽存档。 |
+| 多敌战斗全链路优化 | PR `#537` | 针对高密度多波战斗的系统性优化：AI steering/nav/LOS 节流、死亡碎片刚体预算、VFX 动态光源封顶、移除逐帧 CSG 与冗余 `BackBufferCopy`、石材 POM 与云海噪声门控缓存。 |
+| F9 两关联打路演模式 | `RoadshowDemoOverlay` / `RoadshowState` | #538 引入的一键路演串联模式：`F9` 启动 `roadshow_wrath_shotgun`（愤怒首房霰弹）→ 穿门衔接 `roadshow_fear_boss_pistol`（恐惧首领手枪）；`Ctrl+F9` 直达关 2，阵亡按 `R` 重试当前关、`Esc` 回标题。 |

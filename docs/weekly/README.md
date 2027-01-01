@@ -14,18 +14,19 @@
 | 文档 | 区间 |
 | --- | --- |
 | 第一份 `WEEK-08` | 阶段性汇报，覆盖建仓以来全部开发历程：2026-10-23（首个提交 `e348ad4`）到运行当天 |
-| 之后各周 | 只写增量：上一份文档截止日期的次日 → 运行当天 |
+| 之后各周 | 只写增量：**上一份周报末次提交 `<prev_last_commit>` 之后 → 本次复盘时 `origin/main` 最新提交**（`<prev_last_commit>..origin/main`） |
 
-阶段性汇报按里程碑阶段组织，不把提交按天拉平；附录列出区间内全部提交。
+阶段性汇报按里程碑阶段组织，不把提交按天拉平；附录列出区间内全部提交。增量统计必须先执行 `git fetch origin main` 并以 `origin/main` 为准，严禁直接按本地工作区当前分支 `HEAD` 统计，避免遗漏截稿当天后续提交或已合入 `origin/main` 的 PR。
 
 ## 三、证据规范
 
 1. 每条改动带提交号，或带一个真实存在的 `docs/proof/` 相对链接。
 2. 写完后用脚本校验所有相对链接，坏链必须修掉再交。
 3. 不知道的写「待填」，没验证过的写「未验证」；不编造数字、负责人、试玩结论或「试过的方案」。
-4. 验证结果优先引用 `docs/proof/` 里已有的日志和测试结论，并注明日期；本次新跑的检查写清命令和实际输出。
+4. 验证结果优先引用 `docs/proof/` 里已有的日志和测试结论，并注明日期；本次新跑的检查写清命令和实际输出。若本地工作区停留在非 `origin/main` 分支，须注明实跑测试基于的提交号与分支，不与 `origin/main` 混淆。
 5. 个人贡献按课程通知的五列写：`成员 | 本周具体任务 | 完成产出 | 核验依据 | 下周任务`。任务写到具体功能，产出写能打开看的东西，核验依据放提交号或 `docs/proof` 链接。小组固定 3 人，每人一行；姓名用真实姓名，git 署名写在核验依据里，不加解释性括号。
 6. 历史跨度大时，阶段用表格，细节交给 `docs/proof/` 链接，不把 `README.md` 搬一遍。
+7. 固定信息与交付：小组编号固定 `1`，文档负责人固定 `张琰翔`，下周计划负责人按组内 3 人分工分配；生成并校验通过后，自动复制一份到 Windows 桌面 `/mnt/c/Users/kyrie/Desktop/第1组-MindFreak-WEEK-XX.md`。
 
 ### 姓名对照
 
@@ -40,10 +41,11 @@
 取数命令（全部实际执行，不凭印象）：
 
 ```bash
-git log --date=short --pretty=format:'%h %ad %an %s'
+git fetch origin main
+git log <prev_last_commit>..origin/main --date=short --pretty=format:'%h %ad %an %s'
 git log -1 --format=%B <hash>
-git diff --shortstat <from>..<to>
-git diff --name-only <from>..<to>
+git diff --shortstat <prev_last_commit>..origin/main
+git diff --name-only <prev_last_commit>..origin/main
 git status --short
 ```
 
@@ -82,3 +84,9 @@ git status --short
 | WEEK-08 | 2026-10-23 — 2026-11-04 | [WEEK-08.md](WEEK-08.md) | 51 | 阶段性汇报，覆盖建仓以来全部开发历程 |
 | WEEK-09 | 2026-11-05 — 2026-11-11 | [WEEK-09.md](WEEK-09.md) | 58 | 单周增量：Sloth整合、Epic 1一枪一刃、Epic 2赐福管道、Epic 3四领域、Epic 4终局加冕与Windows试玩优化 |
 | WEEK-10 | 2026-11-12 — 2026-11-18 | [WEEK-10.md](WEEK-10.md) | 25 | 单周增量：悲伤轻柔水声、恐惧圣殿与引魂者重构、天赋球与赐福全池改版、统一坠落边界、怠惰悬钟庭院与性能预热 |
+| WEEK-11 | 2026-11-19 — 2026-11-25 | [WEEK-11.md](WEEK-11.md) | 33 | 单周增量：四大领域场景重构、漩涡与熔岩地形、SUPERHOT晶体/武器/皇冠重塑、难度曲线Phase A/B、5场Boss重设计与UI大厅改版 |
+| WEEK-12 | 2026-11-25 — 2026-12-02 | [WEEK-12.md](WEEK-12.md) | 25 | 单周增量：Ultra-1视觉基线、RestSanctuary休息圣殿、尖塔与沉眠巨像重塑、愤怒熔岩谷与敞开熔炉、悲伤水波泪爆重做、恐惧保护与赐福tick修复 |
+| WEEK-13 | 2026-12-02 — 2026-12-09 | [WEEK-13.md](WEEK-13.md) | 52 | 单周增量：M0武器军械库与M1–M5元系统贯通、Hades风格UI与战斗反馈重构、四域场景重建、StasisHub空手入场、悬晶浑仪裂门与分片CI |
+| WEEK-14 | 2026-12-08 — 2026-12-16 | [WEEK-14.md](WEEK-14.md) | 61 | 单周增量：四领域普通关扩建与三波增援、战斗数值与Boss抗蹲点重平衡、四域导航反卡死与岩浆/斜坡修复、悲伤S3/VFX重做、枢纽展廊与死亡重聚、3D水晶图标与CI缓存 |
+| WEEK-15 | 2026-12-16 — 2026-12-22 | [WEEK-15.md](WEEK-15.md) | 67 | 单周增量：P0–P2双navmap与EQS导航、五武器双段后坐力与CC0音效、P0–P2 VFX、蚀月审判庭与炉喉台细节、手型贴合与散射/出口修复、皇冠武器联律、首领房门选择、复活重组过场与D1-b标题字标 |
+| WEEK-16 | 2026-12-24 — 2026-12-29 | [WEEK-16.md](WEEK-16.md) | 21 | 单周增量：四境裂晶主菜单字标、Mind Freak更名与Windows打包、3存档槽与独立5步3D教学靶场、1-2-3-3波次平衡、P0渲染与多敌全链路优化、ShowcaseConsole与F9双阶段路演演示模式 |

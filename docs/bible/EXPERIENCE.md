@@ -1,3 +1,6 @@
+> [!NOTE]
+> **历史原型归档**：本文记录早期 *Battlefield Rouge* 原型阶段的手感基准，仅保留作历史溯源。现行 **Mind Freak** 项目总览、核心玩法闭环与完整系统设计请参见 [README.md](../../README.md)、[Core_Loop.md](../Core_Loop.md) 与 [SYSTEM_OVERVIEW.md](../SYSTEM_OVERVIEW.md)。
+
 # EXPERIENCE · 手感
 
 调手感时用这一页。临时默认的数在 [Cut-001b](../Cut-001b.md)，不在这里改写。

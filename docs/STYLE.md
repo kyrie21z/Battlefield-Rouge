@@ -1,3 +1,6 @@
+> [!NOTE]
+> **历史原型归档**：本文记录早期垂直切片的配色与风格板，现行版本已升级为 Ultra-1 纪念碑美学与 Crystal UI 视觉体系，本文仅保留作历史溯源。现行 **Mind Freak** 文档请参见 [README.md](../README.md)、[Core_Loop.md](Core_Loop.md) 与 [SYSTEM_OVERVIEW.md](SYSTEM_OVERVIEW.md)。
+
 # 风格板
 
 垂直切片的外观锁。素材包清单在 `docs/ASSETS.md`。本文只负责颜色和可读性。

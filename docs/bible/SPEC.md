@@ -1,3 +1,6 @@
+> [!NOTE]
+> **历史原型归档**：本文记录早期 *Battlefield Rouge* 线性三关原型的规格边界，仅保留作历史溯源。现行 **Mind Freak** 项目总览、核心玩法闭环与完整系统设计请参见 [README.md](../../README.md)、[Core_Loop.md](../Core_Loop.md) 与 [SYSTEM_OVERVIEW.md](../SYSTEM_OVERVIEW.md)。
+
 # SPEC · 规格边界
 
 已锁定的写在表里。空着的保持待定。临时默认做成配置，不散落成多处魔法数。出处：[Cut-001b](../Cut-001b.md)、[03_rules.md](03_rules.md)。

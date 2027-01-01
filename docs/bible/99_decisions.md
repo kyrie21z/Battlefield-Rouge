@@ -1,3 +1,6 @@
+> [!NOTE]
+> **历史原型归档**：本文记录早期 *Battlefield Rouge* 原型阶段的追加决策，仅保留作历史溯源。现行 **Mind Freak** 项目总览、核心玩法闭环与完整系统设计请参见 [README.md](../../README.md)、[Core_Loop.md](../Core_Loop.md) 与 [SYSTEM_OVERVIEW.md](../SYSTEM_OVERVIEW.md)。
+
 # 决策
 
 只追加。已锁定条目的结论不改写；要推翻，在文末新开一条。

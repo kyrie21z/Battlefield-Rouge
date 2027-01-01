@@ -1,3 +1,6 @@
+> [!NOTE]
+> **历史原型归档**：本文记录早期三派九增益原型实现，现行版本已升级为动作槽赐福、皇冠武器联律与双重共鸣体系，本文仅保留作历史溯源。现行 **Mind Freak** 文档请参见 [README.md](../README.md)、[Core_Loop.md](Core_Loop.md) 与 [SYSTEM_OVERVIEW.md](SYSTEM_OVERVIEW.md)。
+
 # 当前九增益（AC-04 / AC-08）
 
 本说明对应团队三关集成分支。九卡沿用用户版本；2026-11-04 按最新反馈将危险弹匣改为最后一发耗尽时立即获得一枚、按 C 主动投掷，无需等待换弹完成；爆炸半径为 6 米并强化世界特效。数值仍为试玩默认，尚未完成人工难度平衡。流程和接入取舍见 [ADR 0006](adr/0006-nine-buffs-and-entry-choices.md)，本次获取时机变更见 [ADR 0010](adr/0010-empty-magazine-blast.md)。

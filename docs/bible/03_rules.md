@@ -1,3 +1,6 @@
+> [!NOTE]
+> **历史原型归档**：本文记录早期 *Battlefield Rouge* 原型规则，仅保留作历史溯源。现行 **Mind Freak** 项目总览、核心玩法闭环与完整系统设计请参见 [README.md](../../README.md)、[Core_Loop.md](../Core_Loop.md) 与 [SYSTEM_OVERVIEW.md](../SYSTEM_OVERVIEW.md)。
+
 # 03 规则
 
 声明式事实。实现细节不写在这里。来源是 [Cut-001b](../Cut-001b.md) 及其勘误。数值是已锁定的临时默认，试玩后可调，做成配置。

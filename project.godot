@@ -11,7 +11,7 @@ config_version=5
 [application]
 
 config/name="Mind Freak"
-config/description="Playable Sloth integration draft: layered courtyards, crystal enemies and capture loop. Godot 4.7.2."
+config/description="Mind Freak: First-person crystal roguelite FPS in Godot 4.7.2 — 5 obsidian firearms + Mind Blade, 4 emotional realms, 70 boons & 30 weapon hammers, 3D tutorial arena, 3 save slots, ShowcaseConsole/F9 roadshow mode, and kintsugi reconciliation."
 run/main_scene="res://ui/game_start.tscn"
 config/features=PackedStringArray("4.7", "Forward Plus")
 config/icon="res://icon.png"

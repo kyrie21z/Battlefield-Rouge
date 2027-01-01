@@ -6,20 +6,23 @@
 
 | 目录 | 放什么 |
 | --- | --- |
-| `autoload/` | 全局单例：`Events`（信号总线）、`RunState`（本局状态）、`InputMapSetup`（按键） |
-| `components/` | 可复用的小部件：生命值、受击判定、数值（Stats） |
-| `weapons/` | 黑晶手枪的数据与 `Weapon`，以及 `weapons/mind_blade/` 的意志短刃；`weapons/melee/` 保留短刃数据类型与 `MeleeWeapon` 实现 |
-| `actors/` | 玩家、敌人 |
-| `zone/` | 战区控制（zone director）、据点、占点配置（`capture_config.tres`） |
-| `fixtures/` | 可复现的起点（`RunFixture` 资源，一个 id 一个 `.tres`），AC-07 |
-| `buffs/` | 增益，每个增益一个 `.tres`。流派身份是 `School`（图标和方向，不含效果数值） |
-| `ui/` | HUD、三选一增益界面、结算界面 |
-| `maps/` | 战区场景，由 `tools/gen_zones.py` 生成 |
-| `levels/` | 战役组合场景（如 `levels/stasis_hub/` 静滞之门大厅、`levels/climax/` 终局回廊）；可组合 UI 与 autoload，不持有对局状态 |
-| `environments/sloth/` | 整合草稿的纯场景几何、碰撞、掩体点与材质，不控制关卡进度 |
-| `tools/` | 编辑器外的辅助脚本 |
-| `docs/` | 设计文档。游戏方向以 `docs/CREATIVE_VISION.md` 为准；本轮范围和验收看 `docs/Cut-002.md`，它未改动的玩法规则沿用 `docs/Cut-001b.md`、`docs/MVP_Scope.md` |
-| `docs/adr/` | 架构决策记录 |
+| `autoload/` | 6 个全局单例：`InputMapSetup`（按键）、`Events`（信号总线）、`RunState`（旧 fixture/战区状态）、`MetaProgression`（局外存档与成长，搭配 `meta_save_slots.gd` 三存档槽）、`RunDirector`（正式战役组合根）、`ShowcaseConsole`（`` ` ``/`F10` 展演控制台与 `F9` 路演模式） |
+| `components/` | 可复用基础组件：生命值、受击判定、数值（`Stats`）、`PsycheFragments`、3D 战术查询（`TacticalQuery3D`）、转向避障（`ContextSteering3D`）、攻击令牌池（`AttackTokenPool`）与碰撞层定义 |
+| `weapons/` | 5 把黑晶主枪（`obsidian_pistol` / `rifle` / `shotgun` / `gatling` / `laser`）、`weapons/mind_blade/` 意志短刃、15 种武器形态（`weapon_aspect_catalog.gd`）与 30 张重铸锤（`weapon_hammer_catalog.gd`） |
+| `actors/` | 玩家（含 24 骨第一人称身躯与裂痕/金缮重组）、四境常规与精英敌人、5 位首领（四心魔首领 + 完美替身）与皇冠表现 |
+| `zone/` | 战区与领域控制（`realm_stage.gd`、`realm_encounter.gd`、`threshold_corridor.gd` 及兼容旧原型的 `zone_director.gd`） |
+| `fixtures/` | 可复现起点（`RunFixture` 资源，一个 id 一个 `.tres`），用于 AC-07 确定性哈希回归 |
+| `buffs/` | 70 张赐福 `.tres`（`buffs/resources/{sloth,fear,wrath,sorrow,pride,dual}/`）、8 件心锚（`buffs/keepsakes/`）、10 条完美主义戒律（`buffs/edicts/`）与赐福管道实现 |
+| `ui/` | Crystal UI 体系：`ui/theme/`、`ui/shaders/`、`ui/title_screen/`（含 `SaveSlotsModal`）、`ui/onboarding/`（引导与提示）、`ui/showcase_console/`（展演面板与路演覆层）、`ui/meta_forge/`（皇冠锻造台）、`ui/keepsakes/`、`ui/codex/`（心智矩阵/图鉴/日记）、HUD 与战斗反馈层 |
+| `maps/` | 战区与领域地图场景，由 `tools/gen_zones.py`（调用 `gen_realms.py`）生成 |
+| `levels/` | 战役与功能组合场景：`levels/stasis_hub/`（静滞之门大厅）、`levels/tutorial/`（独立 5 步 3D 教学演练场）、`levels/climax/`（终局归返回廊与和解演出）；组合 UI 与 autoload，不越权修改对局核心逻辑 |
+| `environments/` | 四领域（`sloth/`、`fear/`、`wrath/`、`sorrow/`）纯场景几何、碰撞、材质、静息石室（`rest_sanctuary.gd`）、共享 Ultra-1 光照基线（`monument_optics.gd`、`default_env.tres`）与共用坠落边界（`realm_void.gd`） |
+| `audio/` | 领域程序化声景导演与合成音库（`audio/realms/`）、皇冠 DSP 与终局声景（`audio/crown/`） |
+| `assets/` | 原创 3D 武器/角色模型、33 个着色器、预烘焙 3D 图标、CC0 枪声瞬态与 VoxCPM2 配音资产 |
+| `tests/` | 233 个无头自动化测试场景（`*_test.tscn`）与独立交互测试台 |
+| `tools/` | 地图生成（`gen_zones.py`）、资产管线、CI 检查与并发测试运行器（`tools/review/`）、Windows 打包脚本（`export_windows.sh`）与本地同步脚本 |
+| `docs/` | 现行设计文档入口为 [`docs/SYSTEM_OVERVIEW.md`](docs/SYSTEM_OVERVIEW.md) 与 [`docs/Core_Loop.md`](docs/Core_Loop.md)，创作与叙事原稿见 `docs/CREATIVE_VISION.md` / `docs/NARRATIVE_FOUNDATION.md`，开发周报见 `docs/weekly/`，早期原型文档保留归档作历史溯源 |
+| `docs/adr/` | 18 份架构决策记录（ADR 0001–0018） |
 
 ## 依赖规则
 
@@ -199,3 +202,19 @@ Epic 3 的领域临时约束通过玩家持有的 `RealmPlayerEffects` 注入；
 `CrownVoiceDSP` 只接受真实 AudioStreamPlayer/3D 引用与发光值，为每个来源复制效果并创建独立总线。当前仅在开场 `OpeningSequence`（`ENCOUNTER` 阶段，刚进入精神世界意识模糊）安装滤镜；局内随行 `CrownVoiceSystem` 与终局 `DoppelgangerSpawn` 直接播放纯干声，并在玩家死亡时停止语音。退出恢复原发送总线并移除自有总线。
 
 `BodyReassembly` 在 56 片晶体炸裂后先平滑淡入全屏纯黑遮罩（`#050507`，左上角保留跳过按钮），在黑幕正中偏微上以无框冰白字逐字浮现五句主角心声（逐字展开 → 阅读停留 → 柔和淡出 → 短暂静默，末句释怀延长停留，`reduced_motion` 直接显示全文），五句结束并平滑淡出黑幕回到白色回廊后，才进入 `Phase.REBUILD` 触发碎片拼合与金缮微泛金；`ClimaxAudio` 订阅阶段信号，预热原创 PCM 后执行 100ms `AudioVacuum`、爆碎，并在黑幕退去进入 `REBUILD` 时同步触发重组熔金共鸣与四枚钢琴单音。AudioVacuum 的静音租约支持重叠、暂停、死亡与提前退出，原 Master 静音状态可恢复且不写 Master 音量。组件不推进剧情。最终Boss组合根通过 `setup_combat(player)` 安装通用技能音频，只有有效Stage才连接领域事件和设置；音频不读取战役单例。
+
+## 三存档槽、独立 3D 教学与新手引导（#529 / #530 / #533 / #535）
+
+- **三预设存档槽（`autoload/meta_save_slots.gd`）**：`MetaSaveSlots` 为 `RefCounted` 工具类，由 `MetaProgression` 与 `TitleScreen`（经 `ui/title_screen/save_slots_modal.gd`）调用，不作为独立 autoload。三槽映射为：`SLOT_FRESH=1`（`user://meta_progression.json`，兼容旧单档）、`SLOT_MID=2`（`meta_progression_slot_2.json`，5 枪解锁 + 320 碎屑 / 6 锚点 + 3 心锚）、`SLOT_FULL=3`（`meta_progression_slot_3.json`，全满级/全形态/16 圣镜/8 三星心锚/70 赐福/全档案），当前激活槽索引持久化于 `meta_active_slot.json`。
+- **新手引导层（`ui/onboarding/`）**：`OnboardingSession` 将教学开启与完成偏好独立持久化于 `user://onboarding_prefs.cfg`，不污染正式三槽存档。`OnboardingChoiceModal` 在标题页首次新开时询问是否开启教学；`OnboardingCatalog` 统一提供门/球通俗副标题与 Tab 速查图例；`CrownHintBanner` 与 `ControlsChecklistHUD` 仅消费只读事件提示，不改写战斗状态。
+- **独立 5 步 3D 教学演练场（`levels/tutorial/`）**：`StasisHub` 出征门扉在非 fixture 且 `OnboardingSession.should_enter_tutorial_arena()` 为真时，经 `RunDirector.enter_tutorial_arena(weapon_id)` 加载 `levels/tutorial/tutorial_arena.tscn`。`TutorialState` 管理 5 步状态机（`STEP_1_MOVE_JUMP` → `STEP_2_SHOOT_RELOAD` → `STEP_3_DODGE_IFRAME` → `STEP_4_MELEE_SKILLS` → `STEP_5_CONCEPTS_EXIT` → `COMPLETED`）；#535 移除了已弃用的 G 护盾教学项并对 `Q` 沉睡共鸣加装门控，`tutorial_arena_architecture.gd` 挂载真实 3D 机制底座模型展示重铸锤/共振/活力/裂隙概念。完成后或按 `F8` 跳过时发出 `exit_requested`，交由 `RunDirector._finish_tutorial_arena()` 清理并无缝进入正篇首房。
+
+## 展演控制台与 F9 双关联打路演模式（#536 / #538）
+
+- **`ShowcaseConsole`（`autoload/showcase_console.gd` + `ui/showcase_console/`）**：挂载于 `CanvasLayer`（`LAYER_INDEX := 98`），响应 `` ` `` / `F10` 开关六大实时调优面板（`loadout` / `boons` / `enemies` / `player` / `stages` / `presets`）。方案持久化隔离于 `user://showcase_presets.json`（`ShowcasePresetStore`），绝不写入正式三槽 `MetaProgression` 存档；打开时自动截获 `Esc` 并屏蔽战斗检视与暂停热键冲突。
+- **`F9` 双关联打路演模式（`RoadshowDemoOverlay`）**：由 `ShowcaseConsole` 管理状态机（`INACTIVE` → `STAGE_1_ACTIVE` → `STAGE_1_PORTAL_READY` → `STAGE_2_ACTIVE` → `COMPLETED`，以及 `STAGE_1_FALLEN` / `STAGE_2_FALLEN` 重试态）。按 `F9` 启动 `roadshow_wrath_shotgun`（`wrath_1.tscn` + 碎晶霰弹枪 + 8 赐福），清场穿门自动衔接 `roadshow_fear_boss_pistol`（`fear_boss.tscn` + 黑晶手枪残响·裂瞳 + 9 赐福）；`Ctrl+F9` 直达第 2 关。该模式通过公开接口向 `RunDirector` 与 `RealmStage` 注入预设，不修改核心局内结算规则。
+
+## 双导航图、3D 战术寻路与多敌性能优化（#527 / #537）
+
+- **双导航图与 AI 协同**：`RealmStage` 与 `ZoneDirector` 维护 `_standard_nav_map` 与 `_boss_nav_map = NavigationServer3D.map_create()`，通过 `bind_navigation_map()` 为常规单位与巨型首领分离寻路体量；配合 `TacticalQuery3D`（轻量 EQS 射角/掩体评分）、`ContextSteering3D`、`AttackTokenPool` 及 `actors/enemy/enemy.gd` 的四级自动脱困（`0.40s / 0.90s / 1.60s / 3.00s`）与局部黑名单（TTL `3.0s`），消除多波高压战卡死。
+- **渲染与战斗热路径优化**：四境共享 `environments/monument_optics.gd` Ultra-1 光照与大气基线，Crystal UI 图标统一使用离线烘焙 3D PNG 徽章（`ui/theme/crystal_icon_badge.gd`）；#527 与 #537 进一步实施了多敌 AI steering/nav/LOS 节流、死亡碎片刚体预算回收、动态 VFX 光源封顶、去除逐帧 CSG 与多余 `BackBufferCopy`，以及石材 POM 与云海噪声门控缓存。

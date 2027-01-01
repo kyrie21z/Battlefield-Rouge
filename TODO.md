@@ -1,3 +1,6 @@
+> [!NOTE]
+> **历史原型归档**：本文记录早期 *Battlefield Rouge* 垂直切片（锤砸占点原型）的手感待办，仅保留作开发溯源。现行 **Mind Freak** 项目总览、核心玩法闭环与完整系统设计请参见 [README.md](README.md)、[docs/Core_Loop.md](docs/Core_Loop.md) 与 [docs/SYSTEM_OVERVIEW.md](docs/SYSTEM_OVERVIEW.md)。
+
 # TODO
 
 后续要优化、但当前不急着做的事项。正在做的工作不放这里；做完一项就删掉，需要留档的写进提交说明或 `docs/adr/`。

@@ -1,3 +1,5 @@
+> **定稿同步说明与现行索引（2026-12-31）**：本文保留叙事与世界观定稿原稿正文不动；现行 **Mind Freak** 完整实机特性、玩法闭环与系统设计请参见 [README.md](../README.md)、[Core_Loop.md](Core_Loop.md) 与 [SYSTEM_OVERVIEW.md](SYSTEM_OVERVIEW.md)。
+
 # 《Mind Freak》核心叙事与世界观基石（Narrative Foundation）
 
 > **版本**：v1.5 · 2026-11-09  

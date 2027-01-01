@@ -750,3 +750,11 @@ Boss复用已登记原始24骨晶体人形、手枪/短刃与56预切碎片，�
 | 文件 | 来源 / 候选 | 时长 | SHA-256 |
 | --- | --- | :---: | --- |
 | `assets/audio/crown/opening/interview.wav` | `openbmb/VoxCPM2` · `interviewer_01` (`seed=3103`) | 6.540s | `6e7949535c18d73a70862dd917f846c771dffa5e28ae8a745b867b972bf1458c` |
+
+## 2026-12-25–2026-12-29 结课冲刺 UI、教学与资源台账同步（#523 / #528–#538）
+
+1. **主菜单四境裂晶字标与金冠白晶徽记（#523）**：新增 `assets/ui/title/crowned_self.png` 与 `assets/ui/title/wordmark.tres`，用于标题页居中金冠晶体徽记与四境裂晶字标呈现，属于团队原创衍生美术资源，沿用项目许可，不标为 CC0。
+2. **三存档槽、新手引导、3D 教学演练场与展演控制台（#528–#538）**：
+   - `ui/title_screen/save_slots_modal.gd`（#529）、`ui/onboarding/*`（#530）、`levels/tutorial/*`（#533 / #535）与 `ui/showcase_console/*`（#536 / #538）均为项目原创程序化 GDScript / TSCN 界面与场景构建，复用仓库既有 Crystal UI 样式（`ui/theme/`）、着色器与 3D 底座几何，**未引入任何新的第三方二进制贴图、3D 模型或音频版权素材**，源码沿用仓库 MIT 许可。
+   - `tools/export_windows.sh`（#528）内嵌已登记的 `icon.ico`（#525）并仅打包运行时资产，自动排除 `art_source/`、`tests/`、`tools/`、`docs/` 等开发目录。
+3. **废弃原型着色器清理（#534）**：移除全仓已无运行时引用的历史着色器 `actors/crown/crown_glare.gdshader` 与 `actors/player/shaders/kintsugi.gdshader`（现行分别由 `ui/shaders/blinding_glare.gdshader` 与 `kintsugi_gold.gdshader` 承担），以及 4 个遗留旧原型增益 `.tres`。

@@ -1,3 +1,5 @@
+> **定稿同步说明与现行索引（2026-12-31）**：本文保留创作愿景原稿正文不动；现行 **Mind Freak** 完整实机特性、玩法闭环与系统设计请参见 [README.md](../README.md)、[Core_Loop.md](Core_Loop.md) 与 [SYSTEM_OVERVIEW.md](SYSTEM_OVERVIEW.md)。
+
 # Mind Freak — Creative Vision（创作愿景）
 
 > 2026-11-03 迁入说明：本文从 Mind-Freak 仓库 `docs/` 原样迁入 Battlefield-Rouge，是本作的**最高层创作方向**；早期的 Battlefield Rouge 规则（[GDD](GDD.md)、[MVP_Scope](MVP_Scope.md)、[Cut-001b](Cut-001b.md)）是不成熟的原型，方向冲突时以本文为准。下方保留 v0.1 原文，【共识 / 候选 / 待定】标记照旧，【候选】【待定】仍不是已批准的开发需求。
